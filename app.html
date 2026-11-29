@@ -23027,10 +23027,12 @@ async function completePosSale({ payment_method, amount_tendered, change_given, 
     const saleLabel = saleNumber + (outletSlug && outletSlug !== 'Unknown' ? '_' + outletSlug : '');
     sale.books_label = saleLabel;
 
-    const payCash = !payment_method || payment_method === 'cash';
-    const debitAcct = payCash ? '1000' : '1000';
+    const isCredit = payment_method === 'account' || payment_method === 'credit' || sale.on_account;
+    const debitAcct = isCredit
+      ? ((typeof getArControlId === 'function') ? getArControlId() : '1100')
+      : '1000';
 
-    if (!db.cashEntries.some(e => e.sourceKey === key)) {
+    if (!isCredit && !db.cashEntries.some(e => e.sourceKey === key)) {
       db.cashEntries.push({
         id: crypto.randomUUID(),
         type: 'in',
@@ -23068,9 +23070,10 @@ async function completePosSale({ payment_method, amount_tendered, change_given, 
     } else {
       posLines[1].credit = total;
     }
+    const clientBit = sale.client_name ? (' · ' + sale.client_name) : '';
     const rev = postJournal({
       date,
-      memo: 'POS sale ' + saleLabel + (posTax > 0.0001 ? (' · VAT ' + posTaxRate + '% incl.') : ''),
+      memo: (isCredit ? 'POS credit sale ' : 'POS sale ') + saleLabel + clientBit + (posTax > 0.0001 ? (' · VAT ' + posTaxRate + '% incl.') : ''),
       source: 'pos_sale',
       sourceKey: 'j:' + key,
       currency,
