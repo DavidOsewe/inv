@@ -234,7 +234,7 @@ button { cursor: pointer; }
 .totals .grand { font-size: 20px; font-weight: 900; }
 .pay-row { display: grid; gap: 8px; }
 @media (min-width: 861px) {
-  .pay-row { grid-template-columns: 1fr 1fr 1fr; }
+  .pay-row { grid-template-columns: 1fr 1fr; }
 }
 
 .modalback {
@@ -347,7 +347,7 @@ button { cursor: pointer; }
     padding: 14px 16px;
   }
   .cart-footer .btn,
-  #payCash, #payTransfer, #payOther {
+  #payCash, #payTransfer, #payOther, #payAccount {
     min-height: 52px;
     font-size: 16px;
   }
@@ -422,9 +422,33 @@ button { cursor: pointer; }
           <button class="btn primary lg" type="button" id="payCash" disabled>Cash</button>
           <button class="btn lg" type="button" id="payTransfer" disabled>Transfer</button>
           <button class="btn lg" type="button" id="payOther" disabled>Other</button>
+          <button class="btn lg" type="button" id="payAccount" disabled title="Charge to customer — creates an unpaid sales invoice">On account</button>
         </div>
       </div>
     </aside>
+  </div>
+</div>
+
+<div class="modalback" id="creditModal">
+  <div class="modal">
+    <h2>On account (credit)</h2>
+    <p class="hint">Goods leave stock now. Customer pays later via an unpaid sales invoice (Accounts receivable).</p>
+    <div class="due" id="creditDue">—</div>
+    <div class="field">
+      <label for="creditClient">Customer</label>
+      <select id="creditClient">
+        <option value="">Select customer…</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="creditNote">Note (optional)</label>
+      <input id="creditNote" placeholder="PO number, job ref…">
+    </div>
+    <p class="hint" style="margin-top:8px;font-size:12px">Creates invoice · Dr AR / Cr revenue · stock issued. Collect later in invoicedey → Invoices / Money in.</p>
+    <div class="modal-actions">
+      <button class="btn" type="button" data-close="creditModal">Cancel</button>
+      <button class="btn primary" type="button" id="creditConfirm">Charge to account</button>
+    </div>
   </div>
 </div>
 
@@ -547,6 +571,8 @@ function loadUserLocalDb(userId) {
   if (!Array.isArray(db.journals)) db.journals = [];
   if (!Array.isArray(db.locations)) db.locations = [];
   if (!Array.isArray(db.locationStock)) db.locationStock = [];
+  if (!Array.isArray(db.clients)) db.clients = [];
+  if (!Array.isArray(db.invoices)) db.invoices = [];
   if (!db.posNextSaleNumber || db.posNextSaleNumber < 1) db.posNextSaleNumber = 1;
   if (!db.profile) db.profile = { reporting: 'NGN', name: '' };
   // VAT rate for POS: keep profile.defaultTax; if unset and NGN books, default 7.5 (Nigeria)
@@ -574,6 +600,9 @@ function persistDb() {
     full.locations = db.locations;
     full.locationStock = db.locationStock;
     full.activeLocationId = db.activeLocationId;
+    if (Array.isArray(db.clients)) full.clients = db.clients;
+    if (Array.isArray(db.invoices)) full.invoices = db.invoices;
+    if (db.profile) full.profile = Object.assign({}, full.profile || {}, db.profile);
     if (db.posReceiptWidth) full.posReceiptWidth = db.posReceiptWidth;
     if (db.posAutoPrint === true || db.posAutoPrint === false) full.posAutoPrint = db.posAutoPrint;
     if (db.profile) full.profile = Object.assign({}, full.profile || {}, db.profile);
@@ -1547,8 +1576,9 @@ function renderCart() {
   document.getElementById('cartHandleLabel').textContent = 'Cart · ' + count + ' item' + (count === 1 ? '' : 's');
   document.getElementById('cartHandleTotal').textContent = money(total);
   const disabled = count === 0;
-  ['payCash', 'payTransfer', 'payOther'].forEach(id => {
-    document.getElementById(id).disabled = disabled;
+  ['payCash', 'payTransfer', 'payOther', 'payAccount'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = disabled;
   });
   const lines = document.getElementById('cartLines');
   if (!db.posCart.length) {
@@ -1834,10 +1864,11 @@ function postLocalBooks(sale) {
   if (!Array.isArray(db.journals)) db.journals = [];
   if (!Array.isArray(db.cashEntries)) db.cashEntries = [];
 
-  const payCash = !sale.payment_method || sale.payment_method === 'cash';
-  const debitAcct = payCash ? '1000' : '1000'; // bank mapping can be refined later
+  const isCredit = sale.payment_method === 'account' || sale.payment_method === 'credit' || sale.on_account;
+  // Cash / transfer / other → Dr Cash. On account → Dr AR (no cash in until collected).
+  const debitAcct = isCredit ? '1100' : '1000';
 
-  if (!db.cashEntries.some(e => e.sourceKey === key)) {
+  if (!isCredit && !db.cashEntries.some(e => e.sourceKey === key)) {
     db.cashEntries.push({
       id: crypto.randomUUID(),
       type: 'in',
@@ -1878,16 +1909,18 @@ function postLocalBooks(sale) {
     if (taxAmt > 0.0001) {
       lines.push({ accountId: '2100', debit: 0, credit: taxAmt });
     }
+    const clientBit = sale.client_name ? (' · ' + sale.client_name) : '';
     db.journals.push({
       id: crypto.randomUUID(),
       date: date,
       entry_date: date,
-      memo: 'POS sale ' + saleLabel + (taxAmt > 0.0001 ? (' · VAT ' + taxRate + '% incl.') : ''),
+      memo: (isCredit ? 'POS credit sale ' : 'POS sale ') + saleLabel + clientBit + (taxAmt > 0.0001 ? (' · VAT ' + taxRate + '% incl.') : ''),
       source: 'pos_sale',
       sourceKey: 'j:' + key,
       currency: sale.currency,
       location_id: sale.location_id || null,
       location_name: sale.location_name || null,
+      invoice_id: sale.invoice_id || null,
       lines: lines,
       createdAt: new Date().toISOString(),
       created_at: new Date().toISOString(),
@@ -1927,8 +1960,76 @@ function postLocalBooks(sale) {
   }
 }
 
-async function completeSale({ payment_method, amount_tendered, change_given, payment_note }) {
+function nextPosInvoiceNumber() {
+  if (!db.profile) db.profile = {};
+  if (!Array.isArray(db.invoices)) db.invoices = [];
+  const prefix = (db.profile.invoicePrefix || 'INV').trim() || 'INV';
+  let n = Number(db.profile.nextInvoiceNumber) || 1;
+  const existing = new Set((db.invoices || []).map(i => i.number));
+  let candidate = prefix + '-' + String(n).padStart(3, '0');
+  while (existing.has(candidate)) {
+    n += 1;
+    candidate = prefix + '-' + String(n).padStart(3, '0');
+  }
+  db.profile.nextInvoiceNumber = n + 1;
+  return candidate;
+}
+
+/** Create unpaid sales invoice linked to a POS credit sale (AR open item). */
+function createInvoiceFromPosSale(sale, client) {
+  if (!Array.isArray(db.invoices)) db.invoices = [];
+  const invId = crypto.randomUUID();
+  const number = nextPosInvoiceNumber();
+  const issue = (sale.sold_at || new Date().toISOString()).slice(0, 10);
+  const dueDays = Number(db.profile && db.profile.defaultDueDays);
+  const dueOffset = Number.isFinite(dueDays) && dueDays >= 0 ? dueDays : 7;
+  const dueDate = new Date(issue + 'T12:00:00');
+  dueDate.setDate(dueDate.getDate() + dueOffset);
+  const due = dueDate.toISOString().slice(0, 10);
+  const taxRate = Number(sale.tax_rate) || 0;
+  const inv = {
+    id: invId,
+    number,
+    client: client.id,
+    clientName: client.name || '',
+    currency: sale.currency || currency(),
+    tax: taxRate,
+    taxLabel: (db.profile && db.profile.taxLabel) || 'Tax',
+    taxId: (db.profile && db.profile.taxId) || '',
+    issue,
+    due,
+    status: 'Sent',
+    title: 'POS credit ' + (sale.sale_number || ''),
+    note: sale.payment_note || 'Sold on account via POS. Payment due by the date above.',
+    terms: (db.profile && db.profile.paymentDetails) || '',
+    lines: (sale.lines || []).map(l => ({
+      desc: l.name || 'Item',
+      qty: Number(l.qty) || 0,
+      unit: '',
+      rate: Number(l.price) || 0,
+      product_id: l.product_id || null
+    })),
+    payments: [],
+    source: 'pos_sale',
+    source_id: sale.id,
+    pos_sale_id: sale.id,
+    pos_sale_number: sale.sale_number || null,
+    location_id: sale.location_id || null,
+    location_name: sale.location_name || null,
+    createdAt: sale.sold_at || new Date().toISOString(),
+    updatedAt: sale.sold_at || new Date().toISOString()
+  };
+  db.invoices.push(inv);
+  return inv;
+}
+
+async function completeSale({ payment_method, amount_tendered, change_given, payment_note, client_id, client_name }) {
   if (!db.posCart.length) return;
+  const isCredit = payment_method === 'account' || payment_method === 'credit';
+  if (isCredit && !client_id) {
+    toast('Select a customer for on-account sales');
+    return;
+  }
   const lines = db.posCart.map(l => {
     const p = db.products.find(x => x.id === l.product_id);
     const cost = Number(l.cost != null ? l.cost : p?.cost) || 0;
@@ -1964,6 +2065,13 @@ async function completeSale({ payment_method, amount_tendered, change_given, pay
     netAmt0 = Math.round((total / (1 + taxRate0 / 100)) * 100) / 100;
     taxAmt0 = Math.round((total - netAmt0) * 100) / 100;
   }
+  let client = null;
+  if (isCredit) {
+    client = (db.clients || []).find(c => c.id === client_id) || {
+      id: client_id,
+      name: client_name || 'Customer'
+    };
+  }
   const sale = {
     id: saleId,
     sale_number: saleNumber,
@@ -1976,15 +2084,25 @@ async function completeSale({ payment_method, amount_tendered, change_given, pay
     tax_inclusive: taxRate0 > 0,
     currency: currency(),
     payment_method,
+    on_account: !!isCredit,
     amount_tendered: amount_tendered != null ? amount_tendered : null,
     change_given: change_given != null ? change_given : null,
     payment_note: payment_note || null,
+    client_id: client ? client.id : null,
+    client_name: client ? (client.name || client_name || '') : null,
+    invoice_id: null,
+    invoice_number: null,
     lines,
     location_id: saleLoc?.id || null,
     location_name: outletName || null,
     cloudId: null,
     synced: false
   };
+  if (isCredit && client) {
+    const inv = createInvoiceFromPosSale(sale, client);
+    sale.invoice_id = inv.id;
+    sale.invoice_number = inv.number;
+  }
 
   // L1.1: stock issue only via movements (unit cost on each line)
   for (const line of lines) {
@@ -2057,15 +2175,22 @@ async function completeSale({ payment_method, amount_tendered, change_given, pay
   persistDb();
   closeModal('cashModal');
   closeModal('noteModal');
+  closeModal('creditModal');
 
   const offlineNote = isOnline() ? '' : `<div style="margin-top:8px;color:#9a3412;font-weight:600">Saved offline — will sync when online</div>`;
   const profit = total - costTotal;
   let body = `<div><b>${saleNumber}</b></div>
     <div style="margin-top:8px">Total <b>${money(total)}</b></div>
-    <div>Payment: ${payment_method}</div>`;
+    <div>Payment: ${payment_method === 'account' ? 'On account (credit)' : payment_method}</div>`;
   if (payment_method === 'cash') {
     body += `<div>Cash given: ${money(amount_tendered)}</div>
       <div style="font-size:18px;margin-top:6px">Change: <b>${money(change_given)}</b></div>`;
+  }
+  if (payment_method === 'account' || sale.on_account) {
+    body += `<div style="margin-top:8px">Customer: <b>${escapeHtml(sale.client_name || '—')}</b></div>`;
+    if (sale.invoice_number) {
+      body += `<div>Invoice <b>${escapeHtml(sale.invoice_number)}</b> · unpaid (collect in invoicedey)</div>`;
+    }
   }
   if (costTotal > 0.0001) {
     body += `<div style="margin-top:8px;color:var(--muted)">Cost ${money(costTotal)} · Gross profit <b style="color:var(--green)">${money(profit)}</b></div>`;
@@ -2289,9 +2414,38 @@ document.getElementById('cartLines').addEventListener('click', (e) => {
 document.getElementById('cartHandle').onclick = () => {
   document.getElementById('cartPanel').classList.toggle('open');
 };
+function fillCreditClientSelect() {
+  const sel = document.getElementById('creditClient');
+  if (!sel) return;
+  const clients = (db.clients || []).filter(c => c && c.id && c.active !== false);
+  clients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Select customer…</option>' +
+    clients.map(c =>
+      '<option value="' + String(c.id).replace(/"/g, '') + '">' +
+      String(c.name || c.email || c.id).replace(/</g, '') +
+      (c.phone ? (' · ' + String(c.phone).replace(/</g, '')) : '') +
+      '</option>'
+    ).join('');
+  if (prev && clients.some(c => c.id === prev)) sel.value = prev;
+}
+
+function openCredit() {
+  if (!db.posCart.length) return;
+  fillCreditClientSelect();
+  const due = cartTotal();
+  document.getElementById('creditDue').textContent = money(due);
+  document.getElementById('creditNote').value = '';
+  if (!(db.clients || []).filter(c => c && c.active !== false).length) {
+    toast('Add a customer in invoicedey → Clients first, then return here');
+  }
+  openModal('creditModal');
+}
+
 document.getElementById('payCash').onclick = openCash;
 document.getElementById('payTransfer').onclick = () => openNote('transfer');
 document.getElementById('payOther').onclick = () => openNote('other');
+document.getElementById('payAccount').onclick = openCredit;
 document.getElementById('cashTendered').addEventListener('input', updateCashChange);
 document.getElementById('cashConfirm').onclick = () => {
   const due = cartTotal();
@@ -2315,6 +2469,20 @@ document.getElementById('noteConfirm').onclick = () => {
     payment_note: note || null
   }).catch(e => toast(e.message || 'Sale failed'));
 };
+document.getElementById('creditConfirm').onclick = () => {
+  const clientId = document.getElementById('creditClient').value;
+  if (!clientId) { toast('Select a customer'); return; }
+  const client = (db.clients || []).find(c => c.id === clientId);
+  const note = (document.getElementById('creditNote').value || '').trim();
+  completeSale({
+    payment_method: 'account',
+    amount_tendered: null,
+    change_given: null,
+    payment_note: note || null,
+    client_id: clientId,
+    client_name: client ? client.name : ''
+  }).catch(e => toast(e.message || 'Sale failed'));
+};
 /* successPrint wired below */
 document.getElementById('successNew').onclick = () => {
   closeModal('successModal');
@@ -2331,7 +2499,7 @@ document.querySelectorAll('[data-close]').forEach(btn => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    ['cashModal', 'noteModal', 'successModal'].forEach(closeModal);
+    ['cashModal', 'noteModal', 'creditModal', 'successModal'].forEach(closeModal);
     return;
   }
   handleBarcodeKeydown(e);
