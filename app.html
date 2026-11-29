@@ -21190,9 +21190,66 @@ function posVelocityAtLocation(productId, locationId, days) {
   return units / days;
 }
 
+/**
+ * POS writes posSales / invoices / journals into the same user localStorage key.
+ * Merge any rows the main app session is missing (e.g. sold in another tab).
+ */
+function mergePosCreditArtifactsFromStorage() {
+  try {
+    const uid = (typeof activeUserId !== 'undefined' && activeUserId)
+      || (typeof cloud !== 'undefined' && cloud && cloud.user && cloud.user.id)
+      || null;
+    if (!uid) return 0;
+    const key = 'invoicedey-v2-user-' + uid;
+    const raw = localStorage.getItem(key);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return 0;
+    let n = 0;
+    if (!Array.isArray(db.posSales)) db.posSales = [];
+    if (!Array.isArray(db.invoices)) db.invoices = [];
+    if (!Array.isArray(db.journals)) db.journals = [];
+    const saleIds = new Set(db.posSales.map(s => s && s.id).filter(Boolean));
+    (parsed.posSales || []).forEach(s => {
+      if (s && s.id && !saleIds.has(s.id)) {
+        db.posSales.push(s);
+        saleIds.add(s.id);
+        n++;
+      }
+    });
+    const invIds = new Set(db.invoices.map(i => i && i.id).filter(Boolean));
+    (parsed.invoices || []).forEach(inv => {
+      if (inv && inv.id && !invIds.has(inv.id)) {
+        db.invoices.push(inv);
+        invIds.add(inv.id);
+        n++;
+      }
+    });
+    const jKeys = new Set(db.journals.map(j => j && (j.sourceKey || j.id)).filter(Boolean));
+    (parsed.journals || []).forEach(j => {
+      if (!j) return;
+      const k = j.sourceKey || j.id;
+      if (k && !jKeys.has(k)) {
+        db.journals.push(j);
+        jKeys.add(k);
+        n++;
+      }
+    });
+    if (n) {
+      try { if (typeof backfillArApPartyTags === 'function') backfillArApPartyTags(); } catch (_) {}
+      try { if (typeof save === 'function') save(); } catch (_) {}
+    }
+    return n;
+  } catch (e) {
+    console.warn('mergePosCreditArtifactsFromStorage', e);
+    return 0;
+  }
+}
+
 /** Aggregate POS units + revenue over last N days (optional location). */
 function posSalesSummary(days, locationId) {
   ensurePosDb();
+  try { mergePosCreditArtifactsFromStorage(); } catch (_) {}
   days = days || 7;
   const cutoff = Date.now() - days * 86400000;
   let units = 0, revenue = 0, tickets = 0;
@@ -23061,8 +23118,14 @@ async function completePosSale({ payment_method, amount_tendered, change_given, 
     sale.net_amount = posNet;
     sale.tax_inclusive = posTaxRate > 0;
     const posTaxId = (typeof getOutputTaxAccountId === 'function') ? getOutputTaxAccountId() : '2100';
+    const arLine = { accountId: debitAcct, debit: total, credit: 0 };
+    if (isCredit) {
+      arLine.partyType = 'client';
+      arLine.partyId = String(sale.client_id || '');
+      arLine.partyName = String(sale.client_name || '').slice(0, 120);
+    }
     const posLines = [
-      { accountId: debitAcct, debit: total, credit: 0 },
+      arLine,
       { accountId: posRevId, debit: 0, credit: posNet }
     ];
     if (posTax > 0.0001) {
@@ -25471,6 +25534,7 @@ async function ensurePosSalesForReport() {
 
 /** Build product-level POS sales rows for current books period. */
 function buildSalesSummaryRows(locationId, opts) {
+  try { mergePosCreditArtifactsFromStorage(); } catch (_) {}
   opts = opts || {};
   ensureBooksDb();
   try { if (typeof ensurePosDb === 'function') ensurePosDb(); } catch (_) {}
@@ -26152,6 +26216,36 @@ function backfillArApPartyTags() {
       const invId = sk.replace(/^j:inv:/, '').replace(/^inv:/, '');
       const inv = (db.invoices || []).find(i => i.id === invId);
       if (inv) party = partyFromInvoice(inv);
+    } else if (j.source === 'pos_sale' || /^j:pos:/.test(sk)) {
+      // POS on-account (credit) sales: tag AR from sale or linked invoice
+      const saleId = (j.invoice_id && (db.invoices || []).find(i => i.id === j.invoice_id)?.pos_sale_id)
+        || sk.replace(/^j:pos:/, '').replace(/^pos:/, '');
+      const sale = (db.posSales || []).find(s => s.id === saleId || ('pos:' + s.id) === sk.replace(/^j:/, ''));
+      if (sale && (sale.client_id || sale.on_account || sale.payment_method === 'account')) {
+        party = {
+          partyType: 'client',
+          partyId: String(sale.client_id || ''),
+          partyName: String(sale.client_name || '').slice(0, 120)
+        };
+      } else if (j.invoice_id || j.client_id) {
+        const inv = j.invoice_id ? (db.invoices || []).find(i => i.id === j.invoice_id) : null;
+        if (inv) party = partyFromInvoice(inv);
+        else if (j.client_id) {
+          const c = (typeof client === 'function') ? client(j.client_id) : (db.clients || []).find(x => x.id === j.client_id);
+          party = { partyType: 'client', partyId: String(j.client_id), partyName: String((c && c.name) || '').slice(0, 120) };
+        }
+      } else {
+        // sourceKey j:pos:{saleId}
+        const sid = sk.replace(/^j:pos:/, '');
+        const s2 = (db.posSales || []).find(s => s.id === sid);
+        if (s2 && s2.client_id) {
+          party = {
+            partyType: 'client',
+            partyId: String(s2.client_id),
+            partyName: String(s2.client_name || '').slice(0, 120)
+          };
+        }
+      }
     } else if (j.source === 'invoice_payment' || /^j:pay:/.test(sk)) {
       const payKey = sk.replace(/^j:/, '');
       const inv = (db.invoices || []).find(i =>
@@ -26168,9 +26262,12 @@ function backfillArApPartyTags() {
       if (bill) party = partyFromBill(bill);
     }
     if (!party) return;
+    let arId = AR_CONTROL_ID, apId = AP_CONTROL_ID;
+    try { arId = getArControlId(); } catch (_) {}
+    try { apId = getApControlId(); } catch (_) {}
     j.lines.forEach(line => {
       const id = String(line.accountId || '');
-      if (id !== AR_CONTROL_ID && id !== AP_CONTROL_ID) return;
+      if (id !== String(arId) && id !== String(apId) && id !== AR_CONTROL_ID && id !== AP_CONTROL_ID) return;
       if (line.partyId && line.partyName) return;
       if (party.partyType) line.partyType = party.partyType;
       if (party.partyId) line.partyId = party.partyId;
@@ -31808,6 +31905,8 @@ function partySubledgerActivity(partyType, partyId, partyName) {
 
 function openPartyLedgerModal(opts) {
   opts = opts || {};
+  try { if (typeof backfillArApPartyTags === 'function') backfillArApPartyTags(); } catch (_) {}
+  try { if (typeof mergePosCreditArtifactsFromStorage === 'function') mergePosCreditArtifactsFromStorage(); } catch (_) {}
   const partyType = opts.partyType === 'supplier' ? 'supplier' : 'client';
   const partyId = String(opts.partyId || '');
   const partyName = String(opts.partyName || (partyType === 'client'
