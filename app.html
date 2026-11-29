@@ -5697,8 +5697,9 @@ body:has(.modalback.show) .notif-panel {
             <button type="button" class="button small primary" id="bankTxApplyRules" type="button" onclick="bulkApplyBankRules(); return false;">Apply rules → Review</button>
             <button type="button" class="button small primary" id="bankTxAutoReconcile">Auto-reconcile</button>
             <button type="button" class="button small" id="bankTxClearPending" title="Remove pending lines (zeros or all)">Clear pending</button>
+            <button type="button" class="button small" id="bankTxUndoLastImport" title="Remove pending lines from the last CSV import and free the file lock">Undo last import</button>
           </div>
-          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import (e.g. Moniepoint), not only default Cash.</p>
+          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import (e.g. Moniepoint), not only default Cash. After import, use <b>Undo last import</b> to drop that batch’s pending lines (matched/posted stay).</p>
           <div id="bankTxReconHint" class="section-sub" style="margin-bottom:10px"></div>
           <div class="cards stack-gap" style="margin-bottom:12px">
             <div class="card"><small>For review</small><b id="bankTxPending">0</b></div>
@@ -36593,11 +36594,119 @@ function undoPendingBankImport(batchId) {
   });
   const removed = before - (db.bankTransactions || []).length;
   // Drop file lock so the same CSV can open the mapper again
+  const prior = (db.statementImports || []).find(s => s.id === batchId);
   db.statementImports = (db.statementImports || []).filter(s => s.id !== batchId);
+  // Also clear any other locks with the same content hash
+  if (prior && prior.contentHash) {
+    db.statementImports = (db.statementImports || []).filter(s => s.contentHash !== prior.contentHash);
+  }
   try { save(); } catch (_) {}
   try { renderBankTransactions(); } catch (_) {}
   try { updateBankTxReconHint(); } catch (_) {}
-  return { removed };
+  try { updateBankUndoImportButton(); } catch (_) {}
+  return { removed, fileName: prior && prior.fileName, contentHash: prior && prior.contentHash };
+}
+
+/** Most recent import that still has pending lines (or a file lock) — candidate for Undo last import. */
+function getLastUndoableBankImport() {
+  ensureBooksDb();
+  const list = (db.statementImports || []).slice().reverse();
+  for (const s of list) {
+    if (!s || !s.id) continue;
+    const counts = countBankImportBatch(s.id);
+    if (counts.pending > 0) return { import: s, counts };
+  }
+  // Fallback: latest lock even if only locked rows remain (still frees re-map)
+  if (list.length) {
+    const s = list[0];
+    return { import: s, counts: countBankImportBatch(s.id) };
+  }
+  return null;
+}
+
+/**
+ * Explicit post-import undo: remove pending lines from the last CSV batch + free file lock.
+ * Matched / added / excluded lines are never deleted.
+ */
+function undoLastBankImport() {
+  ensureBooksDb();
+  const target = getLastUndoableBankImport();
+  if (!target || !target.import) {
+    toast('No recent import to undo');
+    try { updateBankUndoImportButton(); } catch (_) {}
+    return;
+  }
+  const s = target.import;
+  const c = target.counts;
+  const fname = s.fileName || 'last CSV';
+  const when = String(s.importedAt || '').slice(0, 16).replace('T', ' ') || '';
+  if (c.pending <= 0 && c.locked > 0) {
+    confirmAction(
+      'Undo last import',
+      '“' + fname + '”' + (when ? (' (' + when + ')') : '') +
+        ' has no pending lines left — ' + c.locked + ' are already matched/posted/excluded and will stay.\n\n' +
+        'Clear the file lock so you can re-map the same CSV?',
+      () => {
+        db.statementImports = (db.statementImports || []).filter(x => x.id !== s.id && x.contentHash !== s.contentHash);
+        try { save(); } catch (_) {}
+        try { updateBankUndoImportButton(); } catch (_) {}
+        toast('File lock cleared — re-choose the CSV to map again');
+        try { track('bank_tx_import_undo_lock_only', { batch: s.id }); } catch (_) {}
+      },
+      { okLabel: 'Clear lock' }
+    );
+    return;
+  }
+  if (c.pending <= 0) {
+    toast('No pending lines from the last import');
+    try { updateBankUndoImportButton(); } catch (_) {}
+    return;
+  }
+  let msg =
+    'Remove ' + c.pending + ' pending line(s) from “' + fname + '”' +
+    (when ? (' imported ' + when) : '') + '?\n\n';
+  if (c.locked > 0) {
+    msg += c.locked + ' matched/posted/excluded line(s) stay.\n';
+  }
+  msg += 'The file lock is cleared so you can upload the same CSV again.';
+  confirmAction(
+    'Undo last import',
+    msg,
+    () => {
+      const r = undoPendingBankImport(s.id);
+      toast(
+        (r.removed ? ('Removed ' + r.removed + ' pending') : 'Nothing pending') +
+        ' · file lock cleared — re-import if needed'
+      );
+      try { track('bank_tx_import_undo_last', { removed: r.removed, batch: s.id }); } catch (_) {}
+    },
+    { okLabel: 'Undo import', danger: true }
+  );
+}
+
+function updateBankUndoImportButton() {
+  const btn = document.getElementById('bankTxUndoLastImport');
+  if (!btn) return;
+  try {
+    ensureBooksDb();
+    const target = getLastUndoableBankImport();
+    if (!target || !target.import) {
+      btn.disabled = true;
+      btn.title = 'No recent CSV import to undo';
+      return;
+    }
+    const c = target.counts;
+    btn.disabled = false;
+    const name = (target.import.fileName || 'last CSV').slice(0, 28);
+    if (c.pending > 0) {
+      btn.title = 'Undo “' + name + '”: remove ' + c.pending + ' pending line(s)' +
+        (c.locked ? ('; · ' + c.locked + ' locked stay') : '');
+    } else {
+      btn.title = 'Clear file lock for “' + name + '” (no pending left)';
+    }
+  } catch (_) {
+    btn.disabled = false;
+  }
 }
 
 /**
@@ -36899,6 +37008,7 @@ function commitBankTxImport(txs, meta) {
   if (applied && applied.suggested) msg += ' · ' + applied.suggested + ' matched a rule — use Apply rules → Review to review & post';
   else if (applied && applied.applied) msg += ' · ' + applied.applied + ' auto-posted';
   if (!added && skippedDup) msg = 'All ' + skippedDup + ' rows already imported (duplicates skipped)';
+  if (added) msg += ' · Undo last import undoes pending from this batch';
   toast(msg);
   track('bank_tx_imported', {
     rows: added,
@@ -36909,6 +37019,7 @@ function commitBankTxImport(txs, meta) {
     mapped_debits: mappedSummary.debits,
     mapped_credits: mappedSummary.credits
   });
+  try { updateBankUndoImportButton(); } catch (_) {}
 }
 
 /** Built-in free presets — no AI */
@@ -37992,6 +38103,7 @@ function renderBankTransactions() {
     ).join('');
   }
   el.innerHTML = html;
+  try { updateBankUndoImportButton(); } catch (_) {}
 }
 
 
@@ -38066,6 +38178,9 @@ document.getElementById('bankTxClearPending')?.addEventListener('click', () => {
   const zeros = (db.bankTransactions || []).filter(t => t.status === 'pending' && Math.abs(Number(t.amount) || 0) < 0.001).length;
   if (zeros > 0) clearPendingBankTx({ zerosOnly: true });
   else clearPendingBankTx({});
+});
+document.getElementById('bankTxUndoLastImport')?.addEventListener('click', () => {
+  undoLastBankImport();
 });
 document.getElementById('bankTxApplyRules')?.addEventListener('click', (e) => { e.preventDefault(); bulkApplyBankRules(); });
 document.getElementById('bankTxNewRule')?.addEventListener('click', (e) => { e.preventDefault(); openBankRuleModal(); });
