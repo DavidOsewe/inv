@@ -584,12 +584,138 @@ function loadUserLocalDb(userId) {
   ensurePosLocation();
 }
 
-function persistDb() {
+/** Bridge so main app (IDB-primary) can import POS sales even when localStorage is _slim-only. */
+function posBridgeKey(userId) {
+  return 'invoicedey-pos-bridge-' + (userId || 'anon');
+}
+
+function writePosBridge(extraSale) {
+  if (!activeUserId) return;
+  try {
+    const key = posBridgeKey(activeUserId);
+    let bridge = { posSales: [], invoices: [], journals: [], updatedAt: null };
+    try { bridge = Object.assign(bridge, JSON.parse(localStorage.getItem(key) || '{}') || {}); } catch (_) {}
+    if (!Array.isArray(bridge.posSales)) bridge.posSales = [];
+    if (!Array.isArray(bridge.invoices)) bridge.invoices = [];
+    if (!Array.isArray(bridge.journals)) bridge.journals = [];
+    const pushUnique = (arr, item, idFn) => {
+      if (!item) return;
+      const id = idFn(item);
+      if (!id) return;
+      if (arr.some(x => idFn(x) === id)) return;
+      arr.push(item);
+    };
+    if (extraSale) {
+      pushUnique(bridge.posSales, extraSale, s => s && s.id);
+      if (extraSale.invoice_id) {
+        const inv = (db.invoices || []).find(i => i.id === extraSale.invoice_id);
+        pushUnique(bridge.invoices, inv, i => i && i.id);
+      }
+      const sk = 'j:pos:' + extraSale.id;
+      (db.journals || []).forEach(j => {
+        if (!j) return;
+        if (j.sourceKey === sk || j.sourceKey === 'j:pos_cogs:' + extraSale.id ||
+            (j.source === 'pos_sale' && (j.invoice_id === extraSale.invoice_id || String(j.sourceKey || '').indexOf(extraSale.id) >= 0))) {
+          pushUnique(bridge.journals, j, x => x && (x.sourceKey || x.id));
+        }
+      });
+    } else {
+      (db.posSales || []).slice(-80).forEach(s => pushUnique(bridge.posSales, s, x => x && x.id));
+      (db.invoices || []).filter(i => i && (i.source === 'pos_sale' || i.pos_sale_id)).slice(-80)
+        .forEach(i => pushUnique(bridge.invoices, i, x => x && x.id));
+      (db.journals || []).filter(j => j && (j.source === 'pos_sale' || j.source === 'stock_movement' ||
+        String(j.sourceKey || '').indexOf('pos') >= 0)).slice(-120)
+        .forEach(j => pushUnique(bridge.journals, j, x => x && (x.sourceKey || x.id)));
+    }
+    if (bridge.posSales.length > 120) bridge.posSales = bridge.posSales.slice(-120);
+    if (bridge.invoices.length > 120) bridge.invoices = bridge.invoices.slice(-120);
+    if (bridge.journals.length > 200) bridge.journals = bridge.journals.slice(-200);
+    bridge.updatedAt = new Date().toISOString();
+    localStorage.setItem(key, JSON.stringify(bridge));
+  } catch (e) {
+    console.warn('writePosBridge', e);
+  }
+}
+
+/** Merge POS artifacts into main-app IndexedDB userDb (same DB as app.html). */
+function mergePosIntoIdb(extraSale) {
+  if (!activeUserId || typeof indexedDB === 'undefined') return;
+  try {
+    const req = indexedDB.open('invoicedey-idb-v1', 2);
+    req.onupgradeneeded = () => {
+      try {
+        const idb = req.result;
+        if (!idb.objectStoreNames.contains('userDb')) idb.createObjectStore('userDb');
+        if (!idb.objectStoreNames.contains('attachments')) idb.createObjectStore('attachments');
+      } catch (_) {}
+    };
+    req.onsuccess = () => {
+      try {
+        const idb = req.result;
+        if (!idb.objectStoreNames.contains('userDb')) return;
+        const tx = idb.transaction('userDb', 'readwrite');
+        const store = tx.objectStore('userDb');
+        const getReq = store.get(activeUserId);
+        getReq.onsuccess = () => {
+          try {
+            let snap = getReq.result;
+            if (!snap || typeof snap !== 'object') snap = {};
+            if (!Array.isArray(snap.posSales)) snap.posSales = [];
+            if (!Array.isArray(snap.invoices)) snap.invoices = [];
+            if (!Array.isArray(snap.journals)) snap.journals = [];
+            if (!Array.isArray(snap.clients)) snap.clients = db.clients || [];
+            const saleIds = new Set(snap.posSales.map(s => s && s.id).filter(Boolean));
+            const invIds = new Set(snap.invoices.map(i => i && i.id).filter(Boolean));
+            const jKeys = new Set(snap.journals.map(j => j && (j.sourceKey || j.id)).filter(Boolean));
+            const addSale = (s) => {
+              if (s && s.id && !saleIds.has(s.id)) { snap.posSales.push(s); saleIds.add(s.id); }
+            };
+            const addInv = (i) => {
+              if (i && i.id && !invIds.has(i.id)) { snap.invoices.push(i); invIds.add(i.id); }
+            };
+            const addJ = (j) => {
+              const k = j && (j.sourceKey || j.id);
+              if (k && !jKeys.has(k)) { snap.journals.push(j); jKeys.add(k); }
+            };
+            if (extraSale) {
+              addSale(extraSale);
+              if (extraSale.invoice_id) {
+                addInv((db.invoices || []).find(i => i.id === extraSale.invoice_id));
+              }
+              (db.journals || []).forEach(j => {
+                if (!j) return;
+                if (String(j.sourceKey || '').indexOf(extraSale.id) >= 0 || j.invoice_id === extraSale.invoice_id) addJ(j);
+              });
+            } else {
+              (db.posSales || []).forEach(addSale);
+              (db.invoices || []).filter(i => i && (i.source === 'pos_sale' || i.pos_sale_id)).forEach(addInv);
+              (db.journals || []).filter(j => j && String(j.source || j.sourceKey || '').indexOf('pos') >= 0).forEach(addJ);
+            }
+            // Prefer live clients list so party names resolve
+            if ((db.clients || []).length) {
+              const cIds = new Set((snap.clients || []).map(c => c && c.id));
+              (db.clients || []).forEach(c => {
+                if (c && c.id && !cIds.has(c.id)) { snap.clients.push(c); cIds.add(c.id); }
+              });
+            }
+            store.put(snap, activeUserId);
+          } catch (e) { console.warn('mergePosIntoIdb put', e); }
+        };
+      } catch (e) { console.warn('mergePosIntoIdb tx', e); }
+    };
+    req.onerror = () => console.warn('mergePosIntoIdb open failed');
+  } catch (e) {
+    console.warn('mergePosIntoIdb', e);
+  }
+}
+
+function persistDb(extraSale) {
   if (!activeUserId) return;
   try {
     const key = scopedDbKey(activeUserId);
     let full = {};
     try { full = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { full = {}; }
+    // Never clobber main-app slim marker fields we don't own; always keep POS ops data present
     full.products = db.products;
     full.stockMovements = db.stockMovements;
     full.posSales = db.posSales;
@@ -606,7 +732,12 @@ function persistDb() {
     if (db.posReceiptWidth) full.posReceiptWidth = db.posReceiptWidth;
     if (db.posAutoPrint === true || db.posAutoPrint === false) full.posAutoPrint = db.posAutoPrint;
     if (db.profile) full.profile = Object.assign({}, full.profile || {}, db.profile);
-    localStorage.setItem(key, JSON.stringify(full));
+    try { localStorage.setItem(key, JSON.stringify(full)); } catch (err) {
+      // Quota: still write the bridge so main app can import credit sales
+      console.warn('POS localStorage persist', err);
+    }
+    try { writePosBridge(extraSale || null); } catch (_) {}
+    try { mergePosIntoIdb(extraSale || null); } catch (_) {}
     // Dedicated product cache for offline boot
     try {
       localStorage.setItem(productCacheKey(activeUserId), JSON.stringify({
@@ -1902,8 +2033,14 @@ function postLocalBooks(sale) {
     sale.tax_amount = taxAmt;
     sale.net_amount = netAmt;
     sale.tax_inclusive = taxRate > 0;
+    const arLine = { accountId: debitAcct, debit: totalAmt, credit: 0 };
+    if (isCredit) {
+      arLine.partyType = 'client';
+      arLine.partyId = String(sale.client_id || '');
+      arLine.partyName = String(sale.client_name || '').slice(0, 120);
+    }
     const lines = [
-      { accountId: debitAcct, debit: totalAmt, credit: 0 },
+      arLine,
       { accountId: '4000', debit: 0, credit: netAmt }
     ];
     if (taxAmt > 0.0001) {
@@ -1921,6 +2058,7 @@ function postLocalBooks(sale) {
       location_id: sale.location_id || null,
       location_name: sale.location_name || null,
       invoice_id: sale.invoice_id || null,
+      client_id: sale.client_id || null,
       lines: lines,
       createdAt: new Date().toISOString(),
       created_at: new Date().toISOString(),
@@ -1986,14 +2124,15 @@ function createInvoiceFromPosSale(sale, client) {
   const dueDate = new Date(issue + 'T12:00:00');
   dueDate.setDate(dueDate.getDate() + dueOffset);
   const due = dueDate.toISOString().slice(0, 10);
-  const taxRate = Number(sale.tax_rate) || 0;
+  // POS prices are tax-inclusive when defaultTax > 0. Invoice total() = sub + tax%,
+  // so tax:0 + full line rates avoids double VAT on customer statement / balance due.
   const inv = {
     id: invId,
     number,
     client: client.id,
     clientName: client.name || '',
     currency: sale.currency || currency(),
-    tax: taxRate,
+    tax: 0,
     taxLabel: (db.profile && db.profile.taxLabel) || 'Tax',
     taxId: (db.profile && db.profile.taxId) || '',
     issue,
@@ -2016,6 +2155,8 @@ function createInvoiceFromPosSale(sale, client) {
     pos_sale_number: sale.sale_number || null,
     location_id: sale.location_id || null,
     location_name: sale.location_name || null,
+    pos_tax_rate: Number(sale.tax_rate) || 0,
+    pos_tax_amount: Number(sale.tax_amount) || 0,
     createdAt: sale.sold_at || new Date().toISOString(),
     updatedAt: sale.sold_at || new Date().toISOString()
   };
@@ -2172,7 +2313,7 @@ async function completeSale({ payment_method, amount_tendered, change_given, pay
   try { pushRecentBooksJournals(sale); } catch (e) { console.warn('books push', e); }
 
   db.posCart = [];
-  persistDb();
+  persistDb(sale); // bridge + IDB so main app statement/summary see credit sales
   closeModal('cashModal');
   closeModal('noteModal');
   closeModal('creditModal');

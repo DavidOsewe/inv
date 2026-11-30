@@ -21194,47 +21194,71 @@ function posVelocityAtLocation(productId, locationId, days) {
  * POS writes posSales / invoices / journals into the same user localStorage key.
  * Merge any rows the main app session is missing (e.g. sold in another tab).
  */
+/**
+ * POS writes sales to a dedicated bridge key + IndexedDB because the main app
+ * localStorage mirror is _slim (no posSales/journals). Merge bridge (+ legacy LS)
+ * into the live db so customer statements and sales summary see on-account sales.
+ */
 function mergePosCreditArtifactsFromStorage() {
   try {
     const uid = (typeof activeUserId !== 'undefined' && activeUserId)
       || (typeof cloud !== 'undefined' && cloud && cloud.user && cloud.user.id)
       || null;
     if (!uid) return 0;
-    const key = 'invoicedey-v2-user-' + uid;
-    const raw = localStorage.getItem(key);
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return 0;
     let n = 0;
     if (!Array.isArray(db.posSales)) db.posSales = [];
     if (!Array.isArray(db.invoices)) db.invoices = [];
     if (!Array.isArray(db.journals)) db.journals = [];
     const saleIds = new Set(db.posSales.map(s => s && s.id).filter(Boolean));
-    (parsed.posSales || []).forEach(s => {
-      if (s && s.id && !saleIds.has(s.id)) {
-        db.posSales.push(s);
-        saleIds.add(s.id);
-        n++;
-      }
-    });
     const invIds = new Set(db.invoices.map(i => i && i.id).filter(Boolean));
-    (parsed.invoices || []).forEach(inv => {
-      if (inv && inv.id && !invIds.has(inv.id)) {
-        db.invoices.push(inv);
-        invIds.add(inv.id);
-        n++;
-      }
-    });
     const jKeys = new Set(db.journals.map(j => j && (j.sourceKey || j.id)).filter(Boolean));
-    (parsed.journals || []).forEach(j => {
-      if (!j) return;
-      const k = j.sourceKey || j.id;
-      if (k && !jKeys.has(k)) {
-        db.journals.push(j);
-        jKeys.add(k);
-        n++;
+
+    const absorb = (parsed) => {
+      if (!parsed || typeof parsed !== 'object') return;
+      (parsed.posSales || []).forEach(s => {
+        if (s && s.id && !saleIds.has(s.id)) {
+          db.posSales.push(s);
+          saleIds.add(s.id);
+          n++;
+        }
+      });
+      (parsed.invoices || []).forEach(inv => {
+        if (inv && inv.id && !invIds.has(inv.id)) {
+          db.invoices.push(inv);
+          invIds.add(inv.id);
+          n++;
+        }
+      });
+      (parsed.journals || []).forEach(j => {
+        if (!j) return;
+        const k = j.sourceKey || j.id;
+        if (k && !jKeys.has(k)) {
+          db.journals.push(j);
+          jKeys.add(k);
+          n++;
+        }
+      });
+    };
+
+    // 1) Dedicated POS bridge (survives main-app slim localStorage overwrites)
+    try {
+      const bridgeRaw = localStorage.getItem('invoicedey-pos-bridge-' + uid);
+      if (bridgeRaw) absorb(JSON.parse(bridgeRaw));
+    } catch (_) {}
+
+    // 2) Legacy full/partial user key (POS may still write posSales/journals here)
+    try {
+      const raw = localStorage.getItem('invoicedey-v2-user-' + uid);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && !parsed._slim) absorb(parsed);
+        else if (parsed) {
+          // slim may still carry a few invoices; take those
+          absorb({ invoices: parsed.invoices || [], posSales: parsed.posSales || [], journals: parsed.journals || [] });
+        }
       }
-    });
+    } catch (_) {}
+
     if (n) {
       try { if (typeof backfillArApPartyTags === 'function') backfillArApPartyTags(); } catch (_) {}
       try { if (typeof save === 'function') save(); } catch (_) {}
@@ -31834,15 +31858,19 @@ function partySubledgerActivity(partyType, partyId, partyName) {
   } catch (_) {}
   const isPartyControl = (accountId) => {
     const id = String(accountId || '');
+    // Always accept classic 1100/2000 — POS credit posts hardcoded 1100 even if COA pin differs
+    if (partyType !== 'supplier' && (id === '1100' || id === String(AR_CONTROL_ID))) return true;
+    if (partyType === 'supplier' && (id === '2000' || id === String(AP_CONTROL_ID))) return true;
     return id === String(controlId) || (subId && id === subId) ||
       (pid && (id === 'AR-' + pid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12) ||
         id === 'AP-' + pid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)));
   };
   const journals = [];
+  const seenJ = new Set();
   (db.journals || []).forEach(j => {
     if (!j || j.reversed) return;
     const lines = j.lines || [];
-    const matchLines = lines.filter(l => {
+    let matchLines = lines.filter(l => {
       if (!isPartyControl(l.accountId)) return false;
       if (pid && String(l.partyId || '') === pid) return true;
       if (pname && String(l.partyName || '').trim().toLowerCase() === pname) return true;
@@ -31850,8 +31878,31 @@ function partySubledgerActivity(partyType, partyId, partyName) {
       if (subId && String(l.accountId) === subId) return true;
       return false;
     });
+    // POS credit fallback: journal tagged with client_id / invoice → client even if party fields missing
+    if (!matchLines.length && partyType !== 'supplier' && pid) {
+      const isPos = j.source === 'pos_sale' || String(j.sourceKey || '').indexOf('pos:') >= 0;
+      if (isPos) {
+        let cid = String(j.client_id || '');
+        if (!cid && j.invoice_id) {
+          const inv = (db.invoices || []).find(i => i.id === j.invoice_id);
+          if (inv) cid = String(inv.client || '');
+        }
+        if (!cid) {
+          const sid = String(j.sourceKey || '').replace(/^j:pos:/, '').replace(/^pos:/, '');
+          const sale = (db.posSales || []).find(s => s.id === sid);
+          if (sale) cid = String(sale.client_id || '');
+        }
+        if (cid && cid === pid) {
+          matchLines = lines.filter(l => isPartyControl(l.accountId) && (Number(l.debit) || 0) > 0);
+          if (!matchLines.length) matchLines = lines.filter(l => isPartyControl(l.accountId));
+        }
+      }
+    }
     if (!matchLines.length) return;
     matchLines.forEach(line => {
+      const jk = (j.id || '') + ':' + (line.accountId || '') + ':' + (line.debit || '') + ':' + (line.credit || '');
+      if (seenJ.has(jk)) return;
+      seenJ.add(jk);
       journals.push({
         id: j.id,
         date: j.date,
