@@ -4969,6 +4969,110 @@ body:has(.modalback.show) .notif-panel {
       </div>
     </section>
 
+
+    <section class="view" id="practice">
+      <div class="dash-hero" style="margin-bottom:14px">
+        <div class="dash-hero-text">
+          <div class="dash-greeting">Practice</div>
+          <h1 class="dash-title">Engagements &amp; workpapers</h1>
+          <p class="dash-sub">Foundation for audit, review, and compilation files — engagements, procedures, TB snapshot, review notes. Extensible for firm methodology packs.</p>
+        </div>
+        <div class="dash-hero-actions">
+          <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
+          <button class="button" type="button" onclick="switchTo('books')">Books</button>
+          <button class="button primary" type="button" id="pracNewEng">+ Engagement</button>
+        </div>
+      </div>
+      <div class="cards stack-gap" style="margin-bottom:14px">
+        <div class="card"><small>Open engagements</small><b id="pracMetricOpen">0</b></div>
+        <div class="card"><small>Workpapers open</small><b id="pracMetricWp">0</b></div>
+        <div class="card"><small>Open review notes</small><b id="pracMetricNotes">0</b></div>
+        <div class="card"><small>Ready for sign-off</small><b id="pracMetricReady">0</b></div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:12px">
+        <div class="field" style="margin:0">
+          <label>Filter</label>
+          <select id="pracFilter" class="button small" style="min-width:140px">
+            <option value="open">Open</option>
+            <option value="all">All</option>
+            <option value="planning">Planning</option>
+            <option value="fieldwork">Fieldwork</option>
+            <option value="review">Review</option>
+            <option value="complete">Complete</option>
+          </select>
+        </div>
+        <button type="button" class="button small" id="pracRefresh">Refresh</button>
+      </div>
+      <div class="insight" style="margin-bottom:14px">
+        <h3 style="margin:0 0 8px;font-size:15px">Engagement list</h3>
+        <div id="pracEngList"></div>
+      </div>
+      <div class="insight" id="pracDetailPanel" hidden>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;justify-content:space-between;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0 0 4px;font-size:15px" id="pracDetailTitle">Engagement</h3>
+            <p class="section-sub" style="margin:0" id="pracDetailSub">—</p>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="button" class="button small" id="pracPullTb">Pull trial balance from Books</button>
+            <button type="button" class="button small" id="pracAddNote">+ Review note</button>
+            <button type="button" class="button small" id="pracCloseDetail">Close</button>
+          </div>
+        </div>
+        <div class="cards stack-gap" style="margin-bottom:12px">
+          <div class="card"><small>Phase</small><b id="pracDetailPhase">—</b></div>
+          <div class="card"><small>WP done</small><b id="pracDetailWpPct">—</b></div>
+          <div class="card"><small>TB accounts</small><b id="pracDetailTb">—</b></div>
+          <div class="card"><small>Open notes</small><b id="pracDetailNotes">—</b></div>
+        </div>
+        <h3 style="margin:0 0 8px;font-size:14px">Workpaper index</h3>
+        <p class="section-sub" style="margin:0 0 8px">Prepare (P) and Review (R) sign-off. Firms can later replace the default pack via methodology modules.</p>
+        <div id="pracWpList"></div>
+        <h3 style="margin:16px 0 8px;font-size:14px">Trial balance snapshot</h3>
+        <div id="pracTbList" class="section-sub">No snapshot yet — pull from Books when ready.</div>
+        <h3 style="margin:16px 0 8px;font-size:14px">Review notes</h3>
+        <div id="pracNotesList"></div>
+      </div>
+    </section>
+
+    <div class="modalback" id="pracEngModal">
+      <div class="modal" style="max-width:480px">
+        <h2>New engagement</h2>
+        <p class="section-sub">Creates a practice file with a default workpaper index (planning → completion).</p>
+        <div class="field"><label>Client</label><select id="pracEngClient"></select></div>
+        <div class="field"><label>Engagement name</label><input id="pracEngName" placeholder="e.g. FY2026 statutory audit"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field"><label>Type</label>
+            <select id="pracEngType">
+              <option value="audit">Audit</option>
+              <option value="review">Review</option>
+              <option value="compilation">Compilation</option>
+              <option value="other">Other assurance</option>
+            </select>
+          </div>
+          <div class="field"><label>Year end</label><input id="pracEngYearEnd" type="date"></div>
+        </div>
+        <div class="field"><label>Period label</label><input id="pracEngPeriod" placeholder="e.g. Year ended 31 Dec 2026"></div>
+        <div class="modal-actions">
+          <button type="button" class="button" data-close="pracEngModal">Cancel</button>
+          <button type="button" class="button primary" id="pracEngSave">Create engagement</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modalback" id="pracNoteModal">
+      <div class="modal" style="max-width:440px">
+        <h2>Review note</h2>
+        <input type="hidden" id="pracNoteEngId">
+        <div class="field"><label>Note</label><textarea id="pracNoteBody" rows="4" placeholder="What needs clearing before sign-off?" style="width:100%;box-sizing:border-box"></textarea></div>
+        <div class="field"><label>Linked workpaper (optional)</label><select id="pracNoteWp"><option value="">— General —</option></select></div>
+        <div class="modal-actions">
+          <button type="button" class="button" data-close="pracNoteModal">Cancel</button>
+          <button type="button" class="button primary" id="pracNoteSave">Add note</button>
+        </div>
+      </div>
+    </div>
+
     <section class="view" id="products" hidden aria-hidden="true">
       <div class="section-head">
         <div>
@@ -9045,7 +9149,12 @@ const defaultDB = {
   stockTransfers: [],
   transferNextNumber: 1,
   /** Org app install map: { [appId]: true }. null = use registry defaults (all defaultInstalled). */
-  installedApps: null
+  installedApps: null,
+  /** Practice (audit/assurance foundation) — engagements, workpapers, review notes */
+  practiceEngagements: [],
+  practiceWorkpapers: [],
+  practiceNotes: [],
+  practiceTbSnapshots: []
 };
 const LEGACY_DB_KEY = 'invoicedey-v2';
 const ANON_DB_KEY = 'invoicedey-anonymous-v1';
@@ -9076,6 +9185,10 @@ function normalizeDbProfile() {
   if (!Array.isArray(db.locationStock)) db.locationStock = [];
   if (!Array.isArray(db.stockTransfers)) db.stockTransfers = [];
   if (!db.transferNextNumber || db.transferNextNumber < 1) db.transferNextNumber = 1;
+  if (!Array.isArray(db.practiceEngagements)) db.practiceEngagements = [];
+  if (!Array.isArray(db.practiceWorkpapers)) db.practiceWorkpapers = [];
+  if (!Array.isArray(db.practiceNotes)) db.practiceNotes = [];
+  if (!Array.isArray(db.practiceTbSnapshots)) db.practiceTbSnapshots = [];
   if (!db.booksSettings) db.booksSettings = { invoiceFeed: true };
   // App registry install state (Business OS)
   if (db.installedApps != null && (typeof db.installedApps !== 'object' || Array.isArray(db.installedApps))) {
@@ -10114,7 +10227,8 @@ const VIEW_TO_APP = {
   plan: 'plan',
   profile: 'profile',
   pos: 'pos',
-  supply_chain: 'supply_chain'
+  supply_chain: 'supply_chain',
+  practice: 'practice'
 };
 
 function requireAppInstalled(viewOrAppId, opts) {
@@ -11282,6 +11396,7 @@ function switchTo(v) {
     chat: ['Team chat', 'Live channels and DMs for your organisation.'],
     approvals: ['Approvals', 'Submit requests, track status, and view receipts — no Books required.'],
     supply_chain: ['Supply chain', 'Reorder board and purchase pipeline across suppliers and shops.'],
+    practice: ['Practice', 'Engagements, workpapers, trial balance snapshot, and review notes.'],
     editor: ['Invoice editor', 'Create a clear invoice your client can pay.']
   }[v] || ['invoicedey', ''];
   $('#heading').textContent = h[0];
@@ -11290,7 +11405,7 @@ function switchTo(v) {
     document.querySelector('.main')?.classList.toggle('main-eco-focus',
       v === 'dashboard' || v === 'pulse' || v === 'invoices' || v === 'clients' || v === 'suppliers' ||
       v === 'books' || v === 'inventory' || v === 'receipts' || v === 'recurring' || v === 'chat' || v === 'approvals' ||
-      v === 'supply_chain');
+      v === 'supply_chain' || v === 'practice');
   } catch (_) {}
   const bottomNav = document.querySelector('.bottom-nav');
   if (bottomNav) {
@@ -11327,6 +11442,7 @@ function switchTo(v) {
   if (v === 'clients') clients();
   if (v === 'suppliers') suppliersDir();
   if (v === 'supply_chain') supplyChainView();
+  if (v === 'practice') practiceView();
   try { applyRoleGates(); } catch (_) {}
   if (v === 'profile') profile();
   if (v === 'plan') planView();
@@ -11898,6 +12014,19 @@ const APP_REGISTRY = [
     defaultInstalled: true,
     comingSoon: false,
     industries: ['distribution', 'manufacturing', 'retail']
+  },
+  {
+    id: 'practice',
+    name: 'Practice',
+    desc: 'Audit engagements',
+    icon: '📋',
+    tone: 'slate',
+    view: 'practice',
+    category: 'industry',
+    core: false,
+    defaultInstalled: true,
+    comingSoon: false,
+    industries: ['professional_services', 'accounting', 'audit']
   }
 ];
 
