@@ -4920,6 +4920,55 @@ body:has(.modalback.show) .notif-panel {
       <div id="invPanelCatalog" class="inv-panel" data-inv-panel="catalog" hidden></div>
     </section>
 
+    <section class="view" id="supply_chain">
+      <div class="dash-hero" style="margin-bottom:14px">
+        <div class="dash-hero-text">
+          <div class="dash-greeting">Supply chain</div>
+          <h1 class="dash-title">Reorder &amp; pipeline</h1>
+          <p class="dash-sub">What to buy, from whom, and open purchase orders — built on your stock and POs.</p>
+        </div>
+        <div class="dash-hero-actions">
+          <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
+          <button class="button" type="button" onclick="switchTo('inventory')">Inventory</button>
+          <button class="button primary" type="button" id="scNewPo" data-role-gate="purchases.create">+ Purchase order</button>
+        </div>
+      </div>
+      <div class="cards stack-gap" style="margin-bottom:14px">
+        <div class="card"><small>Need reorder</small><b id="scMetricReorder">0</b></div>
+        <div class="card"><small>Open POs</small><b id="scMetricOpenPo">0</b></div>
+        <div class="card"><small>Awaiting receive</small><b id="scMetricAwaitRecv">0</b></div>
+        <div class="card"><small>Suppliers linked</small><b id="scMetricSupLink">0</b></div>
+      </div>
+      <div class="insight" style="margin-bottom:14px">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between">
+          <div>
+            <h3 style="margin:0 0 4px;font-size:15px">Reorder board</h3>
+            <p class="section-sub" style="margin:0">Products at or below low stock (or below optimal). Suggested qty uses optimal − on hand − incoming.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="scLocFilter" class="button small" style="min-width:150px" title="Location for on-hand"></select>
+            <button type="button" class="button small" id="scRefresh">Refresh</button>
+          </div>
+        </div>
+        <div id="scReorderList" style="margin-top:12px"></div>
+      </div>
+      <div class="insight">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px">
+          <div>
+            <h3 style="margin:0 0 4px;font-size:15px">Purchase pipeline</h3>
+            <p class="section-sub" style="margin:0">Draft → approval → ordered → partial → received. Tap a PO to open it in Inventory → Buy.</p>
+          </div>
+          <select id="scPipeFilter" class="button small" style="min-width:140px">
+            <option value="open">Open only</option>
+            <option value="all">All recent</option>
+            <option value="ordered">Ordered / partial</option>
+            <option value="draft">Drafts</option>
+          </select>
+        </div>
+        <div id="scPipelineList"></div>
+      </div>
+    </section>
+
     <section class="view" id="products" hidden aria-hidden="true">
       <div class="section-head">
         <div>
@@ -10064,7 +10113,8 @@ const VIEW_TO_APP = {
   receipts: 'receipts',
   plan: 'plan',
   profile: 'profile',
-  pos: 'pos'
+  pos: 'pos',
+  supply_chain: 'supply_chain'
 };
 
 function requireAppInstalled(viewOrAppId, opts) {
@@ -11231,6 +11281,7 @@ function switchTo(v) {
     plan: ['Plan & billing', 'Manage your plan, usage and feature access.'],
     chat: ['Team chat', 'Live channels and DMs for your organisation.'],
     approvals: ['Approvals', 'Submit requests, track status, and view receipts — no Books required.'],
+    supply_chain: ['Supply chain', 'Reorder board and purchase pipeline across suppliers and shops.'],
     editor: ['Invoice editor', 'Create a clear invoice your client can pay.']
   }[v] || ['invoicedey', ''];
   $('#heading').textContent = h[0];
@@ -11238,7 +11289,8 @@ function switchTo(v) {
   try {
     document.querySelector('.main')?.classList.toggle('main-eco-focus',
       v === 'dashboard' || v === 'pulse' || v === 'invoices' || v === 'clients' || v === 'suppliers' ||
-      v === 'books' || v === 'inventory' || v === 'receipts' || v === 'recurring' || v === 'chat' || v === 'approvals');
+      v === 'books' || v === 'inventory' || v === 'receipts' || v === 'recurring' || v === 'chat' || v === 'approvals' ||
+      v === 'supply_chain');
   } catch (_) {}
   const bottomNav = document.querySelector('.bottom-nav');
   if (bottomNav) {
@@ -11274,6 +11326,7 @@ function switchTo(v) {
   if (v === 'recurring') recurringView();
   if (v === 'clients') clients();
   if (v === 'suppliers') suppliersDir();
+  if (v === 'supply_chain') supplyChainView();
   try { applyRoleGates(); } catch (_) {}
   if (v === 'profile') profile();
   if (v === 'plan') planView();
@@ -11836,14 +11889,15 @@ const APP_REGISTRY = [
   {
     id: 'supply_chain',
     name: 'Supply chain',
-    desc: 'Suppliers & lanes',
+    desc: 'Reorder & pipeline',
     icon: '🔗',
     tone: 'indigo',
+    view: 'supply_chain',
     category: 'industry',
     core: false,
-    defaultInstalled: false,
-    comingSoon: true,
-    industries: ['distribution', 'manufacturing']
+    defaultInstalled: true,
+    comingSoon: false,
+    industries: ['distribution', 'manufacturing', 'retail']
   }
 ];
 
@@ -21758,6 +21812,270 @@ function suggestedReorderQty(product, locationId) {
   const onHand = locationId ? locationStockQty(product.id, locationId) : (Number(product.stock_qty) || 0);
   const incoming = getIncomingQty(product.id, locationId || null);
   return Math.max(0, optimal - onHand - incoming);
+}
+
+/** Supply chain V1 — reorder board + open PO pipeline (uses products, locations, purchases). */
+function supplyChainOpenStatuses() {
+  return new Set(['draft', 'pending_approval', 'ordered', 'partial', 'open']);
+}
+
+function supplyChainPoStatusLabel(st) {
+  st = String(st || 'draft');
+  const map = {
+    draft: 'Draft',
+    pending_approval: 'Pending approval',
+    ordered: 'Ordered',
+    partial: 'Partial receive',
+    received: 'Received',
+    cancelled: 'Cancelled',
+    rejected: 'Rejected',
+    open: 'Open'
+  };
+  return map[st] || st;
+}
+
+function supplyChainReorderRows(locationId) {
+  ensurePosDb();
+  const locs = (db.locations || []).filter(l => l.active !== false);
+  const locList = locationId
+    ? locs.filter(l => l.id === locationId)
+    : locs;
+  const rows = [];
+  (db.products || []).forEach(p => {
+    if (!p || p.active === false || p.track_stock === false) return;
+    const threshold = Number(p.low_stock_at) || 0;
+    const optimal = Number(p.optimal_stock) || 0;
+    const targets = locList.length ? locList : [{ id: null, name: 'All' }];
+    targets.forEach(loc => {
+      const locId = loc && loc.id ? loc.id : null;
+      const onHand = locId
+        ? (typeof locationStockQty === 'function' ? locationStockQty(p.id, locId) : 0)
+        : (typeof totalProductStock === 'function' ? totalProductStock(p.id) : (Number(p.stock_qty) || 0));
+      const incoming = typeof getIncomingQty === 'function' ? getIncomingQty(p.id, locId) : 0;
+      const isOut = onHand <= 0;
+      const isLow = threshold > 0 && onHand <= threshold;
+      const belowOptimal = optimal > 0 && (onHand + incoming) < optimal;
+      if (!isOut && !isLow && !belowOptimal) return;
+      let suggest = typeof suggestedReorderQty === 'function' ? suggestedReorderQty(p, locId) : 0;
+      if (!(suggest > 0)) {
+        if (isOut) suggest = Math.max(1, threshold || optimal || 1);
+        else if (isLow) suggest = Math.max(1, (threshold * 2) - onHand - incoming);
+        else suggest = Math.max(1, optimal - onHand - incoming);
+      }
+      const sup = p.primary_supplier_id
+        ? (db.suppliers || []).find(s => s.id === p.primary_supplier_id)
+        : null;
+      rows.push({
+        product: p,
+        location: loc,
+        locationId: locId,
+        onHand,
+        incoming,
+        threshold,
+        optimal,
+        suggest: Math.max(0, Math.round(suggest * 100) / 100),
+        level: isOut ? 'out' : (isLow ? 'low' : 'optimal'),
+        supplier: sup,
+        supplierId: p.primary_supplier_id || null
+      });
+    });
+  });
+  rows.sort((a, b) => {
+    const rank = { out: 0, low: 1, optimal: 2 };
+    const d = (rank[a.level] || 9) - (rank[b.level] || 9);
+    if (d) return d;
+    return String(a.product.name || '').localeCompare(String(b.product.name || ''));
+  });
+  return rows;
+}
+
+function supplyChainPipelineRows(filter) {
+  ensurePosDb();
+  if (!Array.isArray(db.purchases)) db.purchases = [];
+  filter = filter || 'open';
+  const open = supplyChainOpenStatuses();
+  let list = (db.purchases || []).slice();
+  list.sort((a, b) => String(b.updated_at || b.created_at || b.order_date || '').localeCompare(
+    String(a.updated_at || a.created_at || a.order_date || '')));
+  if (filter === 'open') list = list.filter(p => open.has(String(p.status || 'draft')));
+  else if (filter === 'ordered') list = list.filter(p => ['ordered', 'partial', 'open'].includes(String(p.status || '')));
+  else if (filter === 'draft') list = list.filter(p => String(p.status || '') === 'draft' || String(p.status || '') === 'pending_approval');
+  else list = list.slice(0, 40);
+  return list.slice(0, 50);
+}
+
+function supplyChainView() {
+  try { if (typeof ensurePosDb === 'function') ensurePosDb(); } catch (_) {}
+  const locSel = document.getElementById('scLocFilter');
+  if (locSel && !locSel.dataset.bound) {
+    locSel.dataset.bound = '1';
+    locSel.addEventListener('change', () => supplyChainView());
+  }
+  if (locSel) {
+    const cur = locSel.value || '';
+    const locs = (db.locations || []).filter(l => l.active !== false);
+    locSel.innerHTML = '<option value="">All locations</option>' +
+      locs.map(l => '<option value="' + l.id + '">' + String(l.name || l.code || l.id).replace(/</g, '') + '</option>').join('');
+    if (cur && [...locSel.options].some(o => o.value === cur)) locSel.value = cur;
+  }
+  const pipeSel = document.getElementById('scPipeFilter');
+  if (pipeSel && !pipeSel.dataset.bound) {
+    pipeSel.dataset.bound = '1';
+    pipeSel.addEventListener('change', () => supplyChainView());
+  }
+  const locId = locSel && locSel.value ? locSel.value : null;
+  const reorder = supplyChainReorderRows(locId);
+  const pipeFilter = (pipeSel && pipeSel.value) || 'open';
+  const pipe = supplyChainPipelineRows(pipeFilter);
+
+  const openPos = supplyChainPipelineRows('open');
+  const awaitRecv = openPos.filter(p => ['ordered', 'partial', 'open'].includes(String(p.status || '')));
+  const linked = (db.products || []).filter(p => p && p.active !== false && p.primary_supplier_id).length;
+
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  setTxt('scMetricReorder', reorder.length);
+  setTxt('scMetricOpenPo', openPos.length);
+  setTxt('scMetricAwaitRecv', awaitRecv.length);
+  setTxt('scMetricSupLink', linked);
+
+  const listEl = document.getElementById('scReorderList');
+  if (listEl) {
+    if (!reorder.length) {
+      listEl.innerHTML = '<p class="section-sub" style="margin:0">Nothing to reorder for this filter. Set <b>Low stock at</b> / <b>Optimal stock</b> on products, and receive stock so on-hand is accurate.</p>';
+    } else {
+      listEl.innerHTML = reorder.slice(0, 80).map(r => {
+        const p = r.product;
+        const badge = r.level === 'out' ? 'Out' : (r.level === 'low' ? 'Low' : 'Below optimal');
+        const badgeCol = r.level === 'out' ? '#b91c1c' : (r.level === 'low' ? '#c2410c' : '#a16207');
+        const supName = r.supplier ? String(r.supplier.name || 'Supplier') : 'No primary supplier';
+        const locName = r.location && r.location.name ? r.location.name : 'All locations';
+        return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">' +
+          '<div style="flex:1;min-width:180px">' +
+          '<div style="font-weight:700;font-size:13px">' + String(p.name || 'Product').replace(/</g, '') +
+          ' <span class="badge" style="background:transparent;color:' + badgeCol + ';border:1px solid ' + badgeCol + '">' + badge + '</span></div>' +
+          '<div class="section-sub" style="margin:2px 0 0">' + String(locName).replace(/</g, '') +
+          ' · on hand ' + r.onHand + (r.incoming ? (' · incoming ' + r.incoming) : '') +
+          (r.threshold ? (' · low at ' + r.threshold) : '') +
+          (r.optimal ? (' · optimal ' + r.optimal) : '') + '</div>' +
+          '<div class="section-sub" style="margin:2px 0 0">' + String(supName).replace(/</g, '') + '</div>' +
+          '</div>' +
+          '<div style="font-weight:800;min-width:72px;text-align:right">× ' + r.suggest + '</div>' +
+          '<button type="button" class="button small primary" data-sc-po="' + String(p.id).replace(/"/g, '') + '"' +
+          (r.supplierId ? (' data-sc-sup="' + String(r.supplierId).replace(/"/g, '') + '"') : '') +
+          (r.locationId ? (' data-sc-loc="' + String(r.locationId).replace(/"/g, '') + '"') : '') +
+          ' data-sc-qty="' + r.suggest + '">Draft PO</button>' +
+          '</div>';
+      }).join('');
+    }
+  }
+
+  const pipeEl = document.getElementById('scPipelineList');
+  if (pipeEl) {
+    if (!pipe.length) {
+      pipeEl.innerHTML = '<p class="section-sub" style="margin:0">No purchase orders in this filter. Create one from Inventory → Buy, or use <b>Draft PO</b> on the reorder board.</p>';
+    } else {
+      pipeEl.innerHTML = pipe.map(po => {
+        const sup = (db.suppliers || []).find(s => s.id === po.supplier_id);
+        const st = String(po.status || 'draft');
+        const total = Number(po.total) || (po.lines || []).reduce((s, l) => s + (Number(l.line_total) || (Number(l.qty) || 0) * (Number(l.unit_cost) || 0)), 0);
+        return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">' +
+          '<div style="flex:1;min-width:180px">' +
+          '<div style="font-weight:700;font-size:13px">' + String(po.purchase_number || 'PO').replace(/</g, '') +
+          ' · ' + String((sup && sup.name) || 'Supplier').replace(/</g, '') + '</div>' +
+          '<div class="section-sub" style="margin:2px 0 0">' + supplyChainPoStatusLabel(st) +
+          (po.order_date ? (' · ordered ' + String(po.order_date).slice(0, 10)) : '') +
+          (po.expected_date ? (' · expected ' + String(po.expected_date).slice(0, 10)) : '') + '</div>' +
+          '</div>' +
+          '<b style="min-width:88px;text-align:right">' + (typeof money === 'function' ? money(total, po.currency) : total) + '</b>' +
+          '<button type="button" class="button small" data-sc-open-po="' + String(po.id).replace(/"/g, '') + '">Open</button>' +
+          '</div>';
+      }).join('');
+    }
+  }
+
+  if (!document.getElementById('scReorderList')?.dataset.bound) {
+    const root = document.getElementById('supply_chain');
+    if (root) {
+      root.dataset.scBound = '1';
+      root.addEventListener('click', (e) => {
+        const openBtn = e.target.closest('[data-sc-open-po]');
+        if (openBtn) {
+          const id = openBtn.getAttribute('data-sc-open-po');
+          try {
+            if (typeof openPurchaseDetailModal === 'function') openPurchaseDetailModal(id);
+            else { switchTo('inventory'); try { setInventoryTab('buy'); } catch (_) {} }
+          } catch (err) { toast(err.message || 'Could not open PO'); }
+          return;
+        }
+        const poBtn = e.target.closest('[data-sc-po]');
+        if (poBtn) {
+          supplyChainDraftPoFromRow(poBtn);
+          return;
+        }
+      });
+    }
+  }
+  const newPo = document.getElementById('scNewPo');
+  if (newPo && !newPo.dataset.bound) {
+    newPo.dataset.bound = '1';
+    newPo.addEventListener('click', () => {
+      try {
+        if (typeof openPurchaseModal === 'function') openPurchaseModal();
+        else { switchTo('inventory'); try { setInventoryTab('buy'); } catch (_) {} }
+      } catch (err) { toast(err.message || 'Could not open purchase form'); }
+    });
+  }
+  const ref = document.getElementById('scRefresh');
+  if (ref && !ref.dataset.bound) {
+    ref.dataset.bound = '1';
+    ref.addEventListener('click', () => supplyChainView());
+  }
+}
+
+function supplyChainDraftPoFromRow(btn) {
+  const productId = btn.getAttribute('data-sc-po');
+  const supplierId = btn.getAttribute('data-sc-sup') || '';
+  const locId = btn.getAttribute('data-sc-loc') || '';
+  const qty = Number(btn.getAttribute('data-sc-qty')) || 1;
+  if (!productId) return;
+  try {
+    if (typeof openPurchaseModal === 'function') openPurchaseModal();
+    else {
+      switchTo('inventory');
+      try { setInventoryTab('buy'); } catch (_) {}
+      toast('Open Buy and create a PO for this item');
+      return;
+    }
+  } catch (e) {
+    toast(e.message || 'Could not open PO');
+    return;
+  }
+  setTimeout(() => {
+    try {
+      const supEl = document.getElementById('purchaseSupplier');
+      if (supEl && supplierId) {
+        if (![...supEl.options].some(o => o.value === supplierId)) {
+          const s = (db.suppliers || []).find(x => x.id === supplierId);
+          if (s) supEl.insertAdjacentHTML('beforeend', '<option value="' + s.id + '">' + String(s.name || '').replace(/</g, '') + '</option>');
+        }
+        supEl.value = supplierId;
+      }
+      const locEl = document.getElementById('purchaseLocation');
+      if (locEl && locId && [...locEl.options].some(o => o.value === locId)) locEl.value = locId;
+      const p = (db.products || []).find(x => x.id === productId);
+      const cost = p ? (Number(p.cost) || 0) : 0;
+      const lines = [{ product_id: productId, qty: qty, unit_cost: cost }];
+      if (typeof purchaseLineEditorHtml === 'function') {
+        document.getElementById('purchaseLinesEditor').innerHTML = purchaseLineEditorHtml(lines);
+        try { initSearchableSelects(document.getElementById('purchaseModal')); } catch (_) {}
+        try { refreshPurchaseModalTotal(); } catch (_) {}
+      }
+      toast(supplierId ? 'PO draft started — review lines and save' : 'PO draft started — pick a supplier, then save');
+    } catch (err) {
+      console.warn(err);
+      toast('PO form opened — add the product line manually if needed');
+    }
+  }, 60);
 }
 
 /** Low / out stock rows per location (tracked products only). */
@@ -34428,19 +34746,27 @@ function startLiveSyncWatchers() {
     refreshFromCloudLive({ force: true, reason: 'online' }).catch(() => {});
     try { if (typeof queueBooksCloudSync === 'function') queueBooksCloudSync(); } catch (_) {}
   });
-  // POS / other tab wrote shared localStorage
+  // POS / other tab wrote shared localStorage or POS bridge
   window.addEventListener('storage', (e) => {
     if (!e || !e.key) return;
     const uid = activeUserId || cloud?.user?.id;
     if (!uid) return;
     const myKey = typeof scopedDbKey === 'function' ? scopedDbKey(uid) : ('invoicedey-v2-user-' + uid);
-    if (e.key !== myKey && e.key.indexOf('invoicedey-') !== 0) return;
-    // Re-read local cache then pull cloud for journals POS pushed
+    const bridgeKey = 'invoicedey-pos-bridge-' + uid;
+    if (e.key !== myKey && e.key !== bridgeKey && e.key.indexOf('invoicedey-') !== 0) return;
+    // Never loadUserLocalDb here — slim mirror would wipe in-memory journals/posSales.
+    // Merge POS bridge artifacts into the live (IDB-backed) session instead.
     try {
-      if (typeof loadUserLocalDb === 'function' && uid) loadUserLocalDb(uid);
+      if (typeof mergePosCreditArtifactsFromStorage === 'function') mergePosCreditArtifactsFromStorage();
     } catch (_) {}
+    try { if (typeof backfillArApPartyTags === 'function') backfillArApPartyTags(); } catch (_) {}
     refreshActiveViewAfterSync('storage');
     refreshFromCloudLive({ minMs: 3000, reason: 'storage' }).catch(() => {});
+  });
+  window.addEventListener('focus', () => {
+    try {
+      if (typeof mergePosCreditArtifactsFromStorage === 'function') mergePosCreditArtifactsFromStorage();
+    } catch (_) {}
   });
   clearInterval(LIVE_SYNC.pollTimer);
   LIVE_SYNC.pollTimer = setInterval(() => {
