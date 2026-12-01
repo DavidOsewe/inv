@@ -4980,7 +4980,7 @@ body:has(.modalback.show) .notif-panel {
         <div class="dash-hero-actions">
           <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
           <button class="button" type="button" onclick="switchTo('books')">Books</button>
-          <button class="button primary" type="button" id="pracNewEng">+ Engagement</button>
+          <button class="button primary" type="button" id="pracNewEng" onclick="practiceOpenEngagementModal(); return false;">+ Engagement</button>
         </div>
       </div>
       <div class="cards stack-gap" style="margin-bottom:14px">
@@ -5054,8 +5054,8 @@ body:has(.modalback.show) .notif-panel {
         </div>
         <div class="field"><label>Period label</label><input id="pracEngPeriod" placeholder="e.g. Year ended 31 Dec 2026"></div>
         <div class="modal-actions">
-          <button type="button" class="button" data-close="pracEngModal">Cancel</button>
-          <button type="button" class="button primary" id="pracEngSave">Create engagement</button>
+          <button type="button" class="button" data-close="pracEngModal" onclick="document.getElementById('pracEngModal')?.classList.remove('show'); return false;">Cancel</button>
+          <button type="button" class="button primary" id="pracEngSave" onclick="practiceCreateEngagement(); return false;">Create engagement</button>
         </div>
       </div>
     </div>
@@ -22205,6 +22205,535 @@ function supplyChainDraftPoFromRow(btn) {
       toast('PO form opened — add the product line manually if needed');
     }
   }, 60);
+}
+
+/* ========== Practice (audit / assurance foundation) ==========
+ * Odoo-style industry module: structured engagement file, workpaper index,
+ * TB snapshot from Books, review notes. Methodology packs can replace default WP later.
+ * Original product — not a clone of any commercial vendor UI or content library.
+ */
+function ensurePracticeDb() {
+  if (!Array.isArray(db.practiceEngagements)) db.practiceEngagements = [];
+  if (!Array.isArray(db.practiceWorkpapers)) db.practiceWorkpapers = [];
+  if (!Array.isArray(db.practiceNotes)) db.practiceNotes = [];
+  if (!Array.isArray(db.practiceTbSnapshots)) db.practiceTbSnapshots = [];
+}
+
+/** Default workpaper pack — generic phases only (firms extend via methodology modules). */
+function practiceDefaultWorkpaperTemplates(type) {
+  const common = [
+    { code: 'A1', title: 'Engagement acceptance & continuance', phase: 'planning' },
+    { code: 'A2', title: 'Understanding the entity & environment', phase: 'planning' },
+    { code: 'A3', title: 'Materiality & performance materiality', phase: 'planning' },
+    { code: 'A4', title: 'Risk assessment summary', phase: 'planning' },
+    { code: 'B1', title: 'Trial balance & mapping', phase: 'fieldwork' },
+    { code: 'B2', title: 'Cash & bank lead schedule', phase: 'fieldwork' },
+    { code: 'B3', title: 'Receivables lead schedule', phase: 'fieldwork' },
+    { code: 'B4', title: 'Payables lead schedule', phase: 'fieldwork' },
+    { code: 'B5', title: 'Revenue substantive procedures', phase: 'fieldwork' },
+    { code: 'C1', title: 'Subsequent events', phase: 'completion' },
+    { code: 'C2', title: 'Going concern consideration', phase: 'completion' },
+    { code: 'C3', title: 'Final analytical review', phase: 'completion' },
+    { code: 'C4', title: 'Engagement quality review / partner review', phase: 'review' },
+    { code: 'C5', title: 'Report issuance checklist', phase: 'completion' }
+  ];
+  if (type === 'compilation') {
+    return common.filter(w => !/Risk assessment|substantive|Going concern/i.test(w.title))
+      .concat([{ code: 'B0', title: 'Compilation procedures checklist', phase: 'fieldwork' }]);
+  }
+  if (type === 'review') {
+    return common.map(w => w.code === 'B5' ? { ...w, title: 'Revenue inquiry & analytical procedures' } : w);
+  }
+  return common;
+}
+
+function practiceOpenEngagementModal() {
+  try {
+    ensurePracticeDb();
+    const modal = document.getElementById('pracEngModal');
+    if (!modal) {
+      toast('Engagement form missing — hard-refresh the app');
+      return;
+    }
+    const sel = document.getElementById('pracEngClient');
+    if (sel) {
+      const clients = (db.clients || []).filter(c => c && c.active !== false);
+      clients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      sel.innerHTML = '<option value="">Select client…</option>' +
+        clients.map(c => '<option value="' + String(c.id).replace(/"/g, '') + '">' +
+          String(c.name || c.email || c.id).replace(/</g, '') + '</option>').join('');
+      if (!clients.length) {
+        toast('Add a client under Clients first, then create the engagement');
+      }
+    }
+    const ye = document.getElementById('pracEngYearEnd');
+    if (ye && !ye.value) {
+      const d = new Date();
+      ye.value = d.getFullYear() + '-12-31';
+    }
+    const nameEl = document.getElementById('pracEngName');
+    const periodEl = document.getElementById('pracEngPeriod');
+    if (nameEl) nameEl.value = '';
+    if (periodEl) periodEl.value = '';
+    modal.classList.add('show');
+    // Fallback if CSS .show is overridden
+    if (getComputedStyle(modal).display === 'none') {
+      modal.style.display = 'grid';
+    }
+  } catch (e) {
+    console.warn('practiceOpenEngagementModal', e);
+    toast(e.message || 'Could not open engagement form');
+  }
+}
+
+function practiceCreateEngagement() {
+  ensurePracticeDb();
+  const modal = document.getElementById('pracEngModal');
+  const clientId = document.getElementById('pracEngClient')?.value || '';
+  if (!clientId) { toast('Select a client'); return; }
+  const c = (db.clients || []).find(x => x.id === clientId);
+  const type = document.getElementById('pracEngType')?.value || 'audit';
+  const yearEnd = document.getElementById('pracEngYearEnd')?.value || '';
+  let name = (document.getElementById('pracEngName')?.value || '').trim();
+  if (!name) {
+    name = (c ? c.name + ' · ' : '') + type.charAt(0).toUpperCase() + type.slice(1) +
+      (yearEnd ? (' · YE ' + yearEnd.slice(0, 4)) : '');
+  }
+  const period = (document.getElementById('pracEngPeriod')?.value || '').trim() ||
+    (yearEnd ? ('Year ended ' + yearEnd) : '');
+  const engId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const eng = {
+    id: engId,
+    client_id: clientId,
+    client_name: (c && c.name) || '',
+    name,
+    type,
+    year_end: yearEnd || null,
+    period_label: period,
+    phase: 'planning',
+    status: 'open',
+    created_at: now,
+    updated_at: now
+  };
+  db.practiceEngagements.push(eng);
+  practiceDefaultWorkpaperTemplates(type).forEach((t, i) => {
+    db.practiceWorkpapers.push({
+      id: crypto.randomUUID(),
+      engagement_id: engId,
+      code: t.code,
+      title: t.title,
+      phase: t.phase,
+      sort: i,
+      status: 'open',
+      prepared_by: null,
+      prepared_at: null,
+      reviewed_by: null,
+      reviewed_at: null,
+      note: null
+    });
+  });
+  try { save(); } catch (_) {}
+  if (modal) {
+    modal.classList.remove('show');
+    modal.style.display = '';
+  }
+  toast('Engagement created · ' + name);
+  _pracActiveEngId = engId;
+  practiceView();
+}
+
+let _pracActiveEngId = null;
+
+function practiceWpStats(engId) {
+  const wps = (db.practiceWorkpapers || []).filter(w => w.engagement_id === engId);
+  const done = wps.filter(w => w.prepared_at && w.reviewed_at).length;
+  const open = wps.filter(w => !(w.prepared_at && w.reviewed_at)).length;
+  return { total: wps.length, done, open, pct: wps.length ? Math.round((done / wps.length) * 100) : 0 };
+}
+
+function practiceBindUi() {
+  // Idempotent — bind even if practiceView list rendering throws later
+  const newBtn = document.getElementById('pracNewEng');
+  if (newBtn && !newBtn.dataset.bound) {
+    newBtn.dataset.bound = '1';
+    newBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      practiceOpenEngagementModal();
+    });
+  }
+  const saveEng = document.getElementById('pracEngSave');
+  if (saveEng && !saveEng.dataset.bound) {
+    saveEng.dataset.bound = '1';
+    saveEng.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      practiceCreateEngagement();
+    });
+  }
+  const ref = document.getElementById('pracRefresh');
+  if (ref && !ref.dataset.bound) {
+    ref.dataset.bound = '1';
+    ref.addEventListener('click', () => practiceView());
+  }
+  const filterEl = document.getElementById('pracFilter');
+  if (filterEl && !filterEl.dataset.bound) {
+    filterEl.dataset.bound = '1';
+    filterEl.addEventListener('change', () => practiceView());
+  }
+  const pull = document.getElementById('pracPullTb');
+  if (pull && !pull.dataset.bound) {
+    pull.dataset.bound = '1';
+    pull.addEventListener('click', () => {
+      if (_pracActiveEngId) practicePullTrialBalance(_pracActiveEngId);
+      else toast('Open an engagement first');
+    });
+  }
+  const addN = document.getElementById('pracAddNote');
+  if (addN && !addN.dataset.bound) {
+    addN.dataset.bound = '1';
+    addN.addEventListener('click', () => practiceOpenNoteModal(_pracActiveEngId));
+  }
+  const closeD = document.getElementById('pracCloseDetail');
+  if (closeD && !closeD.dataset.bound) {
+    closeD.dataset.bound = '1';
+    closeD.addEventListener('click', () => {
+      _pracActiveEngId = null;
+      const panel = document.getElementById('pracDetailPanel');
+      if (panel) panel.hidden = true;
+    });
+  }
+  const noteSave = document.getElementById('pracNoteSave');
+  if (noteSave && !noteSave.dataset.bound) {
+    noteSave.dataset.bound = '1';
+    noteSave.addEventListener('click', () => practiceSaveNote());
+  }
+  document.querySelectorAll('[data-close="pracEngModal"],[data-close="pracNoteModal"]').forEach(btn => {
+    if (btn.dataset.pracCloseBound) return;
+    btn.dataset.pracCloseBound = '1';
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-close');
+      const m = document.getElementById(id);
+      if (m) {
+        m.classList.remove('show');
+        m.style.display = '';
+      }
+    });
+  });
+  // Document-level delegation for list actions (survives re-renders)
+  if (!window.__pracDocBound) {
+    window.__pracDocBound = true;
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+      if (!t || !t.closest) return;
+      const openB = t.closest('[data-prac-open]');
+      if (openB) {
+        _pracActiveEngId = openB.getAttribute('data-prac-open');
+        practiceRenderDetail(_pracActiveEngId);
+        return;
+      }
+      const doneB = t.closest('[data-prac-complete]');
+      if (doneB) {
+        const id = doneB.getAttribute('data-prac-complete');
+        const eng = (db.practiceEngagements || []).find(x => x.id === id);
+        if (eng) {
+          eng.status = 'complete';
+          eng.phase = 'complete';
+          eng.updated_at = new Date().toISOString();
+          try { save(); } catch (_) {}
+          toast('Engagement marked complete');
+          practiceView();
+        }
+        return;
+      }
+      const pBtn = t.closest('[data-prac-prep]');
+      if (pBtn) {
+        practiceSignWp(pBtn.getAttribute('data-prac-prep'), 'prepare');
+        return;
+      }
+      const rBtn = t.closest('[data-prac-rev]');
+      if (rBtn) {
+        practiceSignWp(rBtn.getAttribute('data-prac-rev'), 'review');
+        return;
+      }
+      const clr = t.closest('[data-prac-clear-note]');
+      if (clr) {
+        const nid = clr.getAttribute('data-prac-clear-note');
+        const note = (db.practiceNotes || []).find(n => n.id === nid);
+        if (note) {
+          note.status = 'cleared';
+          note.cleared_at = new Date().toISOString();
+          try { save(); } catch (_) {}
+          practiceRenderDetail(note.engagement_id);
+          practiceView();
+        }
+      }
+    });
+  }
+}
+
+function practiceView() {
+  try { practiceBindUi(); } catch (e) { console.warn('practiceBindUi', e); }
+  ensurePracticeDb();
+  const filterEl = document.getElementById('pracFilter');
+  const filter = (filterEl && filterEl.value) || 'open';
+  let list = (db.practiceEngagements || []).slice();
+  list.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+  if (filter === 'open') list = list.filter(e => e.status !== 'complete' && e.status !== 'archived');
+  else if (filter === 'all') { /* keep */ }
+  else list = list.filter(e => String(e.phase || '') === filter || String(e.status || '') === filter);
+
+  const allOpen = (db.practiceEngagements || []).filter(e => e.status !== 'complete' && e.status !== 'archived');
+  let wpOpen = 0, notesOpen = 0, ready = 0;
+  allOpen.forEach(e => {
+    const st = practiceWpStats(e.id);
+    wpOpen += st.open;
+    const n = (db.practiceNotes || []).filter(n => n.engagement_id === e.id && n.status !== 'cleared').length;
+    notesOpen += n;
+    if (st.total && st.open === 0 && n === 0) ready += 1;
+  });
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  set('pracMetricOpen', allOpen.length);
+  set('pracMetricWp', wpOpen);
+  set('pracMetricNotes', notesOpen);
+  set('pracMetricReady', ready);
+
+  const listEl = document.getElementById('pracEngList');
+  if (listEl) {
+    if (!list.length) {
+      listEl.innerHTML = '<p class="section-sub" style="margin:0">No engagements yet. Create one to open a practice file with a default workpaper index.</p>' +
+        '<p style="margin:10px 0 0"><button type="button" class="button primary" onclick="practiceOpenEngagementModal(); return false;">+ Engagement</button></p>';
+    } else {
+      listEl.innerHTML = list.map(e => {
+        const st = practiceWpStats(e.id);
+        const nOpen = (db.practiceNotes || []).filter(n => n.engagement_id === e.id && n.status !== 'cleared').length;
+        return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)">' +
+          '<div style="flex:1;min-width:200px">' +
+          '<div style="font-weight:700;font-size:13px">' + String(e.name || 'Engagement').replace(/</g, '') + '</div>' +
+          '<div class="section-sub" style="margin:2px 0 0">' + String(e.client_name || '').replace(/</g, '') +
+          ' · ' + String(e.type || '') + ' · ' + String(e.phase || 'planning') +
+          (e.year_end ? (' · YE ' + String(e.year_end).slice(0, 10)) : '') + '</div>' +
+          '<div class="section-sub" style="margin:2px 0 0">WP ' + st.done + '/' + st.total +
+          (nOpen ? (' · ' + nOpen + ' open note' + (nOpen === 1 ? '' : 's')) : '') + '</div></div>' +
+          '<button type="button" class="button small primary" data-prac-open="' + e.id + '">Open</button>' +
+          (e.status !== 'complete'
+            ? '<button type="button" class="button small" data-prac-complete="' + e.id + '">Mark complete</button>'
+            : '') +
+          '</div>';
+      }).join('');
+    }
+  }
+
+  if (_pracActiveEngId) {
+    try { practiceRenderDetail(_pracActiveEngId); } catch (e) { console.warn(e); }
+  } else {
+    const panel = document.getElementById('pracDetailPanel');
+    if (panel) panel.hidden = true;
+  }
+}
+
+function practiceRenderDetail(engId) {
+  ensurePracticeDb();
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  const panel = document.getElementById('pracDetailPanel');
+  if (!eng || !panel) return;
+  panel.hidden = false;
+  const st = practiceWpStats(engId);
+  const notes = (db.practiceNotes || []).filter(n => n.engagement_id === engId);
+  const openNotes = notes.filter(n => n.status !== 'cleared');
+  const tb = (db.practiceTbSnapshots || []).filter(t => t.engagement_id === engId).slice(-1)[0];
+  document.getElementById('pracDetailTitle').textContent = eng.name || 'Engagement';
+  document.getElementById('pracDetailSub').textContent =
+    (eng.client_name || '') + ' · ' + (eng.type || '') +
+    (eng.period_label ? (' · ' + eng.period_label) : '') +
+    (eng.year_end ? (' · YE ' + String(eng.year_end).slice(0, 10)) : '');
+  document.getElementById('pracDetailPhase').textContent = eng.phase || 'planning';
+  document.getElementById('pracDetailWpPct').textContent = st.done + '/' + st.total + ' (' + st.pct + '%)';
+  document.getElementById('pracDetailTb').textContent = tb ? String((tb.lines || []).length) : '—';
+  document.getElementById('pracDetailNotes').textContent = String(openNotes.length);
+
+  const wps = (db.practiceWorkpapers || []).filter(w => w.engagement_id === engId)
+    .sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  const wpEl = document.getElementById('pracWpList');
+  if (wpEl) {
+    wpEl.innerHTML = wps.map(w => {
+      const pOk = !!w.prepared_at;
+      const rOk = !!w.reviewed_at;
+      return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)">' +
+        '<div style="flex:1;min-width:180px"><b style="font-size:12px">' + String(w.code || '').replace(/</g, '') +
+        '</b> ' + String(w.title || '').replace(/</g, '') +
+        ' <span class="section-sub">· ' + String(w.phase || '') + '</span></div>' +
+        '<button type="button" class="button small' + (pOk ? ' primary' : '') + '" data-prac-prep="' + w.id + '">' +
+        (pOk ? 'P ✓' : 'Prepare') + '</button>' +
+        '<button type="button" class="button small' + (rOk ? ' primary' : '') + '" data-prac-rev="' + w.id + '"' +
+        (pOk ? '' : ' disabled') + '>' + (rOk ? 'R ✓' : 'Review') + '</button></div>';
+    }).join('') || '<p class="section-sub">No workpapers</p>';
+  }
+
+  const tbEl = document.getElementById('pracTbList');
+  if (tbEl) {
+    if (!tb || !(tb.lines || []).length) {
+      tbEl.innerHTML = '<span class="section-sub">No snapshot yet — pull from Books when ready.</span>';
+    } else {
+      const lines = (tb.lines || []).slice(0, 40);
+      tbEl.innerHTML = '<div class="section-sub" style="margin-bottom:6px">As of ' +
+        String(tb.as_of || tb.created_at || '').slice(0, 10) + ' · ' + (tb.lines || []).length + ' accounts</div>' +
+        '<div style="max-height:220px;overflow:auto;font-size:12px">' +
+        lines.map(l => {
+          const bal = (Number(l.debit) || 0) - (Number(l.credit) || 0);
+          return '<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid var(--line)">' +
+            '<span style="width:56px">' + String(l.accountId || '').replace(/</g, '') + '</span>' +
+            '<span style="flex:1">' + String(l.name || '').replace(/</g, '') + '</span>' +
+            '<span style="min-width:88px;text-align:right">' +
+            (typeof money === 'function' ? money(bal) : bal) + '</span></div>';
+        }).join('') +
+        ((tb.lines || []).length > 40 ? '<div class="section-sub">…and more</div>' : '') +
+        '</div>';
+    }
+  }
+
+  const nEl = document.getElementById('pracNotesList');
+  if (nEl) {
+    if (!notes.length) nEl.innerHTML = '<p class="section-sub" style="margin:0">No review notes.</p>';
+    else {
+      nEl.innerHTML = notes.slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).map(n => {
+        const cleared = n.status === 'cleared';
+        return '<div style="padding:8px 0;border-bottom:1px solid var(--line);opacity:' + (cleared ? '0.55' : '1') + '">' +
+          '<div style="font-size:13px">' + String(n.body || '').replace(/</g, '') + '</div>' +
+          '<div class="section-sub">' + (cleared ? 'Cleared' : 'Open') +
+          (n.workpaper_code ? (' · ' + n.workpaper_code) : '') +
+          (n.created_at ? (' · ' + String(n.created_at).slice(0, 10)) : '') + '</div>' +
+          (cleared ? '' : '<button type="button" class="button small" style="margin-top:4px" data-prac-clear-note="' + n.id + '">Clear note</button>') +
+          '</div>';
+      }).join('');
+    }
+  }
+}
+
+function practiceSignWp(wpId, kind) {
+  ensurePracticeDb();
+  const w = (db.practiceWorkpapers || []).find(x => x.id === wpId);
+  if (!w) return;
+  const who = (db.profile && (db.profile.name || db.profile.email)) || 'Preparer';
+  const now = new Date().toISOString();
+  if (kind === 'prepare') {
+    w.prepared_by = who;
+    w.prepared_at = now;
+    w.status = w.reviewed_at ? 'done' : 'prepared';
+  } else {
+    if (!w.prepared_at) { toast('Prepare before review'); return; }
+    w.reviewed_by = who;
+    w.reviewed_at = now;
+    w.status = 'done';
+  }
+  const eng = (db.practiceEngagements || []).find(e => e.id === w.engagement_id);
+  if (eng) {
+    eng.updated_at = now;
+    // Advance phase heuristically
+    const st = practiceWpStats(eng.id);
+    if (st.pct >= 30 && eng.phase === 'planning') eng.phase = 'fieldwork';
+    if (st.pct >= 70 && (eng.phase === 'fieldwork' || eng.phase === 'planning')) eng.phase = 'review';
+  }
+  try { save(); } catch (_) {}
+  practiceRenderDetail(w.engagement_id);
+  practiceView();
+}
+
+function practicePullTrialBalance(engId) {
+  ensurePracticeDb();
+  try { if (typeof ensureBooksDb === 'function') ensureBooksDb(); } catch (_) {}
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  if (!eng) return;
+  const asOf = eng.year_end || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
+  const lines = [];
+  let coa = [];
+  try { coa = typeof getCoa === 'function' ? getCoa() : []; } catch (_) { coa = []; }
+  const bal = {};
+  (db.journals || []).forEach(j => {
+    if (!j || j.reversed) return;
+    const d = String(j.date || j.entry_date || '').slice(0, 10);
+    if (asOf && d && d > asOf) return;
+    (j.lines || []).forEach(l => {
+      const id = String(l.accountId || '');
+      if (!id) return;
+      if (!bal[id]) bal[id] = { debit: 0, credit: 0 };
+      bal[id].debit += Number(l.debit) || 0;
+      bal[id].credit += Number(l.credit) || 0;
+    });
+  });
+  Object.keys(bal).forEach(id => {
+    const acc = coa.find(a => String(a.id) === id);
+    const row = bal[id];
+    if (Math.abs((row.debit || 0) - (row.credit || 0)) < 0.0001 && !(row.debit || row.credit)) return;
+    lines.push({
+      accountId: id,
+      name: (acc && acc.name) || id,
+      type: (acc && acc.type) || '',
+      debit: Math.round(row.debit * 100) / 100,
+      credit: Math.round(row.credit * 100) / 100
+    });
+  });
+  lines.sort((a, b) => String(a.accountId).localeCompare(String(b.accountId)));
+  db.practiceTbSnapshots.push({
+    id: crypto.randomUUID(),
+    engagement_id: engId,
+    as_of: asOf,
+    created_at: new Date().toISOString(),
+    source: 'books_journals',
+    lines
+  });
+  eng.updated_at = new Date().toISOString();
+  // Mark TB workpaper prepared if present
+  const tbWp = (db.practiceWorkpapers || []).find(w => w.engagement_id === engId && /trial balance/i.test(w.title || ''));
+  if (tbWp && !tbWp.prepared_at) {
+    tbWp.prepared_by = (db.profile && db.profile.name) || 'System';
+    tbWp.prepared_at = new Date().toISOString();
+    tbWp.status = 'prepared';
+  }
+  try { save(); } catch (_) {}
+  toast('Trial balance snapshot · ' + lines.length + ' accounts (as of ' + asOf + ')');
+  practiceRenderDetail(engId);
+  practiceView();
+}
+
+function practiceOpenNoteModal(engId) {
+  if (!engId) { toast('Open an engagement first'); return; }
+  document.getElementById('pracNoteEngId').value = engId;
+  document.getElementById('pracNoteBody').value = '';
+  const sel = document.getElementById('pracNoteWp');
+  if (sel) {
+    const wps = (db.practiceWorkpapers || []).filter(w => w.engagement_id === engId)
+      .sort((a, b) => (a.sort || 0) - (b.sort || 0));
+    sel.innerHTML = '<option value="">— General —</option>' +
+      wps.map(w => '<option value="' + w.id + '">' + String(w.code + ' · ' + w.title).replace(/</g, '') + '</option>').join('');
+  }
+  document.getElementById('pracNoteModal')?.classList.add('show');
+}
+
+function practiceSaveNote() {
+  ensurePracticeDb();
+  const engId = document.getElementById('pracNoteEngId')?.value;
+  const body = (document.getElementById('pracNoteBody')?.value || '').trim();
+  if (!engId || !body) { toast('Enter a note'); return; }
+  const wpId = document.getElementById('pracNoteWp')?.value || '';
+  const wp = wpId ? (db.practiceWorkpapers || []).find(w => w.id === wpId) : null;
+  db.practiceNotes.push({
+    id: crypto.randomUUID(),
+    engagement_id: engId,
+    workpaper_id: wpId || null,
+    workpaper_code: wp ? wp.code : null,
+    body,
+    status: 'open',
+    created_at: new Date().toISOString(),
+    created_by: (db.profile && db.profile.name) || null,
+    cleared_at: null
+  });
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  if (eng) eng.updated_at = new Date().toISOString();
+  try { save(); } catch (_) {}
+  document.getElementById('pracNoteModal')?.classList.remove('show');
+  toast('Review note added');
+  practiceRenderDetail(engId);
+  practiceView();
 }
 
 /** Low / out stock rows per location (tracked products only). */
