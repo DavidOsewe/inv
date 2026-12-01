@@ -5014,8 +5014,12 @@ body:has(.modalback.show) .notif-panel {
             <p class="section-sub" style="margin:0" id="pracDetailSub">—</p>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
-            <button type="button" class="button small" id="pracPullTb">Pull trial balance from Books</button>
+            <label class="button small" style="margin:0;cursor:pointer" title="Upload client trial balance CSV">
+              Upload TB CSV
+              <input type="file" id="pracTbCsvFile" accept=".csv,text/csv,.txt" hidden>
+            </label>
             <button type="button" class="button small" id="pracAddNote">+ Review note</button>
+            <button type="button" class="button small" id="pracLeadSchedules" title="Group TB into lead schedules">Lead schedules</button>
             <button type="button" class="button small" id="pracCloseDetail">Close</button>
           </div>
         </div>
@@ -5028,10 +5032,20 @@ body:has(.modalback.show) .notif-panel {
         <h3 style="margin:0 0 8px;font-size:14px">Workpaper index</h3>
         <p class="section-sub" style="margin:0 0 8px">Prepare (P) and Review (R) sign-off. Firms can later replace the default pack via methodology modules.</p>
         <div id="pracWpList"></div>
-        <h3 style="margin:16px 0 8px;font-size:14px">Trial balance snapshot</h3>
-        <div id="pracTbList" class="section-sub">No snapshot yet — pull from Books when ready.</div>
+        <h3 style="margin:16px 0 8px;font-size:14px">Client trial balance</h3>
+        <p class="section-sub" style="margin:0 0 8px">Upload the <b>client’s</b> TB as CSV (not your firm Books). Columns: account code, name, debit, credit — header row optional. Sample: <code>code,name,debit,credit</code></p>
+        <div id="pracTbList" class="section-sub">No TB uploaded yet.</div>
+        <div id="pracLeadPanel" hidden style="margin-top:14px">
+          <h3 style="margin:0 0 8px;font-size:14px">Lead schedules</h3>
+          <p class="section-sub" style="margin:0 0 8px">Grouped from the latest client TB by account type. Next layer: map codes to firm lead refs.</p>
+          <div id="pracLeadList"></div>
+        </div>
         <h3 style="margin:16px 0 8px;font-size:14px">Review notes</h3>
         <div id="pracNotesList"></div>
+        <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px">
+          <button type="button" class="button small" id="pracRollForward" title="Clone engagement structure for next year">Roll forward</button>
+          <button type="button" class="button small" id="pracPullTbBooks" title="Optional: firm’s own Books balances">Import from firm Books (optional)</button>
+        </div>
       </div>
     </section>
 
@@ -22380,11 +22394,38 @@ function practiceBindUi() {
     filterEl.dataset.bound = '1';
     filterEl.addEventListener('change', () => practiceView());
   }
-  const pull = document.getElementById('pracPullTb');
-  if (pull && !pull.dataset.bound) {
-    pull.dataset.bound = '1';
-    pull.addEventListener('click', () => {
+  const csvFile = document.getElementById('pracTbCsvFile');
+  if (csvFile && !csvFile.dataset.bound) {
+    csvFile.dataset.bound = '1';
+    csvFile.addEventListener('change', () => {
+      const f = csvFile.files && csvFile.files[0];
+      csvFile.value = '';
+      if (!f) return;
+      if (!_pracActiveEngId) { toast('Open an engagement first'); return; }
+      practiceImportTbCsv(_pracActiveEngId, f);
+    });
+  }
+  const booksOpt = document.getElementById('pracPullTbBooks');
+  if (booksOpt && !booksOpt.dataset.bound) {
+    booksOpt.dataset.bound = '1';
+    booksOpt.addEventListener('click', () => {
       if (_pracActiveEngId) practicePullTrialBalance(_pracActiveEngId);
+      else toast('Open an engagement first');
+    });
+  }
+  const leadBtn = document.getElementById('pracLeadSchedules');
+  if (leadBtn && !leadBtn.dataset.bound) {
+    leadBtn.dataset.bound = '1';
+    leadBtn.addEventListener('click', () => {
+      if (_pracActiveEngId) practiceShowLeadSchedules(_pracActiveEngId);
+      else toast('Open an engagement first');
+    });
+  }
+  const rollBtn = document.getElementById('pracRollForward');
+  if (rollBtn && !rollBtn.dataset.bound) {
+    rollBtn.dataset.bound = '1';
+    rollBtn.addEventListener('click', () => {
+      if (_pracActiveEngId) practiceRollForward(_pracActiveEngId);
       else toast('Open an engagement first');
     });
   }
@@ -22572,24 +22613,32 @@ function practiceRenderDetail(engId) {
   const tbEl = document.getElementById('pracTbList');
   if (tbEl) {
     if (!tb || !(tb.lines || []).length) {
-      tbEl.innerHTML = '<span class="section-sub">No snapshot yet — pull from Books when ready.</span>';
+      tbEl.innerHTML = '<span class="section-sub">No client TB yet — use <b>Upload TB CSV</b>.</span>';
     } else {
-      const lines = (tb.lines || []).slice(0, 40);
-      tbEl.innerHTML = '<div class="section-sub" style="margin-bottom:6px">As of ' +
-        String(tb.as_of || tb.created_at || '').slice(0, 10) + ' · ' + (tb.lines || []).length + ' accounts</div>' +
-        '<div style="max-height:220px;overflow:auto;font-size:12px">' +
+      const lines = (tb.lines || []).slice(0, 50);
+      const src = tb.source === 'client_csv' ? 'Client CSV' : (tb.source === 'books_journals' ? 'Firm Books' : (tb.source || 'import'));
+      let deb = 0, cre = 0;
+      (tb.lines || []).forEach(l => { deb += Number(l.debit) || 0; cre += Number(l.credit) || 0; });
+      tbEl.innerHTML = '<div class="section-sub" style="margin-bottom:6px">' + src +
+        (tb.filename ? (' · ' + String(tb.filename).replace(/</g, '')) : '') +
+        ' · ' + String(tb.as_of || tb.created_at || '').slice(0, 10) +
+        ' · ' + (tb.lines || []).length + ' accounts · Dr ' +
+        (typeof money === 'function' ? money(deb) : deb) + ' / Cr ' +
+        (typeof money === 'function' ? money(cre) : cre) + '</div>' +
+        '<div style="max-height:240px;overflow:auto;font-size:12px">' +
         lines.map(l => {
-          const bal = (Number(l.debit) || 0) - (Number(l.credit) || 0);
           return '<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid var(--line)">' +
-            '<span style="width:56px">' + String(l.accountId || '').replace(/</g, '') + '</span>' +
+            '<span style="width:64px;font-weight:600">' + String(l.accountId || '').replace(/</g, '') + '</span>' +
             '<span style="flex:1">' + String(l.name || '').replace(/</g, '') + '</span>' +
-            '<span style="min-width:88px;text-align:right">' +
-            (typeof money === 'function' ? money(bal) : bal) + '</span></div>';
+            '<span style="min-width:72px;text-align:right">' + (typeof money === 'function' ? money(l.debit || 0) : (l.debit || 0)) + '</span>' +
+            '<span style="min-width:72px;text-align:right">' + (typeof money === 'function' ? money(l.credit || 0) : (l.credit || 0)) + '</span></div>';
         }).join('') +
-        ((tb.lines || []).length > 40 ? '<div class="section-sub">…and more</div>' : '') +
+        ((tb.lines || []).length > 50 ? '<div class="section-sub">…and more</div>' : '') +
         '</div>';
     }
   }
+  const leadPanel = document.getElementById('pracLeadPanel');
+  if (leadPanel) leadPanel.hidden = true;
 
   const nEl = document.getElementById('pracNotesList');
   if (nEl) {
