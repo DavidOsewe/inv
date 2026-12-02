@@ -5018,8 +5018,11 @@ body:has(.modalback.show) .notif-panel {
               Upload TB CSV
               <input type="file" id="pracTbCsvFile" accept=".csv,text/csv,.txt" hidden>
             </label>
+            <button type="button" class="button small" id="pracWorkingTb">Working TB</button>
+            <button type="button" class="button small" id="pracAddAdj">+ Adjustment</button>
+            <button type="button" class="button small" id="pracStatements">Statements</button>
             <button type="button" class="button small" id="pracAddNote">+ Review note</button>
-            <button type="button" class="button small" id="pracLeadSchedules" title="Group TB into lead schedules">Lead schedules</button>
+            <button type="button" class="button small" id="pracLeadSchedules" title="Lead schedules from mapped TB">Lead schedules</button>
             <button type="button" class="button small" id="pracCloseDetail">Close</button>
           </div>
         </div>
@@ -5032,13 +5035,19 @@ body:has(.modalback.show) .notif-panel {
         <h3 style="margin:0 0 8px;font-size:14px">Workpaper index</h3>
         <p class="section-sub" style="margin:0 0 8px">Prepare (P) and Review (R) sign-off. Firms can later replace the default pack via methodology modules.</p>
         <div id="pracWpList"></div>
-        <h3 style="margin:16px 0 8px;font-size:14px">Client trial balance</h3>
-        <p class="section-sub" style="margin:0 0 8px">Upload the <b>client’s</b> TB as CSV (not your firm Books). Columns: account code, name, debit, credit — header row optional. Sample: <code>code,name,debit,credit</code></p>
+        <h3 style="margin:16px 0 8px;font-size:14px">Working trial balance</h3>
+        <p class="section-sub" style="margin:0 0 8px">Client CSV is source. Map accounts to leads, post adjustments, then draft statements. Sample: <code>code,name,debit,credit</code></p>
         <div id="pracTbList" class="section-sub">No TB uploaded yet.</div>
+        <div id="pracAdjList" style="margin-top:10px"></div>
         <div id="pracLeadPanel" hidden style="margin-top:14px">
           <h3 style="margin:0 0 8px;font-size:14px">Lead schedules</h3>
-          <p class="section-sub" style="margin:0 0 8px">Grouped from the latest client TB by account type. Next layer: map codes to firm lead refs.</p>
+          <p class="section-sub" style="margin:0 0 8px">From mapped leads (fallback: account type).</p>
           <div id="pracLeadList"></div>
+        </div>
+        <div id="pracStmtPanel" hidden style="margin-top:14px">
+          <h3 style="margin:0 0 8px;font-size:14px">Draft financial statements</h3>
+          <p class="section-sub" style="margin:0 0 8px">From mapped working TB after adjustments.</p>
+          <div id="pracStmtList"></div>
         </div>
         <h3 style="margin:16px 0 8px;font-size:14px">Review notes</h3>
         <div id="pracNotesList"></div>
@@ -5083,6 +5092,27 @@ body:has(.modalback.show) .notif-panel {
         <div class="modal-actions">
           <button type="button" class="button" data-close="pracNoteModal">Cancel</button>
           <button type="button" class="button primary" id="pracNoteSave">Add note</button>
+        </div>
+      </div>
+    </div>
+
+
+    <div class="modalback" id="pracAdjModal">
+      <div class="modal" style="max-width:520px">
+        <h2>Adjusting entry</h2>
+        <p class="section-sub">Posts to the working trial balance only (client engagement file). Debit must equal credit.</p>
+        <input type="hidden" id="pracAdjEngId">
+        <div class="field"><label>Description</label><input id="pracAdjDesc" placeholder="e.g. Accrue expense / reclass prepaid"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field"><label>Debit account code</label><input id="pracAdjDrCode" list="pracAdjAcctList" placeholder="e.g. 5100"></div>
+          <div class="field"><label>Debit amount</label><input id="pracAdjDrAmt" type="number" step="any" min="0"></div>
+          <div class="field"><label>Credit account code</label><input id="pracAdjCrCode" list="pracAdjAcctList" placeholder="e.g. 2100"></div>
+          <div class="field"><label>Credit amount</label><input id="pracAdjCrAmt" type="number" step="any" min="0"></div>
+        </div>
+        <datalist id="pracAdjAcctList"></datalist>
+        <div class="modal-actions">
+          <button type="button" class="button" data-close="pracAdjModal" onclick="document.getElementById('pracAdjModal')?.classList.remove('show');return false;">Cancel</button>
+          <button type="button" class="button primary" id="pracAdjSave" onclick="practiceSaveAdjustment();return false;">Post adjustment</button>
         </div>
       </div>
     </div>
@@ -9203,6 +9233,8 @@ function normalizeDbProfile() {
   if (!Array.isArray(db.practiceWorkpapers)) db.practiceWorkpapers = [];
   if (!Array.isArray(db.practiceNotes)) db.practiceNotes = [];
   if (!Array.isArray(db.practiceTbSnapshots)) db.practiceTbSnapshots = [];
+  if (!Array.isArray(db.practiceAdjustments)) db.practiceAdjustments = [];
+  if (!Array.isArray(db.practiceMappings)) db.practiceMappings = [];
   if (!db.booksSettings) db.booksSettings = { invoiceFeed: true };
   // App registry install state (Business OS)
   if (db.installedApps != null && (typeof db.installedApps !== 'object' || Array.isArray(db.installedApps))) {
@@ -22231,6 +22263,8 @@ function ensurePracticeDb() {
   if (!Array.isArray(db.practiceWorkpapers)) db.practiceWorkpapers = [];
   if (!Array.isArray(db.practiceNotes)) db.practiceNotes = [];
   if (!Array.isArray(db.practiceTbSnapshots)) db.practiceTbSnapshots = [];
+  if (!Array.isArray(db.practiceAdjustments)) db.practiceAdjustments = [];
+  if (!Array.isArray(db.practiceMappings)) db.practiceMappings = [];
 }
 
 /** Default workpaper pack — generic phases only (firms extend via methodology modules). */
@@ -22739,8 +22773,257 @@ function practicePullTrialBalance(engId) {
     tbWp.status = 'prepared';
   }
   try { save(); } catch (_) {}
-  toast('Trial balance snapshot · ' + lines.length + ' accounts (as of ' + asOf + ')');
+  toast('Firm Books TB · ' + lines.length + ' accounts (optional path)');
   practiceRenderDetail(engId);
+  practiceView();
+}
+
+/** Parse a simple CSV line respecting quoted fields. */
+function practiceParseCsvLine(line) {
+  const out = [];
+  let cur = '';
+  let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (q && line[i + 1] === '"') { cur += '"'; i++; }
+      else q = !q;
+    } else if ((ch === ',' || ch === ';' || ch === '\t') && !q) {
+      out.push(cur.trim());
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function practiceParseAmount(v) {
+  if (v == null || v === '') return 0;
+  let s = String(v).trim();
+  if (!s) return 0;
+  // (123.45) → negative
+  const paren = /^\((.*)\)$/.exec(s);
+  if (paren) s = '-' + paren[1];
+  s = s.replace(/,/g, '').replace(/[^\d.\-]/g, '');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * Client trial balance CSV → practiceTbSnapshots.
+ * Accepts headers like: code/account, name/description, debit, credit
+ * or bare 3–4 columns without headers.
+ */
+function practiceImportTbCsv(engId, file) {
+  ensurePracticeDb();
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  if (!eng) { toast('Engagement not found'); return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      let text = String(reader.result || '');
+      if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+      const rawLines = text.split(/\r\n|\n|\r/).filter(l => String(l).trim().length);
+      if (rawLines.length < 1) { toast('CSV is empty'); return; }
+      const rows = rawLines.map(practiceParseCsvLine);
+      let start = 0;
+      let idxCode = 0, idxName = 1, idxDebit = 2, idxCredit = 3;
+      const h0 = rows[0].map(c => String(c || '').toLowerCase().replace(/\s+/g, ' ').trim());
+      const looksHeader = h0.some(c => /account|code|name|debit|credit|description|balance/.test(c));
+      if (looksHeader) {
+        start = 1;
+        const find = (...keys) => {
+          for (const k of keys) {
+            const i = h0.findIndex(c => c === k || c.indexOf(k) >= 0);
+            if (i >= 0) return i;
+          }
+          return -1;
+        };
+        idxCode = find('account code', 'acct', 'code', 'account no', 'account number', 'gl code', 'account');
+        idxName = find('account name', 'description', 'name', 'title');
+        idxDebit = find('debit', 'dr', 'debits');
+        idxCredit = find('credit', 'cr', 'credits');
+        const idxBal = find('balance', 'amount', 'closing');
+        if (idxCode < 0) idxCode = 0;
+        if (idxName < 0) idxName = Math.min(1, (rows[0].length - 1));
+        if (idxDebit < 0 && idxCredit < 0 && idxBal >= 0) {
+          // Single balance column — positive → debit, negative → credit (common export)
+          idxDebit = idxBal;
+          idxCredit = -2; // sentinel: split balance
+        } else {
+          if (idxDebit < 0) idxDebit = Math.min(2, rows[0].length - 1);
+          if (idxCredit < 0) idxCredit = Math.min(3, rows[0].length - 1);
+        }
+      }
+      const lines = [];
+      for (let r = start; r < rows.length; r++) {
+        const cols = rows[r];
+        if (!cols || !cols.length) continue;
+        const code = String(cols[idxCode] != null ? cols[idxCode] : '').trim();
+        if (!code || /^total/i.test(code)) continue;
+        const name = String(cols[idxName] != null ? cols[idxName] : code).trim();
+        let debit = 0, credit = 0;
+        if (idxCredit === -2) {
+          const bal = practiceParseAmount(cols[idxDebit]);
+          if (bal >= 0) debit = bal;
+          else credit = Math.abs(bal);
+        } else {
+          debit = practiceParseAmount(cols[idxDebit]);
+          credit = practiceParseAmount(cols[idxCredit]);
+        }
+        if (!debit && !credit && !name) continue;
+        // Infer type from code prefix (loose heuristic for lead schedules)
+        let type = '';
+        const nCode = parseInt(String(code).replace(/\D/g, '').slice(0, 1), 10);
+        if (nCode === 1) type = 'asset';
+        else if (nCode === 2) type = 'liability';
+        else if (nCode === 3) type = 'equity';
+        else if (nCode === 4) type = 'income';
+        else if (nCode >= 5) type = 'expense';
+        lines.push({
+          accountId: code,
+          name,
+          type,
+          debit: Math.round(debit * 100) / 100,
+          credit: Math.round(credit * 100) / 100
+        });
+      }
+      if (!lines.length) {
+        toast('No TB rows found — use columns code, name, debit, credit');
+        return;
+      }
+      const asOf = eng.year_end || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
+      db.practiceTbSnapshots.push({
+        id: crypto.randomUUID(),
+        engagement_id: engId,
+        as_of: asOf,
+        created_at: new Date().toISOString(),
+        source: 'client_csv',
+        filename: file.name || 'trial-balance.csv',
+        lines
+      });
+      eng.updated_at = new Date().toISOString();
+      if (eng.phase === 'planning') eng.phase = 'fieldwork';
+      const tbWp = (db.practiceWorkpapers || []).find(w => w.engagement_id === engId && /trial balance/i.test(w.title || ''));
+      if (tbWp && !tbWp.prepared_at) {
+        tbWp.prepared_by = (db.profile && db.profile.name) || 'Importer';
+        tbWp.prepared_at = new Date().toISOString();
+        tbWp.status = 'prepared';
+      }
+      try { save(); } catch (_) {}
+      let deb = 0, cre = 0;
+      lines.forEach(l => { deb += l.debit; cre += l.credit; });
+      const gap = Math.round((deb - cre) * 100) / 100;
+      toast('Client TB imported · ' + lines.length + ' accounts' +
+        (Math.abs(gap) > 0.05 ? (' · imbalance ' + gap) : ' · balanced'));
+      practiceRenderDetail(engId);
+      practiceView();
+    } catch (e) {
+      console.warn(e);
+      toast(e.message || 'Could not parse TB CSV');
+    }
+  };
+  reader.onerror = () => toast('Could not read file');
+  reader.readAsText(file);
+}
+
+/** Group latest client TB into lead schedule buckets by account type. */
+function practiceShowLeadSchedules(engId) {
+  ensurePracticeDb();
+  const tb = (db.practiceTbSnapshots || []).filter(t => t.engagement_id === engId).slice(-1)[0];
+  const panel = document.getElementById('pracLeadPanel');
+  const list = document.getElementById('pracLeadList');
+  if (!panel || !list) return;
+  if (!tb || !(tb.lines || []).length) {
+    toast('Upload a client TB CSV first');
+    panel.hidden = true;
+    return;
+  }
+  const groups = {
+    asset: { label: 'Assets', lines: [], deb: 0, cre: 0 },
+    liability: { label: 'Liabilities', lines: [], deb: 0, cre: 0 },
+    equity: { label: 'Equity', lines: [], deb: 0, cre: 0 },
+    income: { label: 'Income', lines: [], deb: 0, cre: 0 },
+    expense: { label: 'Expenses', lines: [], deb: 0, cre: 0 },
+    other: { label: 'Unclassified', lines: [], deb: 0, cre: 0 }
+  };
+  (tb.lines || []).forEach(l => {
+    const key = groups[l.type] ? l.type : 'other';
+    groups[key].lines.push(l);
+    groups[key].deb += Number(l.debit) || 0;
+    groups[key].cre += Number(l.credit) || 0;
+  });
+  const order = ['asset', 'liability', 'equity', 'income', 'expense', 'other'];
+  list.innerHTML = order.map(k => {
+    const g = groups[k];
+    if (!g.lines.length) return '';
+    const net = Math.round((g.deb - g.cre) * 100) / 100;
+    return '<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--line)">' +
+      '<div style="font-weight:700;font-size:13px">' + g.label +
+      ' <span class="section-sub">· ' + g.lines.length + ' accts · net ' +
+      (typeof money === 'function' ? money(net) : net) + '</span></div>' +
+      g.lines.slice(0, 12).map(l =>
+        '<div class="section-sub" style="display:flex;gap:8px;padding:2px 0">' +
+        '<span style="width:56px">' + String(l.accountId).replace(/</g, '') + '</span>' +
+        '<span style="flex:1">' + String(l.name || '').replace(/</g, '') + '</span></div>'
+      ).join('') +
+      (g.lines.length > 12 ? '<div class="section-sub">…+' + (g.lines.length - 12) + ' more</div>' : '') +
+      '</div>';
+  }).join('') || '<p class="section-sub">No lines</p>';
+  panel.hidden = false;
+  toast('Lead schedules from client TB');
+}
+
+/** Clone engagement + open workpapers for next period (no TB/notes copied). */
+function practiceRollForward(engId) {
+  ensurePracticeDb();
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  if (!eng) return;
+  const now = new Date().toISOString();
+  const newId = crypto.randomUUID();
+  let nextYe = eng.year_end || '';
+  if (nextYe && /^\d{4}-\d{2}-\d{2}/.test(nextYe)) {
+    const d = new Date(nextYe + 'T12:00:00');
+    d.setFullYear(d.getFullYear() + 1);
+    nextYe = d.toISOString().slice(0, 10);
+  }
+  const newEng = {
+    id: newId,
+    client_id: eng.client_id,
+    client_name: eng.client_name,
+    name: (eng.name || 'Engagement').replace(/\b20\d{2}\b/, (m) => String(Number(m) + 1)) +
+      (String(eng.name || '').match(/\b20\d{2}\b/) ? '' : ' (roll-forward)'),
+    type: eng.type,
+    year_end: nextYe || eng.year_end,
+    period_label: eng.period_label ? (eng.period_label + ' → next') : '',
+    phase: 'planning',
+    status: 'open',
+    rolled_from: eng.id,
+    created_at: now,
+    updated_at: now
+  };
+  db.practiceEngagements.push(newEng);
+  const wps = (db.practiceWorkpapers || []).filter(w => w.engagement_id === engId)
+    .sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  wps.forEach((w, i) => {
+    db.practiceWorkpapers.push({
+      id: crypto.randomUUID(),
+      engagement_id: newId,
+      code: w.code,
+      title: w.title,
+      phase: w.phase,
+      sort: i,
+      status: 'open',
+      prepared_by: null,
+      prepared_at: null,
+      reviewed_by: null,
+      reviewed_at: null,
+      note: null
+    });
+  });
+  try { save(); } catch (_) {}
+  _pracActiveEngId = newId;
+  toast('Rolled forward · new engagement created (upload new client TB)');
   practiceView();
 }
 
