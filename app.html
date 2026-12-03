@@ -32278,9 +32278,19 @@ function renderBooksLedger() {
     return;
   }
   let run = data.opening;
+  let closedHint = '';
+  try {
+    if (typeof bankClosedThroughDate === 'function' && typeof isCashEquivalentAccount === 'function') {
+      const accObj = getCoa().find(a => a.id === accountId);
+      if (accObj && isCashEquivalentAccount(accObj)) {
+        const ct = bankClosedThroughDate(accountId);
+        if (ct) closedHint = ' · bank reconciled through <b>' + ct + '</b> (new posts on/before that date are blocked so prior running balances stay fixed)';
+      }
+    }
+  } catch (_) {}
   let html = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Opening: <b>' + money(data.opening) + '</b>' + rangeLabel +
     ' · Closing: <b>' + money(data.closing) + '</b>' +
-    ' · Showing <b>' + data.rows.length + '</b> line(s)' + outsideHint + '</div>';
+    ' · Showing <b>' + data.rows.length + '</b> line(s)' + outsideHint + closedHint + '</div>';
   html += '<table class="table"><thead><tr><th>Date</th><th>Memo</th><th class="right">Debit</th><th class="right">Credit</th><th class="right">Balance</th><th></th></tr></thead><tbody>';
   data.rows.forEach(l => {
     run = l.balance;
@@ -34990,6 +35000,13 @@ function syncBankFeedToCleared(accountId) {
   return n;
 }
 
+/**
+ * Cleared book balance for recon.
+ * Sum of cleared journal lines on the account (all time). This is correct when
+ * opening balances are already in the books: statement ending bal should equal
+ * all-time cleared, not just lines from the current statement file.
+ * Prior recon records are historical only — they are not rewritten on new imports.
+ */
 function clearedBalanceForAccount(accountId) {
   let cleared = 0;
   (db.journals || []).forEach(j => {
@@ -35000,6 +35017,50 @@ function clearedBalanceForAccount(accountId) {
     });
   });
   return cleared;
+}
+
+/** Latest saved reconciliation for an account (by statement date then savedAt). */
+function lastReconciliationForAccount(accountId) {
+  const list = (db.reconciliations || []).filter(r => r.accountId === accountId);
+  if (!list.length) return null;
+  list.sort((a, b) =>
+    String(b.statementDate || '').localeCompare(String(a.statementDate || '')) ||
+    String(b.savedAt || '').localeCompare(String(a.savedAt || ''))
+  );
+  return list[0];
+}
+
+/**
+ * Bank statements close the account through statementDate.
+ * Any later post dated on or before that day rewrites prior-period running balances
+ * (ledger is continuous and re-sums by journal date).
+ */
+function bankClosedThroughDate(accountId) {
+  ensureBooksDb();
+  const map = (db.booksSettings && db.booksSettings.bankClosedThrough) || {};
+  const stored = map[accountId] ? String(map[accountId]).slice(0, 10) : '';
+  const prior = lastReconciliationForAccount(accountId);
+  const fromRecon = prior && prior.statementDate ? String(prior.statementDate).slice(0, 10) : '';
+  if (stored && fromRecon) return stored >= fromRecon ? stored : fromRecon;
+  return stored || fromRecon || '';
+}
+
+function markBankClosedThrough(accountId, statementDate) {
+  ensureBooksDb();
+  if (!db.booksSettings) db.booksSettings = {};
+  if (!db.booksSettings.bankClosedThrough) db.booksSettings.bankClosedThrough = {};
+  const d = String(statementDate || '').slice(0, 10);
+  if (!d) return;
+  const prev = db.booksSettings.bankClosedThrough[accountId] || '';
+  if (!prev || d > prev) db.booksSettings.bankClosedThrough[accountId] = d;
+}
+
+/** True if posting this bank date would rewrite a reconciled period's running balance. */
+function bankDateInClosedPeriod(accountId, dateStr) {
+  const closed = bankClosedThroughDate(accountId);
+  const d = String(dateStr || '').slice(0, 10);
+  if (!closed || !/^\d{4}-\d{2}-\d{2}/.test(d)) return false;
+  return d <= closed;
 }
 
 function pendingBankTxCount(accountId) {
@@ -35078,8 +35139,9 @@ function autoReconcileAccount(accountId, opts = {}) {
         matchedFeed: matched,
         syncedClears: synced
       });
+      try { markBankClosedThrough(accountId, date); } catch (_) {}
       save();
-      toast('Auto-reconciled · difference ' + money(0));
+      toast('Auto-reconciled · bank closed through ' + String(date).slice(0, 10));
       track('bank_auto_reconciled', { accountId, matched, synced });
       try { renderBooksReconcile(); } catch {}
       return { ok: true, pending, diff, matched, synced };
@@ -35277,9 +35339,19 @@ function updateReconSummary() {
     elD.style.color = Math.abs(diff) < 0.05 ? '' : 'var(--red-text)';
   }
   if (elH) {
-    elH.textContent = Math.abs(diff) < 0.05
+    const prior = typeof lastReconciliationForAccount === 'function' ? lastReconciliationForAccount(accountId) : null;
+    let hint = Math.abs(diff) < 0.05
       ? 'Matched — ready to save'
       : ('Uncleared book items ≈ ' + money(uncleared));
+    if (prior && prior.statementBalance != null) {
+      hint += ' · last saved statement ' + money(prior.statementBalance) +
+        (prior.statementDate ? (' on ' + String(prior.statementDate).slice(0, 10)) : '');
+    }
+    // Cleared is all-time: enter the bank's current ending balance, not only this file's period movement.
+    if (Math.abs(diff) >= 0.05 && statement && Math.abs(statement) < Math.abs(cleared) * 0.5 && Math.abs(cleared) > 1) {
+      hint += ' · tip: use full statement ending balance (not period movement only)';
+    }
+    elH.textContent = hint;
   }
   const st = document.getElementById('reconAutoStatus');
   if (st) {
@@ -35321,8 +35393,13 @@ function saveReconciliation() {
       statementDate: date,
       savedAt: new Date().toISOString()
     });
+    // Freeze this account through statement date so later statement posts cannot
+    // rewrite prior-period ledger running balances with backdated journals.
+    try { markBankClosedThrough(accountId, date); } catch (_) {}
     save();
-    toast(Math.abs(diff) < 0.05 ? 'Reconciliation saved — matched' : 'Reconciliation saved with difference');
+    toast(Math.abs(diff) < 0.05
+      ? ('Reconciliation saved — bank closed through ' + String(date).slice(0, 10))
+      : 'Reconciliation saved with difference');
     track('bank_reconciled', { accountId, difference: diff });
     renderBooksReconcile();
   };
@@ -35613,18 +35690,26 @@ function normalizeBankCsv(rows) {
         if (/cred|cr|in|deposit|receipt|credit/.test(t) && amount < 0) amount = Math.abs(amount);
       }
     }
-    // last resort: scan row for first substantial money cell not used as date
+    // last resort: scan row for first substantial money cell not used as date/balance.
+    // Never treat a Balance/Closing/Opening column as a transaction amount — that posts
+    // the statement balance into the GL and rewrites what looks like the prior bank balance.
     if (Math.abs(amount) < 0.0001) {
       for (let c = 0; c < r.length; c++) {
         if (c === iDate || c === iDesc) continue;
+        const h = String(header[c] || '').toLowerCase();
+        if (/balance|bal\b|closing|opening|running|ledger/.test(h)) continue;
+        if (c === iDebit || c === iCredit || c === iAmt) {
+          /* already tried */
+        }
         const n = parseMoneyCell(r[c]);
         if (Math.abs(n) >= 0.01) {
-          // skip if looks like pure balance sequence later — take first hit
           amount = n;
           break;
         }
       }
     }
+    // Drop pure balance rows even if amount slipped through
+    if (isBankHeaderNoise(desc, date)) return;
     if (!desc && Math.abs(amount) < 0.001) return;
     if (!desc && !date) return;
     out.push({ date, description: desc, amount });
@@ -35647,15 +35732,29 @@ function importBankCsvFile(file) {
 function autoMatchStatementToBooks() {
   ensureBooksDb();
   const accountId = document.getElementById('reconAccount')?.value || '1000';
-  const txs = db.statementImports || [];
+  // Prefer bank feed lines (pending/matched) over legacy statementImports batch blobs
+  const feed = (db.bankTransactions || []).filter(t =>
+    t.accountId === accountId && (t.status === 'pending' || t.status === 'matched' || t.status === 'added')
+  );
+  const legacy = (db.statementImports || []).flatMap(batch => {
+    if (batch.accountId && batch.accountId !== accountId) return [];
+    // Old shape: individual tx rows; new shape: batch meta only — skip meta
+    if (batch.contentHash && batch.rowCount != null && !batch.amount) return [];
+    if (batch.amount != null) return [batch];
+    return [];
+  });
+  const txs = feed.length ? feed : legacy;
   let matched = 0;
+  const usedKeys = new Set();
   txs.forEach(tx => {
     const amt = Math.abs(Number(tx.amount) || 0);
     if (!(amt > 0)) return;
-    // amount > 0 = money in = debit on cash; amount < 0 = money out = credit on cash
+    // Skip noise amounts that are almost certainly opening/closing balances
+    const desc = String(tx.description || '');
+    if (typeof isBankHeaderNoise === 'function' && isBankHeaderNoise(desc, tx.date)) return;
     const wantDebit = Number(tx.amount) > 0;
+    let best = null;
     (db.journals || []).forEach(j => {
-      // loose date match ±3 days if both parseable
       (j.lines || []).forEach(l => {
         if (l.accountId !== accountId) return;
         const d = Number(l.debit) || 0;
@@ -35668,10 +35767,18 @@ function autoMatchStatementToBooks() {
           if (Number.isFinite(t0) && Number.isFinite(t1) && Math.abs(t0 - t1) > 4 * 86400000) return;
         }
         const key = reconKey(j.id, l.accountId, l.debit, l.credit);
-        if (!db.clearedJournalLines[key]) matched++;
-        db.clearedJournalLines[key] = true;
+        if (usedKeys.has(key) || db.clearedJournalLines[key]) return;
+        // Prefer same-day matches
+        let score = 1;
+        if (tx.date && j.date && String(tx.date).slice(0, 10) === String(j.date).slice(0, 10)) score = 3;
+        if (!best || score > best.score) best = { key, score };
       });
     });
+    if (best) {
+      usedKeys.add(best.key);
+      if (!db.clearedJournalLines[best.key]) matched++;
+      db.clearedJournalLines[best.key] = true;
+    }
   });
   save();
   renderBooksReconcile();
@@ -37605,9 +37712,14 @@ function commitBankRulesReview() {
       coaId: p.coaId,
       action: 'add'
     };
-    const entry = postBankTxFromRule(tx, rule);
+    const entry = postBankTxFromRule(tx, rule, { silent: true });
     if (entry || tx.status === 'added') added++;
-    else failed++;
+    else {
+      failed++;
+      if (tx.blockedReason === 'closed_period') {
+        /* counted in failed */
+      }
+    }
   });
   save();
   try { queueBooksCloudSync(); } catch {}
@@ -37616,7 +37728,14 @@ function commitBankRulesReview() {
   try { updateBankTxReconHint(); } catch {}
   let msg = 'Posted ' + added + ' to ledger';
   if (excluded) msg += ' · excluded ' + excluded;
-  if (failed) msg += ' · ' + failed + ' failed';
+  if (failed) {
+    const blocked = selected.filter(p => {
+      const t = (db.bankTransactions || []).find(x => x.id === p.txId);
+      return t && t.blockedReason === 'closed_period';
+    }).length;
+    if (blocked) msg += ' · ' + blocked + ' blocked (date in closed recon period — protects prior running balances)';
+    else msg += ' · ' + failed + ' failed';
+  }
   toast(msg);
   track('bank_rules_review_post', { added, excluded, failed });
 }
@@ -38098,16 +38217,32 @@ function importJournalsCsv(file) {
   reader.readAsText(file, 'UTF-8');
 }
 
-function postBankTxFromRule(tx, rule) {
+function postBankTxFromRule(tx, rule, opts) {
+  opts = opts || {};
   const amt = Math.abs(Number(tx.amount) || 0);
   if (!(amt > 0)) return null;
+  const postDate = String(tx.date || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10))).slice(0, 10);
+  // Block posts into already-reconciled bank periods unless explicitly forced —
+  // otherwise prior-period ledger running balances change when a new statement is posted.
+  if (!opts.forceClosedPeriod && bankDateInClosedPeriod(tx.accountId, postDate)) {
+    const closed = bankClosedThroughDate(tx.accountId);
+    console.warn('bank post blocked: date in closed recon period', postDate, '<=', closed);
+    if (!opts.silent) {
+      try {
+        toast('Skipped · ' + postDate + ' is on/before last bank recon (' + closed + '). Prior-period balances stay fixed.');
+      } catch (_) {}
+    }
+    tx.blockedReason = 'closed_period';
+    tx.blockedClosedThrough = closed;
+    return null;
+  }
   const isIn = Number(tx.amount) > 0;
   const memo = (rule.memo || tx.description || (isIn ? 'Bank deposit' : 'Bank charge')).slice(0, 120);
   const coaId = rule.coaId || (isIn ? '4100' : '5700');
   let entry;
   if (isIn) {
     entry = postJournal({
-      date: tx.date || today,
+      date: postDate,
       memo,
       source: 'bank_rule',
       sourceKey: 'j:bankrule:' + tx.id,
@@ -38118,7 +38253,7 @@ function postBankTxFromRule(tx, rule) {
     });
   } else {
     entry = postJournal({
-      date: tx.date || today,
+      date: postDate,
       memo,
       source: 'bank_rule',
       sourceKey: 'j:bankrule:' + tx.id,
@@ -38133,7 +38268,7 @@ function postBankTxFromRule(tx, rule) {
       category: 'other_out',
       amount: amt,
       currency: db.profile.reporting || 'USD',
-      date: tx.date || today,
+      date: postDate,
       note: memo,
       source: 'bank_rule',
       sourceKey: 'bankrule:' + tx.id
@@ -38704,6 +38839,10 @@ function isBankHeaderNoise(desc, dateStr) {
   // descriptions that are clearly sheet labels / column titles
   if (/^(date|narration|description|currency|account\s*number|account\s*name|balance|debit|credit|amount|reference|particulars|remarks|type|status|value date|transaction date)s?$/.test(d)) return true;
   if (/^(date|currency|account)/.test(d) && d.length < 40 && !/\d{2,}/.test(d)) return true;
+  // Opening / closing / running balance rows must never become bank transactions.
+  // Posting these is the main way a "previous balance" appears to change after a new statement.
+  if (/\b(balance\s*(b\/?f|bd|brought\s*forward|carried\s*forward|c\/?f|cd)|brought\s*forward|carried\s*forward|opening\s*balance|closing\s*balance|ending\s*balance|statement\s*balance|running\s*balance|ledger\s*balance)\b/.test(d)) return true;
+  if (/^(b\/?f|c\/?f|ob|opening|closing|balance)\b/.test(d) && d.length < 48) return true;
   // account holder lines: "NAME - Account Number" with huge "amount" from account no.
   if (/account\s*number/i.test(d) || /account\s*name/i.test(d)) return true;
   // date cell itself is a label
@@ -39319,11 +39458,19 @@ function addBankTx(id) {
   ensureBooksDb();
   const tx = db.bankTransactions.find(t => t.id === id);
   if (!tx || tx.status !== 'pending') return;
+  const postDate = String(tx.date || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10))).slice(0, 10);
+  if (bankDateInClosedPeriod(tx.accountId, postDate)) {
+    const closed = bankClosedThroughDate(tx.accountId);
+    toast('Cannot post ' + postDate + ' — bank already reconciled through ' + closed +
+      '. That would change prior-period running balances. Match an existing journal, or only post lines after ' + closed + '.');
+    return;
+  }
   const rule = findMatchingBankRule(tx);
   if (rule && rule.action === 'add') {
-    postBankTxFromRule(tx, rule);
+    const entry = postBankTxFromRule(tx, rule);
     save();
     renderBankTransactions();
+    if (!entry) return;
     try {
       appendBooksAudit('bank.added', 'bank_tx', tx.id, 'Added via rule · ' + (rule.name || rule.contains || ''),
         { status: 'pending' }, { status: 'added', ruleId: rule.id }, { via_rule: true });
@@ -39349,7 +39496,7 @@ function addBankTx(id) {
   let entry;
   if (isIn) {
     entry = postJournal({
-      date: tx.date || today,
+      date: postDate,
       memo,
       source: 'bank_add',
       sourceKey: 'j:bankadd:' + tx.id,
@@ -39360,7 +39507,7 @@ function addBankTx(id) {
     });
   } else {
     entry = postJournal({
-      date: tx.date || today,
+      date: postDate,
       memo,
       source: 'bank_add',
       sourceKey: 'j:bankadd:' + tx.id,
@@ -39375,7 +39522,7 @@ function addBankTx(id) {
       category: 'other_out',
       amount: amt,
       currency: db.profile.reporting || 'USD',
-      date: tx.date || today,
+      date: postDate,
       note: memo,
       source: 'bank_add',
       sourceKey: 'bankadd:' + tx.id
@@ -39384,6 +39531,13 @@ function addBankTx(id) {
   if (!entry) { toast('Could not add to books'); return; }
   tx.status = 'added';
   tx.matchedJournalId = entry.id;
+  // Clear for recon so new period activity is tracked
+  try {
+    (entry.lines || []).forEach(l => {
+      if (l.accountId !== tx.accountId) return;
+      db.clearedJournalLines[reconKey(entry.id, l.accountId, l.debit, l.credit)] = true;
+    });
+  } catch (_) {}
   save();
   renderBankTransactions();
   toast(isIn ? 'Added as other income' : 'Added as expense');
