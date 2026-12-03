@@ -5897,8 +5897,9 @@ body:has(.modalback.show) .notif-panel {
             <button type="button" class="button small primary" id="bankTxAutoReconcile">Auto-reconcile</button>
             <button type="button" class="button small" id="bankTxClearPending" title="Remove pending lines (zeros or all)">Clear pending</button>
             <button type="button" class="button small" id="bankTxUndoLastImport" title="Remove pending lines from the last CSV import and free the file lock">Undo last import</button>
+            <button type="button" class="button small" id="bankTxUndoPostedDate" onclick="promptUndoPostedBankDate();return false;" title="Reverse bank_add / bank_rule journals on a date and reset those feed lines" style="border-color:#b91c1c;color:#b91c1c">Undo posted date…</button>
           </div>
-          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import (e.g. Moniepoint), not only default Cash. After import, use <b>Undo last import</b> to drop that batch’s pending lines (matched/posted stay).</p>
+          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import. <b>Undo last import</b> = pending only. Red <b>Undo posted date…</b> reverses Add/rule journals for one day.</p>
           <div id="bankTxReconHint" class="section-sub" style="margin-bottom:10px"></div>
           <div class="cards stack-gap" style="margin-bottom:12px">
             <div class="card"><small>For review</small><b id="bankTxPending">0</b></div>
@@ -38645,6 +38646,140 @@ function getLastUndoableBankImport() {
  * Explicit post-import undo: remove pending lines from the last CSV batch + free file lock.
  * Matched / added / excluded lines are never deleted.
  */
+/**
+ * Parse user date (ISO, DD/MM/YYYY, or MM/DD/YYYY when unambiguous) → YYYY-MM-DD.
+ * For Nigeria, prefer DD/MM when both parts ≤ 12.
+ */
+function parseBankUndoDateInput(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (!m) return '';
+  let a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+  let y = m[3].length === 2 ? 2000 + parseInt(m[3], 10) : parseInt(m[3], 10);
+  // Prefer DD/MM/YYYY (local) when day part can be > 12 or when both ≤ 12
+  let day, month;
+  if (a > 12) { day = a; month = b; }
+  else if (b > 12) { day = b; month = a; }
+  else { day = a; month = b; } // DD/MM preference
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+  return y + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
+}
+
+/**
+ * Undo posted bank statement activity for one calendar day on the selected account.
+ * - Reverses journals sourced bank_add / bank_rule (and linked matched clears)
+ * - Resets bank feed lines (added → pending; optional matched un-clear)
+ * Does not delete journals (audit trail). Syncs reversal to cloud via reverseJournal.
+ */
+function undoPostedBankForDate(accountId, dateStr, opts) {
+  ensureBooksDb();
+  opts = opts || {};
+  accountId = accountId || document.getElementById('bankTxAccount')?.value || '1000';
+  const day = parseBankUndoDateInput(dateStr) || String(dateStr || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    toast('Invalid date — use YYYY-MM-DD or DD/MM/YYYY');
+    return { ok: false, reversed: 0 };
+  }
+  const sources = new Set(['bank_add', 'bank_rule']);
+  const toReverse = (db.journals || []).filter(j => {
+    if (!j || j.reversed || j.reverseOf) return false;
+    if (!sources.has(String(j.source || ''))) return false;
+    if (String(j.date || '').slice(0, 10) !== day) return false;
+    // Must touch this bank account
+    return (j.lines || []).some(l => l.accountId === accountId);
+  });
+  if (!toReverse.length) {
+    toast('No bank_add / bank_rule journals on ' + day + ' for this account');
+    return { ok: false, reversed: 0, day };
+  }
+  let reversed = 0;
+  const journalIds = new Set();
+  toReverse.forEach(j => {
+    const rev = reverseJournal(j.id, opts.reason || ('Undo bank statement · ' + day), day);
+    if (rev) {
+      reversed++;
+      journalIds.add(j.id);
+      // Drop cleared ticks for original (and leave reversal uncleared until re-recon)
+      (j.lines || []).forEach(l => {
+        if (l.accountId !== accountId) return;
+        try {
+          delete db.clearedJournalLines[reconKey(j.id, l.accountId, l.debit, l.credit)];
+        } catch (_) {}
+      });
+    }
+  });
+  // Reset feed lines that pointed at those journals or were added that day
+  let resetFeed = 0;
+  (db.bankTransactions || []).forEach(tx => {
+    if (tx.accountId !== accountId) return;
+    const linked = tx.matchedJournalId && journalIds.has(tx.matchedJournalId);
+    const sameDay = String(tx.date || '').slice(0, 10) === day;
+    if (!linked && !(sameDay && (tx.status === 'added' || tx.status === 'matched'))) return;
+    if (tx.status === 'added' || tx.status === 'matched') {
+      tx.status = 'pending';
+      tx.matchedJournalId = null;
+      delete tx.appliedRuleId;
+      delete tx.blockedReason;
+      resetFeed++;
+    }
+  });
+  // Soften bankClosedThrough if it was that day (allow re-post after undo)
+  try {
+    const ct = bankClosedThroughDate(accountId);
+    if (ct && ct === day && db.booksSettings && db.booksSettings.bankClosedThrough) {
+      delete db.booksSettings.bankClosedThrough[accountId];
+      // Fall back to previous recon if any
+      const prior = (db.reconciliations || [])
+        .filter(r => r.accountId === accountId && String(r.statementDate || '').slice(0, 10) < day)
+        .sort((a, b) => String(b.statementDate).localeCompare(String(a.statementDate)))[0];
+      if (prior) markBankClosedThrough(accountId, prior.statementDate);
+    }
+  } catch (_) {}
+  try { save(); } catch (_) {}
+  try { queueBooksCloudSync(); } catch (_) {}
+  try { renderBankTransactions(); } catch (_) {}
+  try { renderBooksReconcile(); } catch (_) {}
+  try { if (typeof booksView === 'function') booksView(); } catch (_) {}
+  toast('Undid bank posts for ' + day + ' · reversed ' + reversed + ' journal(s) · reset ' + resetFeed + ' feed line(s)');
+  track('bank_posted_date_undone', { accountId, day, reversed, resetFeed });
+  return { ok: reversed > 0, reversed, resetFeed, day };
+}
+
+function promptUndoPostedBankDate() {
+  ensureBooksDb();
+  const accountId = document.getElementById('bankTxAccount')?.value || '1000';
+  const defaultDay = (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
+  const raw = window.prompt(
+    'Undo posted bank statement for which date?\nUse YYYY-MM-DD or DD/MM/YYYY (e.g. 2026-12-03 or 03/12/2026).\nReverses bank_add / bank_rule journals for the selected account only.',
+    defaultDay
+  );
+  if (raw == null || !String(raw).trim()) return;
+  const day = parseBankUndoDateInput(raw);
+  if (!day) {
+    toast('Could not parse date');
+    return;
+  }
+  const n = (db.journals || []).filter(j =>
+    !j.reversed && !j.reverseOf &&
+    (j.source === 'bank_add' || j.source === 'bank_rule') &&
+    String(j.date || '').slice(0, 10) === day &&
+    (j.lines || []).some(l => l.accountId === accountId)
+  ).length;
+  if (!n) {
+    toast('No posted bank journals on ' + day + ' for this account');
+    return;
+  }
+  confirmAction(
+    'Undo posted bank statement',
+    'Reverse ' + n + ' bank_add/bank_rule journal(s) dated ' + day +
+      ' on this account?\n\nOriginal entries stay for audit; reversing entries are posted.\nFeed lines go back to For review.\nThis syncs to cloud if you are signed in.',
+    () => undoPostedBankForDate(accountId, day),
+    { okLabel: 'Reverse posts' }
+  );
+}
+
 function undoLastBankImport() {
   ensureBooksDb();
   const target = getLastUndoableBankImport();
@@ -40218,7 +40353,12 @@ document.getElementById('bankTxClearPending')?.addEventListener('click', () => {
 document.getElementById('bankTxUndoLastImport')?.addEventListener('click', () => {
   undoLastBankImport();
 });
+document.getElementById('bankTxUndoPostedDate')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  promptUndoPostedBankDate();
+});
 document.getElementById('bankTxApplyRules')?.addEventListener('click', (e) => { e.preventDefault(); bulkApplyBankRules(); });
+
 document.getElementById('bankTxNewRule')?.addEventListener('click', (e) => { e.preventDefault(); openBankRuleModal(); });
 document.getElementById('bankRulesReviewPost')?.addEventListener('click', () => commitBankRulesReview());
 document.getElementById('bankRulesReviewExclude')?.addEventListener('click', () => excludeSelectedBankRulesReview());
