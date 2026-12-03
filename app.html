@@ -5001,7 +5001,7 @@ body:has(.modalback.show) .notif-panel {
             <option value="complete">Complete</option>
           </select>
         </div>
-        <button type="button" class="button small" id="pracRefresh">Refresh</button>
+        <button type="button" class="button small" id="pracRefresh" onclick="practiceView();return false;">Refresh</button>
       </div>
       <div class="insight" style="margin-bottom:14px">
         <h3 style="margin:0 0 8px;font-size:15px">Engagement list</h3>
@@ -5018,12 +5018,14 @@ body:has(.modalback.show) .notif-panel {
               Upload TB CSV
               <input type="file" id="pracTbCsvFile" accept=".csv,text/csv,.txt" hidden>
             </label>
-            <button type="button" class="button small" id="pracWorkingTb">Working TB</button>
-            <button type="button" class="button small" id="pracAddAdj">+ Adjustment</button>
-            <button type="button" class="button small" id="pracStatements">Statements</button>
-            <button type="button" class="button small" id="pracAddNote">+ Review note</button>
-            <button type="button" class="button small" id="pracLeadSchedules" title="Lead schedules from mapped TB">Lead schedules</button>
-            <button type="button" class="button small" id="pracCloseDetail">Close</button>
+            <button type="button" class="button small" id="pracSampleTb" onclick="practiceDownloadSampleTb();return false;">Sample CSV</button>
+            <button type="button" class="button small" id="pracWorkingTb" onclick="practiceAction('workingTb');return false;">Working TB</button>
+            <button type="button" class="button small" id="pracAddAdj" onclick="practiceAction('adj');return false;">+ Adjustment</button>
+            <button type="button" class="button small" id="pracStatements" onclick="practiceAction('statements');return false;">Statements</button>
+            <button type="button" class="button small" id="pracAddNote" onclick="practiceAction('note');return false;">+ Review note</button>
+            <button type="button" class="button small" id="pracLeadSchedules" title="Lead schedules from mapped TB" onclick="practiceAction('leads');return false;">Lead schedules</button>
+            <button type="button" class="button small" id="pracFinalise" onclick="practiceAction('finalise');return false;">Finalise check</button>
+            <button type="button" class="button small" id="pracCloseDetail" onclick="practiceAction('close');return false;">Close</button>
           </div>
         </div>
         <div class="cards stack-gap" style="margin-bottom:12px">
@@ -5052,8 +5054,8 @@ body:has(.modalback.show) .notif-panel {
         <h3 style="margin:16px 0 8px;font-size:14px">Review notes</h3>
         <div id="pracNotesList"></div>
         <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px">
-          <button type="button" class="button small" id="pracRollForward" title="Clone engagement structure for next year">Roll forward</button>
-          <button type="button" class="button small" id="pracPullTbBooks" title="Optional: firm’s own Books balances">Import from firm Books (optional)</button>
+          <button type="button" class="button small" id="pracRollForward" title="Clone engagement structure for next year" onclick="practiceAction('roll');return false;">Roll forward</button>
+          <button type="button" class="button small" id="pracPullTbBooks" title="Optional: firm’s own Books balances" onclick="practiceAction('books');return false;">Import from firm Books (optional)</button>
         </div>
       </div>
     </section>
@@ -22295,6 +22297,85 @@ function practiceDefaultWorkpaperTemplates(type) {
   return common;
 }
 
+
+/** Single entry for Practice UI — works even if addEventListener bind failed. */
+function practiceAction(cmd, arg) {
+  try {
+    ensurePracticeDb();
+    const engId = arg || _pracActiveEngId;
+    if (cmd === 'new') return practiceOpenEngagementModal();
+    if (cmd === 'refresh') return practiceView();
+    if (cmd === 'close') {
+      _pracActiveEngId = null;
+      const panel = document.getElementById('pracDetailPanel');
+      if (panel) panel.hidden = true;
+      return;
+    }
+    if (!engId && cmd !== 'new' && cmd !== 'refresh') {
+      toast('Open an engagement first');
+      return;
+    }
+    if (cmd === 'workingTb') {
+      document.getElementById('pracTbList')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return practiceRenderDetail(engId);
+    }
+    if (cmd === 'adj') return practiceOpenAdjModal(engId);
+    if (cmd === 'statements') return practiceShowStatements(engId);
+    if (cmd === 'note') return practiceOpenNoteModal(engId);
+    if (cmd === 'leads') return practiceShowLeadSchedules(engId);
+    if (cmd === 'roll') return practiceRollForward(engId);
+    if (cmd === 'books') return practicePullTrialBalance(engId);
+    if (cmd === 'finalise') return practiceFinaliseCheck(engId);
+    if (cmd === 'open' && arg) {
+      _pracActiveEngId = arg;
+      return practiceRenderDetail(arg);
+    }
+    console.warn('practiceAction unknown', cmd);
+  } catch (e) {
+    console.warn('practiceAction', cmd, e);
+    toast(e.message || 'Practice action failed');
+  }
+}
+
+function practiceDownloadSampleTb() {
+  const csv = 'code,name,debit,credit\n1000,Cash at bank,250000,0\n1100,Trade receivables,180000,0\n1500,Inventory,120000,0\n2000,Trade payables,0,90000\n2100,Accruals,0,25000\n3000,Share capital,0,100000\n3100,Retained earnings,0,200000\n4000,Revenue,0,500000\n5000,Cost of sales,220000,0\n6100,Operating expenses,145000,0\n';
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'practice-sample-tb.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Sample TB CSV downloaded');
+}
+
+/** PRD M6.4 light: block finalise if open notes or incomplete WP sign-off. */
+function practiceFinaliseCheck(engId) {
+  ensurePracticeDb();
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  if (!eng) return;
+  const st = practiceWpStats(engId);
+  const openNotes = (db.practiceNotes || []).filter(n => n.engagement_id === engId && n.status !== 'cleared');
+  const pack = typeof practiceWorkingTbRows === 'function' ? practiceWorkingTbRows(engId) : { rows: [], totals: null };
+  const issues = [];
+  if (!pack.rows.length) issues.push('No client trial balance uploaded');
+  if (pack.totals && Math.abs((pack.totals.final_dr || 0) - (pack.totals.final_cr || 0)) > 0.05) {
+    issues.push('Working TB is not balanced');
+  }
+  if (st.open > 0) issues.push(st.open + ' workpaper(s) missing prepare/review sign-off');
+  if (openNotes.length) issues.push(openNotes.length + ' open review note(s)');
+  if (issues.length) {
+    toast('Cannot finalise:\n• ' + issues.join('\n• '));
+    return;
+  }
+  eng.status = 'complete';
+  eng.phase = 'complete';
+  eng.finalised_at = new Date().toISOString();
+  eng.updated_at = eng.finalised_at;
+  try { save(); } catch (_) {}
+  toast('Engagement finalised — all checks passed');
+  practiceView();
+}
+
 function practiceOpenEngagementModal() {
   try {
     ensurePracticeDb();
@@ -22463,6 +22544,31 @@ function practiceBindUi() {
       else toast('Open an engagement first');
     });
   }
+  const wtb = document.getElementById('pracWorkingTb');
+  if (wtb && !wtb.dataset.bound) {
+    wtb.dataset.bound = '1';
+    wtb.addEventListener('click', () => {
+      if (!_pracActiveEngId) { toast('Open an engagement first'); return; }
+      document.getElementById('pracTbList')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      practiceRenderDetail(_pracActiveEngId);
+    });
+  }
+  const adjB = document.getElementById('pracAddAdj');
+  if (adjB && !adjB.dataset.bound) {
+    adjB.dataset.bound = '1';
+    adjB.addEventListener('click', () => {
+      if (_pracActiveEngId) practiceOpenAdjModal(_pracActiveEngId);
+      else toast('Open an engagement first');
+    });
+  }
+  const stmtB = document.getElementById('pracStatements');
+  if (stmtB && !stmtB.dataset.bound) {
+    stmtB.dataset.bound = '1';
+    stmtB.addEventListener('click', () => {
+      if (_pracActiveEngId) practiceShowStatements(_pracActiveEngId);
+      else toast('Open an engagement first');
+    });
+  }
   const addN = document.getElementById('pracAddNote');
   if (addN && !addN.dataset.bound) {
     addN.dataset.bound = '1';
@@ -22541,8 +22647,29 @@ function practiceBindUi() {
           practiceRenderDetail(note.engagement_id);
           practiceView();
         }
+        return;
+      }
+      const delAdj = t.closest('[data-prac-del-adj]');
+      if (delAdj) {
+        const id = delAdj.getAttribute('data-prac-del-adj');
+        db.practiceAdjustments = (db.practiceAdjustments || []).filter(a => a.id !== id);
+        try { save(); } catch (_) {}
+        if (_pracActiveEngId) practiceRenderDetail(_pracActiveEngId);
+        toast('Adjustment removed');
       }
     });
+    if (!window.__pracMapBound) {
+      window.__pracMapBound = true;
+      document.addEventListener('change', (e) => {
+        const sel = e.target && e.target.closest && e.target.closest('[data-prac-map]');
+        if (!sel) return;
+        practiceSetMapping(sel.getAttribute('data-prac-eng'), sel.getAttribute('data-prac-map'), sel.value || '');
+        if (_pracActiveEngId) {
+          /* keep grid; soft refresh totals only via re-render */
+          practiceRenderDetail(_pracActiveEngId);
+        }
+      });
+    }
   }
 }
 
@@ -22589,9 +22716,9 @@ function practiceView() {
           (e.year_end ? (' · YE ' + String(e.year_end).slice(0, 10)) : '') + '</div>' +
           '<div class="section-sub" style="margin:2px 0 0">WP ' + st.done + '/' + st.total +
           (nOpen ? (' · ' + nOpen + ' open note' + (nOpen === 1 ? '' : 's')) : '') + '</div></div>' +
-          '<button type="button" class="button small primary" data-prac-open="' + e.id + '">Open</button>' +
+          '<button type="button" class="button small primary" data-prac-open="' + e.id + '" onclick="practiceAction(\'open\','' + e.id + '');return false;">Open</button>' +
           (e.status !== 'complete'
-            ? '<button type="button" class="button small" data-prac-complete="' + e.id + '">Mark complete</button>'
+            ? '<button type="button" class="button small" data-prac-complete="' + e.id + '" onclick="practiceAction(\'finalise\','' + e.id + '');return false;">Finalise check</button>'
             : '') +
           '</div>';
       }).join('');
@@ -22637,42 +22764,40 @@ function practiceRenderDetail(engId) {
         '<div style="flex:1;min-width:180px"><b style="font-size:12px">' + String(w.code || '').replace(/</g, '') +
         '</b> ' + String(w.title || '').replace(/</g, '') +
         ' <span class="section-sub">· ' + String(w.phase || '') + '</span></div>' +
-        '<button type="button" class="button small' + (pOk ? ' primary' : '') + '" data-prac-prep="' + w.id + '">' +
+        '<button type="button" class="button small' + (pOk ? ' primary' : '') + '" data-prac-prep="' + w.id + '" onclick="practiceSignWp('' + w.id + '',\'prepare\');return false;">' +
         (pOk ? 'P ✓' : 'Prepare') + '</button>' +
         '<button type="button" class="button small' + (rOk ? ' primary' : '') + '" data-prac-rev="' + w.id + '"' +
-        (pOk ? '' : ' disabled') + '>' + (rOk ? 'R ✓' : 'Review') + '</button></div>';
+        (pOk ? '' : ' disabled') + ' onclick="practiceSignWp('' + w.id + '',\'review\');return false;">' + (rOk ? 'R ✓' : 'Review') + '</button></div>';
     }).join('') || '<p class="section-sub">No workpapers</p>';
   }
 
   const tbEl = document.getElementById('pracTbList');
   if (tbEl) {
-    if (!tb || !(tb.lines || []).length) {
-      tbEl.innerHTML = '<span class="section-sub">No client TB yet — use <b>Upload TB CSV</b>.</span>';
+    try { tbEl.innerHTML = practiceWorkingTbHtml(engId); } catch (e) {
+      console.warn(e);
+      tbEl.innerHTML = '<span class="section-sub">Could not render working TB.</span>';
+    }
+  }
+  const adjEl = document.getElementById('pracAdjList');
+  if (adjEl) {
+    const adjs = (db.practiceAdjustments || []).filter(a => a.engagement_id === engId);
+    if (!adjs.length) {
+      adjEl.innerHTML = '<p class="section-sub" style="margin:0">No adjusting entries yet.</p>';
     } else {
-      const lines = (tb.lines || []).slice(0, 50);
-      const src = tb.source === 'client_csv' ? 'Client CSV' : (tb.source === 'books_journals' ? 'Firm Books' : (tb.source || 'import'));
-      let deb = 0, cre = 0;
-      (tb.lines || []).forEach(l => { deb += Number(l.debit) || 0; cre += Number(l.credit) || 0; });
-      tbEl.innerHTML = '<div class="section-sub" style="margin-bottom:6px">' + src +
-        (tb.filename ? (' · ' + String(tb.filename).replace(/</g, '')) : '') +
-        ' · ' + String(tb.as_of || tb.created_at || '').slice(0, 10) +
-        ' · ' + (tb.lines || []).length + ' accounts · Dr ' +
-        (typeof money === 'function' ? money(deb) : deb) + ' / Cr ' +
-        (typeof money === 'function' ? money(cre) : cre) + '</div>' +
-        '<div style="max-height:240px;overflow:auto;font-size:12px">' +
-        lines.map(l => {
-          return '<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid var(--line)">' +
-            '<span style="width:64px;font-weight:600">' + String(l.accountId || '').replace(/</g, '') + '</span>' +
-            '<span style="flex:1">' + String(l.name || '').replace(/</g, '') + '</span>' +
-            '<span style="min-width:72px;text-align:right">' + (typeof money === 'function' ? money(l.debit || 0) : (l.debit || 0)) + '</span>' +
-            '<span style="min-width:72px;text-align:right">' + (typeof money === 'function' ? money(l.credit || 0) : (l.credit || 0)) + '</span></div>';
-        }).join('') +
-        ((tb.lines || []).length > 50 ? '<div class="section-sub">…and more</div>' : '') +
-        '</div>';
+      adjEl.innerHTML = '<h3 style="margin:8px 0;font-size:14px">Adjustments</h3>' + adjs.map(a => {
+        return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">' +
+          '<div style="flex:1;min-width:160px"><b>' + String(a.description || 'Adjustment').replace(/</g, '') + '</b>' +
+          '<div class="section-sub">Dr ' + String(a.dr_code || '').replace(/</g, '') + ' ' +
+          (typeof money === 'function' ? money(a.amount) : a.amount) +
+          ' · Cr ' + String(a.cr_code || '').replace(/</g, '') + '</div></div>' +
+          '<button type="button" class="button small" data-prac-del-adj="' + a.id + '">Remove</button></div>';
+      }).join('');
     }
   }
   const leadPanel = document.getElementById('pracLeadPanel');
-  if (leadPanel) leadPanel.hidden = true;
+  if (leadPanel && leadPanel.dataset.keep !== '1') leadPanel.hidden = true;
+  const stmtPanel = document.getElementById('pracStmtPanel');
+  if (stmtPanel && stmtPanel.dataset.keep !== '1') stmtPanel.hidden = true;
 
   const nEl = document.getElementById('pracNotesList');
   if (nEl) {
@@ -22809,6 +22934,293 @@ function practiceParseAmount(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
+
+/** Standard lead / financial groups for MVP mapping (jurisdiction packs replace later). */
+function practiceLeadOptions() {
+  return [
+    { id: 'CA', label: 'Current assets', stmt: 'bs', side: 'asset' },
+    { id: 'NCA', label: 'Non-current assets', stmt: 'bs', side: 'asset' },
+    { id: 'CL', label: 'Current liabilities', stmt: 'bs', side: 'liability' },
+    { id: 'NCL', label: 'Non-current liabilities', stmt: 'bs', side: 'liability' },
+    { id: 'EQ', label: 'Equity', stmt: 'bs', side: 'equity' },
+    { id: 'REV', label: 'Revenue', stmt: 'pl', side: 'income' },
+    { id: 'COS', label: 'Cost of sales', stmt: 'pl', side: 'expense' },
+    { id: 'OPEX', label: 'Operating expenses', stmt: 'pl', side: 'expense' },
+    { id: 'OTHINC', label: 'Other income', stmt: 'pl', side: 'income' },
+    { id: 'FIN', label: 'Finance costs', stmt: 'pl', side: 'expense' },
+    { id: 'TAX', label: 'Tax', stmt: 'pl', side: 'expense' },
+    { id: 'UNMAPPED', label: 'Unmapped', stmt: '', side: 'other' }
+  ];
+}
+
+function practiceGuessLead(code, type) {
+  const c = String(code || '');
+  const t = String(type || '').toLowerCase();
+  if (t === 'income' || /^4/.test(c)) return 'REV';
+  if (t === 'expense' || /^5|^6|^7/.test(c)) return 'OPEX';
+  if (t === 'equity' || /^3/.test(c)) return 'EQ';
+  if (t === 'liability' || /^2/.test(c)) return 'CL';
+  if (t === 'asset' || /^1/.test(c)) return 'CA';
+  return 'UNMAPPED';
+}
+
+function practiceGetMapping(engId, accountId) {
+  ensurePracticeDb();
+  const m = (db.practiceMappings || []).find(x => x.engagement_id === engId && String(x.account_id) === String(accountId));
+  return m ? m.lead_id : null;
+}
+
+function practiceSetMapping(engId, accountId, leadId) {
+  ensurePracticeDb();
+  let m = (db.practiceMappings || []).find(x => x.engagement_id === engId && String(x.account_id) === String(accountId));
+  if (!m) {
+    m = { id: crypto.randomUUID(), engagement_id: engId, account_id: String(accountId), lead_id: leadId || 'UNMAPPED' };
+    db.practiceMappings.push(m);
+  } else {
+    m.lead_id = leadId || 'UNMAPPED';
+  }
+  try { save(); } catch (_) {}
+}
+
+/** Working TB rows: unadjusted + adj + final, with lead mapping. */
+function practiceWorkingTbRows(engId) {
+  ensurePracticeDb();
+  const tb = (db.practiceTbSnapshots || []).filter(t => t.engagement_id === engId).slice(-1)[0];
+  if (!tb || !(tb.lines || []).length) return { rows: [], tb: null, totals: null };
+  const adjMap = {};
+  (db.practiceAdjustments || []).filter(a => a.engagement_id === engId && a.status !== 'void').forEach(a => {
+    const amt = Number(a.amount) || 0;
+    if (!adjMap[a.dr_code]) adjMap[a.dr_code] = { debit: 0, credit: 0 };
+    if (!adjMap[a.cr_code]) adjMap[a.cr_code] = { debit: 0, credit: 0 };
+    adjMap[a.dr_code].debit += amt;
+    adjMap[a.cr_code].credit += amt;
+  });
+  const codes = new Set((tb.lines || []).map(l => String(l.accountId)));
+  Object.keys(adjMap).forEach(c => codes.add(c));
+  const byCode = {};
+  (tb.lines || []).forEach(l => { byCode[String(l.accountId)] = l; });
+  const rows = [];
+  let uDr = 0, uCr = 0, aDr = 0, aCr = 0, fDr = 0, fCr = 0;
+  [...codes].sort((a, b) => String(a).localeCompare(String(b), undefined, { numeric: true })).forEach(code => {
+    const base = byCode[code] || { accountId: code, name: code, type: '', debit: 0, credit: 0 };
+    const uaDr = Number(base.debit) || 0;
+    const uaCr = Number(base.credit) || 0;
+    const adj = adjMap[code] || { debit: 0, credit: 0 };
+    let finDr = uaDr + adj.debit;
+    let finCr = uaCr + adj.credit;
+    const net = finDr - finCr;
+    if (net >= 0) { finDr = Math.round(net * 100) / 100; finCr = 0; }
+    else { finCr = Math.round(Math.abs(net) * 100) / 100; finDr = 0; }
+    let lead = practiceGetMapping(engId, code);
+    if (!lead) {
+      lead = practiceGuessLead(code, base.type);
+      // store guess without recursive save spam — set only if missing
+      let m = (db.practiceMappings || []).find(x => x.engagement_id === engId && String(x.account_id) === String(code));
+      if (!m) {
+        db.practiceMappings.push({ id: crypto.randomUUID(), engagement_id: engId, account_id: String(code), lead_id: lead });
+      }
+    }
+    uDr += uaDr; uCr += uaCr;
+    aDr += adj.debit; aCr += adj.credit;
+    fDr += finDr; fCr += finCr;
+    rows.push({
+      accountId: code,
+      name: base.name || code,
+      type: base.type || '',
+      lead_id: lead,
+      unadj_dr: uaDr,
+      unadj_cr: uaCr,
+      adj_dr: adj.debit,
+      adj_cr: adj.credit,
+      final_dr: finDr,
+      final_cr: finCr
+    });
+  });
+  return {
+    rows,
+    tb,
+    totals: {
+      unadj_dr: Math.round(uDr * 100) / 100,
+      unadj_cr: Math.round(uCr * 100) / 100,
+      adj_dr: Math.round(aDr * 100) / 100,
+      adj_cr: Math.round(aCr * 100) / 100,
+      final_dr: Math.round(fDr * 100) / 100,
+      final_cr: Math.round(fCr * 100) / 100
+    }
+  };
+}
+
+function practiceWorkingTbHtml(engId) {
+  const pack = practiceWorkingTbRows(engId);
+  const rows = pack.rows, tb = pack.tb, totals = pack.totals;
+  if (!tb || !rows.length) {
+    return '<span class="section-sub">No client TB yet — use <b>Upload TB CSV</b>.</span>';
+  }
+  const src = tb.source === 'client_csv' ? 'Client CSV' : (tb.source === 'books_journals' ? 'Firm Books' : (tb.source || 'import'));
+  const leads = practiceLeadOptions();
+  const m = (n) => (typeof money === 'function' ? money(n) : n);
+  const gap = Math.round((totals.final_dr - totals.final_cr) * 100) / 100;
+  const balOk = Math.abs(gap) < 0.05;
+  let html = '<div class="section-sub" style="margin-bottom:6px">' + src +
+    (tb.filename ? (' · ' + String(tb.filename).replace(/</g, '')) : '') +
+    ' · ' + String(tb.as_of || tb.created_at || '').slice(0, 10) +
+    ' · ' + rows.length + ' accounts · final ' + (balOk ? 'balanced' : ('imbalance ' + gap)) + '</div>';
+  html += '<div style="overflow:auto;max-height:320px;font-size:11px">' +
+    '<div style="display:grid;grid-template-columns:56px minmax(90px,1.2fr) minmax(100px,1fr) 58px 58px 50px 50px 58px 58px;gap:4px;padding:4px 0;font-weight:700;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)">' +
+    '<span>Code</span><span>Name</span><span>Lead</span><span style="text-align:right">UA Dr</span><span style="text-align:right">UA Cr</span>' +
+    '<span style="text-align:right">Adj Dr</span><span style="text-align:right">Adj Cr</span><span style="text-align:right">Fin Dr</span><span style="text-align:right">Fin Cr</span></div>';
+  rows.slice(0, 100).forEach(r => {
+    const opts = leads.map(L => '<option value="' + L.id + '"' + (r.lead_id === L.id ? ' selected' : '') + '>' + L.id + ' · ' + L.label + '</option>').join('');
+    html += '<div style="display:grid;grid-template-columns:56px minmax(90px,1.2fr) minmax(100px,1fr) 58px 58px 50px 50px 58px 58px;gap:4px;padding:3px 0;border-bottom:1px solid var(--line);align-items:center">' +
+      '<span style="font-weight:600">' + String(r.accountId).replace(/</g, '') + '</span>' +
+      '<span>' + String(r.name || '').replace(/</g, '') + '</span>' +
+      '<select class="button small" style="font-size:11px;padding:2px 4px;min-height:28px" data-prac-map="' + String(r.accountId).replace(/"/g, '') + '" data-prac-eng="' + engId + '">' + opts + '</select>' +
+      '<span style="text-align:right">' + (r.unadj_dr ? m(r.unadj_dr) : '—') + '</span>' +
+      '<span style="text-align:right">' + (r.unadj_cr ? m(r.unadj_cr) : '—') + '</span>' +
+      '<span style="text-align:right">' + (r.adj_dr ? m(r.adj_dr) : '—') + '</span>' +
+      '<span style="text-align:right">' + (r.adj_cr ? m(r.adj_cr) : '—') + '</span>' +
+      '<span style="text-align:right;font-weight:600">' + (r.final_dr ? m(r.final_dr) : '—') + '</span>' +
+      '<span style="text-align:right;font-weight:600">' + (r.final_cr ? m(r.final_cr) : '—') + '</span></div>';
+  });
+  if (rows.length > 100) html += '<div class="section-sub">…+' + (rows.length - 100) + ' more</div>';
+  html += '<div style="display:grid;grid-template-columns:56px minmax(90px,1.2fr) minmax(100px,1fr) 58px 58px 50px 50px 58px 58px;gap:4px;padding:6px 0;font-weight:700;border-top:2px solid var(--line)">' +
+    '<span></span><span>Totals</span><span></span>' +
+    '<span style="text-align:right">' + m(totals.unadj_dr) + '</span><span style="text-align:right">' + m(totals.unadj_cr) + '</span>' +
+    '<span style="text-align:right">' + m(totals.adj_dr) + '</span><span style="text-align:right">' + m(totals.adj_cr) + '</span>' +
+    '<span style="text-align:right">' + m(totals.final_dr) + '</span><span style="text-align:right">' + m(totals.final_cr) + '</span></div></div>';
+  return html;
+}
+
+function practiceOpenAdjModal(engId) {
+  ensurePracticeDb();
+  const pack = practiceWorkingTbRows(engId);
+  document.getElementById('pracAdjEngId').value = engId;
+  document.getElementById('pracAdjDesc').value = '';
+  document.getElementById('pracAdjDrCode').value = '';
+  document.getElementById('pracAdjCrCode').value = '';
+  document.getElementById('pracAdjDrAmt').value = '';
+  document.getElementById('pracAdjCrAmt').value = '';
+  const dl = document.getElementById('pracAdjAcctList');
+  if (dl) {
+    dl.innerHTML = (pack.rows || []).map(r => '<option value="' + String(r.accountId).replace(/"/g, '') + '">' + String(r.name || '').replace(/</g, '') + '</option>').join('');
+  }
+  const modal = document.getElementById('pracAdjModal');
+  if (modal) {
+    modal.classList.add('show');
+    try { if (getComputedStyle(modal).display === 'none') modal.style.display = 'grid'; } catch (_) {}
+  }
+}
+
+function practiceSaveAdjustment() {
+  ensurePracticeDb();
+  const engId = document.getElementById('pracAdjEngId')?.value;
+  if (!engId) { toast('Open an engagement first'); return; }
+  const desc = (document.getElementById('pracAdjDesc')?.value || '').trim() || 'Adjustment';
+  const dr = (document.getElementById('pracAdjDrCode')?.value || '').trim();
+  const cr = (document.getElementById('pracAdjCrCode')?.value || '').trim();
+  let drAmt = Number(document.getElementById('pracAdjDrAmt')?.value);
+  let crAmt = Number(document.getElementById('pracAdjCrAmt')?.value);
+  if (!dr || !cr) { toast('Enter debit and credit account codes'); return; }
+  if (!(drAmt > 0) && crAmt > 0) drAmt = crAmt;
+  if (!(crAmt > 0) && drAmt > 0) crAmt = drAmt;
+  if (!(drAmt > 0) || !(crAmt > 0)) { toast('Enter amounts'); return; }
+  if (Math.abs(drAmt - crAmt) > 0.009) { toast('Debit and credit amounts must match'); return; }
+  db.practiceAdjustments.push({
+    id: crypto.randomUUID(),
+    engagement_id: engId,
+    description: desc,
+    dr_code: dr,
+    cr_code: cr,
+    amount: Math.round(drAmt * 100) / 100,
+    status: 'posted',
+    created_at: new Date().toISOString()
+  });
+  const eng = (db.practiceEngagements || []).find(e => e.id === engId);
+  if (eng) eng.updated_at = new Date().toISOString();
+  try { save(); } catch (_) {}
+  const modal = document.getElementById('pracAdjModal');
+  if (modal) { modal.classList.remove('show'); modal.style.display = ''; }
+  toast('Adjustment posted');
+  practiceRenderDetail(engId);
+  practiceView();
+}
+
+function practiceShowStatements(engId) {
+  ensurePracticeDb();
+  const pack = practiceWorkingTbRows(engId);
+  const rows = pack.rows, totals = pack.totals;
+  const panel = document.getElementById('pracStmtPanel');
+  const list = document.getElementById('pracStmtList');
+  if (!panel || !list) return;
+  if (!rows.length) { toast('Upload a client TB first'); panel.hidden = true; return; }
+  const leads = practiceLeadOptions();
+  const byLead = {};
+  leads.forEach(L => { byLead[L.id] = { meta: L, dr: 0, cr: 0 }; });
+  rows.forEach(r => {
+    const id = r.lead_id || 'UNMAPPED';
+    if (!byLead[id]) byLead[id] = { meta: { id, label: id, stmt: '', side: 'other' }, dr: 0, cr: 0 };
+    byLead[id].dr += r.final_dr;
+    byLead[id].cr += r.final_cr;
+  });
+  const m = (n) => (typeof money === 'function' ? money(n) : Math.round(n * 100) / 100);
+  const line = (label, amt, bold) =>
+    '<div style="display:flex;justify-content:space-between;padding:3px 0;font-size:13px' + (bold ? ';font-weight:700' : '') + '">' +
+    '<span>' + label + '</span><span>' + m(amt) + '</span></div>';
+  let assets = 0, liab = 0, eq = 0;
+  let bsHtml = '<div class="insight" style="margin-bottom:10px"><h4 style="margin:0 0 6px">Statement of financial position (draft)</h4>';
+  bsHtml += '<div class="section-sub" style="margin-bottom:4px">Assets</div>';
+  leads.filter(L => L.side === 'asset').forEach(L => {
+    const g = byLead[L.id];
+    const net = (g.dr || 0) - (g.cr || 0);
+    assets += net;
+    if (Math.abs(net) > 0.001) bsHtml += line(L.label, net);
+  });
+  bsHtml += line('Total assets', assets, true);
+  bsHtml += '<div class="section-sub" style="margin:8px 0 4px">Liabilities</div>';
+  leads.filter(L => L.side === 'liability').forEach(L => {
+    const g = byLead[L.id];
+    const net = (g.cr || 0) - (g.dr || 0);
+    liab += net;
+    if (Math.abs(net) > 0.001) bsHtml += line(L.label, net);
+  });
+  bsHtml += line('Total liabilities', liab, true);
+  bsHtml += '<div class="section-sub" style="margin:8px 0 4px">Equity</div>';
+  leads.filter(L => L.side === 'equity').forEach(L => {
+    const g = byLead[L.id];
+    const net = (g.cr || 0) - (g.dr || 0);
+    eq += net;
+    if (Math.abs(net) > 0.001) bsHtml += line(L.label, net);
+  });
+  let income = 0, expense = 0;
+  leads.filter(L => L.side === 'income').forEach(L => {
+    const g = byLead[L.id];
+    income += (g.cr || 0) - (g.dr || 0);
+  });
+  leads.filter(L => L.side === 'expense').forEach(L => {
+    const g = byLead[L.id];
+    expense += (g.dr || 0) - (g.cr || 0);
+  });
+  const profit = income - expense;
+  eq += profit;
+  bsHtml += line('Profit / (loss) for the period', profit);
+  bsHtml += line('Total equity', eq, true);
+  bsHtml += line('Total liabilities and equity', liab + eq, true);
+  bsHtml += '</div>';
+  let plHtml = '<div class="insight"><h4 style="margin:0 0 6px">Statement of profit or loss (draft)</h4>';
+  leads.filter(L => L.stmt === 'pl').forEach(L => {
+    const g = byLead[L.id];
+    const net = L.side === 'income' ? ((g.cr || 0) - (g.dr || 0)) : ((g.dr || 0) - (g.cr || 0));
+    if (Math.abs(net) > 0.001) plHtml += line(L.label, net);
+  });
+  plHtml += line('Profit / (loss)', profit, true) + '</div>';
+  const unmapped = byLead.UNMAPPED ? ((byLead.UNMAPPED.dr || 0) + (byLead.UNMAPPED.cr || 0)) : 0;
+  list.innerHTML = bsHtml + plHtml +
+    (unmapped > 0.01 ? '<p class="section-sub">Some balances are still unmapped — assign leads in Working TB.</p>' : '') +
+    '<p class="section-sub">Final TB Dr ' + m(totals.final_dr) + ' / Cr ' + m(totals.final_cr) + '</p>';
+  panel.hidden = false;
+  toast('Draft statements from working TB');
+}
+
 /**
  * Client trial balance CSV → practiceTbSnapshots.
  * Accepts headers like: code/account, name/description, debit, credit
@@ -22930,48 +23342,46 @@ function practiceImportTbCsv(engId, file) {
 /** Group latest client TB into lead schedule buckets by account type. */
 function practiceShowLeadSchedules(engId) {
   ensurePracticeDb();
-  const tb = (db.practiceTbSnapshots || []).filter(t => t.engagement_id === engId).slice(-1)[0];
+  const pack = practiceWorkingTbRows(engId);
   const panel = document.getElementById('pracLeadPanel');
   const list = document.getElementById('pracLeadList');
   if (!panel || !list) return;
-  if (!tb || !(tb.lines || []).length) {
+  if (!pack.rows.length) {
     toast('Upload a client TB CSV first');
     panel.hidden = true;
     return;
   }
-  const groups = {
-    asset: { label: 'Assets', lines: [], deb: 0, cre: 0 },
-    liability: { label: 'Liabilities', lines: [], deb: 0, cre: 0 },
-    equity: { label: 'Equity', lines: [], deb: 0, cre: 0 },
-    income: { label: 'Income', lines: [], deb: 0, cre: 0 },
-    expense: { label: 'Expenses', lines: [], deb: 0, cre: 0 },
-    other: { label: 'Unclassified', lines: [], deb: 0, cre: 0 }
-  };
-  (tb.lines || []).forEach(l => {
-    const key = groups[l.type] ? l.type : 'other';
-    groups[key].lines.push(l);
-    groups[key].deb += Number(l.debit) || 0;
-    groups[key].cre += Number(l.credit) || 0;
+  const leads = practiceLeadOptions();
+  const by = {};
+  leads.forEach(L => { by[L.id] = { meta: L, rows: [], dr: 0, cr: 0 }; });
+  pack.rows.forEach(r => {
+    const id = r.lead_id || 'UNMAPPED';
+    if (!by[id]) by[id] = { meta: { id, label: id }, rows: [], dr: 0, cr: 0 };
+    by[id].rows.push(r);
+    by[id].dr += r.final_dr;
+    by[id].cr += r.final_cr;
   });
-  const order = ['asset', 'liability', 'equity', 'income', 'expense', 'other'];
-  list.innerHTML = order.map(k => {
-    const g = groups[k];
-    if (!g.lines.length) return '';
-    const net = Math.round((g.deb - g.cre) * 100) / 100;
+  list.innerHTML = leads.map(L => {
+    const g = by[L.id];
+    if (!g.rows.length) return '';
+    const net = Math.round((g.dr - g.cr) * 100) / 100;
     return '<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--line)">' +
-      '<div style="font-weight:700;font-size:13px">' + g.label +
-      ' <span class="section-sub">· ' + g.lines.length + ' accts · net ' +
+      '<div style="font-weight:700;font-size:13px">' + L.id + ' · ' + L.label +
+      ' <span class="section-sub">· ' + g.rows.length + ' accts · net ' +
       (typeof money === 'function' ? money(net) : net) + '</span></div>' +
-      g.lines.slice(0, 12).map(l =>
+      g.rows.slice(0, 15).map(r =>
         '<div class="section-sub" style="display:flex;gap:8px;padding:2px 0">' +
-        '<span style="width:56px">' + String(l.accountId).replace(/</g, '') + '</span>' +
-        '<span style="flex:1">' + String(l.name || '').replace(/</g, '') + '</span></div>'
+        '<span style="width:56px">' + String(r.accountId).replace(/</g, '') + '</span>' +
+        '<span style="flex:1">' + String(r.name || '').replace(/</g, '') + '</span>' +
+        '<span>' + (typeof money === 'function' ? money(r.final_dr - r.final_cr) : (r.final_dr - r.final_cr)) + '</span></div>'
       ).join('') +
-      (g.lines.length > 12 ? '<div class="section-sub">…+' + (g.lines.length - 12) + ' more</div>' : '') +
+      (g.rows.length > 15 ? '<div class="section-sub">…+' + (g.rows.length - 15) + ' more</div>' : '') +
       '</div>';
   }).join('') || '<p class="section-sub">No lines</p>';
   panel.hidden = false;
-  toast('Lead schedules from client TB');
+  panel.dataset.keep = '1';
+  setTimeout(() => { delete panel.dataset.keep; }, 100);
+  toast('Lead schedules from mapped working TB');
 }
 
 /** Clone engagement + open workpapers for next period (no TB/notes copied). */
