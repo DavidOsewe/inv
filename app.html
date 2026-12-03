@@ -5899,7 +5899,7 @@ body:has(.modalback.show) .notif-panel {
             <button type="button" class="button small" id="bankTxUndoLastImport" title="Remove pending lines from the last CSV import and free the file lock">Undo last import</button>
             <button type="button" class="button small" id="bankTxUndoPostedDate" onclick="promptUndoPostedBankDate();return false;" title="Reverse bank_add / bank_rule journals on a date and reset those feed lines" style="border-color:#b91c1c;color:#b91c1c">Undo posted date…</button>
           </div>
-          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import. <b>Undo last import</b> = pending only. Red <b>Undo posted date…</b> reverses Add/rule journals for one day.</p>
+          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import. <b>Undo last import</b> = pending only. Red <b>Undo posted date…</b> reverses Add/rule journals for a date range.</p>
           <div id="bankTxReconHint" class="section-sub" style="margin-bottom:10px"></div>
           <div class="cards stack-gap" style="margin-bottom:12px">
             <div class="card"><small>For review</small><b id="bankTxPending">0</b></div>
@@ -7498,6 +7498,33 @@ body:has(.modalback.show) .notif-panel {
   </div>
 </div>
 
+
+<div class="modalback" id="bankUndoPostedModal">
+  <div class="modal" style="max-width:min(480px,94vw);width:100%;box-sizing:border-box;overflow-x:hidden;max-height:90vh;overflow-y:auto">
+    <h2>Undo posted bank statement</h2>
+    <p class="section-sub" style="margin:0 0 12px">Reverses lines added manually or by rule in the date range below. Originals stay for the audit trail and the lines go back to For review.</p>
+    <div id="bupAccount" style="font-size:13px;margin-bottom:10px;overflow-wrap:anywhere"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label>From</label><input id="bupFrom" type="date" style="max-width:100%;box-sizing:border-box"></div>
+      <div class="field"><label>To</label><input id="bupTo" type="date" style="max-width:100%;box-sizing:border-box"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px">
+      <button type="button" class="button small secondary" id="bupToday">Today</button>
+      <button type="button" class="button small secondary" id="bupWeek">Last 7 days</button>
+      <button type="button" class="button small secondary" id="bupLastImport">Last import dates</button>
+    </div>
+    <p class="section-sub" style="margin:0 0 8px">Use the dates on the statement lines, not the upload date.</p>
+    <div id="bupPreview" style="font-size:13px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);margin-bottom:10px;overflow-wrap:anywhere;word-break:break-word"></div>
+    <div class="field">
+      <label>Reason (optional)</label>
+      <input id="bupReason" placeholder="e.g. Wrong bank account selected" style="max-width:100%;box-sizing:border-box">
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button class="button danger" type="button" id="bupConfirm">Reverse posts</button>
+      <button class="button" type="button" id="bupCancel">Cancel</button>
+    </div>
+  </div>
+</div>
 
 <div class="modalback" id="docViewerModal" style="z-index:300">
   <div class="modal" style="max-width:min(960px,96vw);width:100%;max-height:92vh;display:flex;flex-direction:column;padding:16px">
@@ -38786,37 +38813,94 @@ function undoPostedBankForDate(accountId, dateStr, opts) {
   return undoPostedBankForRange(accountId, day, day, opts);
 }
 
+/** Date-range modal for "Undo posted date…" (replaces the browser prompt). */
+let _bupAccountId = '1000';
+function bupCollect(accountId, from, to) {
+  ensureBooksDb();
+  const inRange = d => { d = String(d || '').slice(0, 10); return d >= from && d <= to; };
+  const js = (db.journals || []).filter(j =>
+    j && !j.reversed && !j.reverseOf && (j.source === 'bank_add' || j.source === 'bank_rule') &&
+    inRange(j.date) && (j.lines || []).some(l => l.accountId === accountId));
+  let dr = 0, cr = 0, locked = 0;
+  js.forEach(j => {
+    (j.lines || []).forEach(l => { if (l.accountId === accountId) { dr += Number(l.debit) || 0; cr += Number(l.credit) || 0; } });
+    try { if (!assertBooksDateOpen(String(j.date).slice(0, 10)).ok) locked++; } catch (_) {}
+  });
+  const matched = (db.bankTransactions || []).filter(tx => tx.accountId === accountId && tx.status === 'matched' && inRange(tx.date)).length;
+  return { n: js.length, dr, cr, locked, matched };
+}
+function refreshUndoPostedBankPreview() {
+  const box = document.getElementById('bupPreview');
+  const btn = document.getElementById('bupConfirm');
+  if (!box || !btn) return;
+  const from = document.getElementById('bupFrom').value;
+  const to = document.getElementById('bupTo').value;
+  const fmt = v => { try { return money(v); } catch (_) { return String(v); } };
+  let msg = '', ok = false;
+  if (!from || !to) msg = 'Pick both dates.';
+  else if (from > to) msg = '“From” must be on or before “To”.';
+  else {
+    const c = bupCollect(_bupAccountId, from, to);
+    if (!c.n && !c.matched) msg = 'Nothing posted on this account between these dates.';
+    else {
+      ok = c.n > 0;
+      msg = '<b>' + c.n + '</b> posted journal(s) will be reversed · in <b>' + fmt(c.dr) + '</b> · out <b>' + fmt(c.cr) + '</b>';
+      if (c.matched) msg += '<br>' + c.matched + ' matched line(s) will be unmatched and return to For review.';
+      if (!c.n) msg = (c.matched ? c.matched + ' matched line(s) only — no posted journals to reverse; use Match / Auto-match instead.' : msg);
+      if (c.locked) msg += '<br><span style="color:#92400e">' + c.locked + ' journal(s) are in a locked period and cannot be reversed. Unlock the period first (Books → Settings → Chart of accounts → Period lock).</span>';
+    }
+  }
+  box.innerHTML = msg;
+  btn.disabled = !ok;
+}
+function closeUndoPostedBankModal() { hideModal('bankUndoPostedModal'); }
+function confirmUndoPostedBankModal() {
+  try {
+    const from = document.getElementById('bupFrom').value;
+    const to = document.getElementById('bupTo').value;
+    if (!from || !to || from > to) { refreshUndoPostedBankPreview(); return; }
+    if (!bupCollect(_bupAccountId, from, to).n) { refreshUndoPostedBankPreview(); return; }
+    const why = (document.getElementById('bupReason').value || '').trim();
+    const label = from === to ? from : (from + ' → ' + to);
+    closeUndoPostedBankModal();
+    undoPostedBankForRange(_bupAccountId, from, to, why ? { reason: 'Undo bank statement · ' + label + ' · ' + why } : {});
+  } catch (e) {
+    console.error('Undo posted failed', e);
+    try { toast('Undo failed — see browser console'); } catch (_) {}
+  }
+}
 function promptUndoPostedBankDate() {
   try {
     ensureBooksDb();
-    const accountId = document.getElementById('bankTxAccount')?.value || '1000';
-    const defaultDay = (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
-    const raw = window.prompt(
-      'Undo posted bank statement for which date or date range?\n' +
-      'Use the date shown on the statement lines (not the upload date).\n' +
-      'Examples: 2026-12-03   |   03/12/2026   |   01/12/2026 to 03/12/2026\n' +
-      'Reverses bank_add / bank_rule journals for the selected account only.',
-      defaultDay
-    );
-    if (raw == null || !String(raw).trim()) return;
-    const r = parseBankUndoRangeInput(raw);
-    if (!r) { toast('Could not parse date — try 2026-12-03 or 01/12/2026 to 03/12/2026'); return; }
-    const label = r.from === r.to ? r.from : (r.from + ' → ' + r.to);
-    const n = (db.journals || []).filter(j =>
-      !j.reversed && !j.reverseOf && (j.source === 'bank_add' || j.source === 'bank_rule') &&
-      String(j.date || '').slice(0, 10) >= r.from && String(j.date || '').slice(0, 10) <= r.to &&
-      (j.lines || []).some(l => l.accountId === accountId)
-    ).length;
-    if (!n) { toast('No posted bank journals on ' + label + ' for this account'); return; }
-    confirmAction(
-      'Undo posted bank statement',
-      'Reverse ' + n + ' bank_add/bank_rule journal(s) dated ' + label + ' on this account?\n\n' +
-      'Original entries stay for audit; reversing entries are posted.\n' +
-      'Linked cash entries are removed and the lines go back to For review so you can re-add them.\n' +
-      'Entries in a locked period cannot be reversed — unlock the period first.',
-      () => undoPostedBankForRange(accountId, r.from, r.to),
-      { okLabel: 'Reverse posts' }
-    );
+    const m = document.getElementById('bankUndoPostedModal');
+    if (!m) { toast('Undo dialog not available — reload the page'); return; }
+    _bupAccountId = document.getElementById('bankTxAccount')?.value || '1000';
+    if (!m.dataset.bound) {
+      m.dataset.bound = '1';
+      const $b = id => document.getElementById(id);
+      const iso = d => d.toISOString().slice(0, 10);
+      $b('bupFrom').addEventListener('input', refreshUndoPostedBankPreview);
+      $b('bupTo').addEventListener('input', refreshUndoPostedBankPreview);
+      $b('bupToday').addEventListener('click', () => { const d = (typeof today !== 'undefined' ? today : iso(new Date())); $b('bupFrom').value = d; $b('bupTo').value = d; refreshUndoPostedBankPreview(); });
+      $b('bupWeek').addEventListener('click', () => { const d = (typeof today !== 'undefined' ? today : iso(new Date())); const s = new Date(d + 'T12:00:00'); s.setDate(s.getDate() - 6); $b('bupFrom').value = iso(s); $b('bupTo').value = d; refreshUndoPostedBankPreview(); });
+      $b('bupLastImport').addEventListener('click', () => {
+        const imp = (db.statementImports || []).slice().reverse().find(s => s && s.minD && s.maxD);
+        if (!imp) { toast('No import dates on record yet'); return; }
+        $b('bupFrom').value = String(imp.minD).slice(0, 10); $b('bupTo').value = String(imp.maxD).slice(0, 10);
+        refreshUndoPostedBankPreview();
+      });
+      $b('bupConfirm').addEventListener('click', confirmUndoPostedBankModal);
+      $b('bupCancel').addEventListener('click', closeUndoPostedBankModal);
+    }
+    const nm = (typeof coaName === 'function') ? coaName(_bupAccountId) : '';
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    document.getElementById('bupAccount').innerHTML = 'Account: <b>' + esc(_bupAccountId) + (nm ? ' · ' + esc(nm) : '') + '</b>';
+    const d = (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
+    document.getElementById('bupFrom').value = d;
+    document.getElementById('bupTo').value = d;
+    document.getElementById('bupReason').value = '';
+    showModal('bankUndoPostedModal');
+    refreshUndoPostedBankPreview();
   } catch (e) {
     console.error('Undo posted failed', e);
     try { toast('Undo failed — see browser console'); } catch (_) {}
