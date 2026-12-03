@@ -22615,14 +22615,17 @@ function practiceBindUi() {
       const doneB = t.closest('[data-prac-complete]');
       if (doneB) {
         const id = doneB.getAttribute('data-prac-complete');
-        const eng = (db.practiceEngagements || []).find(x => x.id === id);
-        if (eng) {
-          eng.status = 'complete';
-          eng.phase = 'complete';
-          eng.updated_at = new Date().toISOString();
-          try { save(); } catch (_) {}
-          toast('Engagement marked complete');
-          practiceView();
+        if (typeof practiceFinaliseCheck === 'function') practiceFinaliseCheck(id);
+        else {
+          const eng = (db.practiceEngagements || []).find(x => x.id === id);
+          if (eng) {
+            eng.status = 'complete';
+            eng.phase = 'complete';
+            eng.updated_at = new Date().toISOString();
+            try { save(); } catch (_) {}
+            toast('Engagement marked complete');
+            practiceView();
+          }
         }
         return;
       }
@@ -22716,9 +22719,9 @@ function practiceView() {
           (e.year_end ? (' · YE ' + String(e.year_end).slice(0, 10)) : '') + '</div>' +
           '<div class="section-sub" style="margin:2px 0 0">WP ' + st.done + '/' + st.total +
           (nOpen ? (' · ' + nOpen + ' open note' + (nOpen === 1 ? '' : 's')) : '') + '</div></div>' +
-          '<button type="button" class="button small primary" data-prac-open="' + e.id + '" onclick="practiceAction(\'open\','' + e.id + '');return false;">Open</button>' +
+          '<button type="button" class="button small primary" data-prac-open="' + e.id + '">Open</button>' +
           (e.status !== 'complete'
-            ? '<button type="button" class="button small" data-prac-complete="' + e.id + '" onclick="practiceAction(\'finalise\','' + e.id + '');return false;">Finalise check</button>'
+            ? '<button type="button" class="button small" data-prac-complete="' + e.id + '">Finalise check</button>'
             : '') +
           '</div>';
       }).join('');
@@ -22764,10 +22767,10 @@ function practiceRenderDetail(engId) {
         '<div style="flex:1;min-width:180px"><b style="font-size:12px">' + String(w.code || '').replace(/</g, '') +
         '</b> ' + String(w.title || '').replace(/</g, '') +
         ' <span class="section-sub">· ' + String(w.phase || '') + '</span></div>' +
-        '<button type="button" class="button small' + (pOk ? ' primary' : '') + '" data-prac-prep="' + w.id + '" onclick="practiceSignWp('' + w.id + '',\'prepare\');return false;">' +
+        '<button type="button" class="button small' + (pOk ? ' primary' : '') + '" data-prac-prep="' + w.id + '">' +
         (pOk ? 'P ✓' : 'Prepare') + '</button>' +
         '<button type="button" class="button small' + (rOk ? ' primary' : '') + '" data-prac-rev="' + w.id + '"' +
-        (pOk ? '' : ' disabled') + ' onclick="practiceSignWp('' + w.id + '',\'review\');return false;">' + (rOk ? 'R ✓' : 'Review') + '</button></div>';
+        (pOk ? '' : ' disabled') + '>' + (rOk ? 'R ✓' : 'Review') + '</button></div>';
     }).join('') || '<p class="section-sub">No workpapers</p>';
   }
 
