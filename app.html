@@ -26941,17 +26941,19 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
 }
 
 /** V2: never hard-delete posted journals — post a reversing entry instead. */
-function reverseJournal(journalId, reason, dateOpt) {
+function reverseJournal(journalId, reason, dateOpt, ropts) {
+  const quiet = !!(ropts && ropts.quiet); // bulk callers save once at the end
+  const say = (m) => { if (!quiet) { try { toast(m); } catch (_) {} } };
   ensureBooksDb();
   const j = (db.journals || []).find(x => x.id === journalId);
-  if (!j) { toast('Journal not found'); return null; }
-  if (j.reversed) { toast('Already reversed'); return null; }
-  if (j.reverseOf) { toast('This is already a reversing entry'); return null; }
+  if (!j) { say('Journal not found'); return null; }
+  if (j.reversed) { say('Already reversed'); return null; }
+  if (j.reverseOf) { say('This is already a reversing entry'); return null; }
   const revDate = (dateOpt && String(dateOpt).slice(0, 10)) ||
     (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
   const lockCheck = assertBooksDateOpen(revDate);
   if (!lockCheck.ok) {
-    toast(lockCheck.message);
+    say(lockCheck.message);
     return null;
   }
   const lines = (j.lines || []).map(l => ({
@@ -26970,7 +26972,7 @@ function reverseJournal(journalId, reason, dateOpt) {
   });
   if (!rev) {
     if (!assertBooksDateOpen(revDate).ok) return null;
-    toast('Could not post reversal');
+    say('Could not post reversal');
     return null;
   }
   j.reversed = true;
@@ -26988,9 +26990,9 @@ function reverseJournal(journalId, reason, dateOpt) {
       { reason: reason || null, reversalDate: revDate }
     );
   } catch {}
-  save();
+  if (!quiet) save();
   try { queueBooksCloudSync(); } catch {}
-  toast('Reversal posted on ' + revDate + ' — original kept for audit');
+  say('Reversal posted on ' + revDate + ' — original kept for audit');
   return rev;
 }
 
@@ -38738,9 +38740,10 @@ function undoPostedBankForRange(accountId, from, to, opts) {
   }
   const doneIds = new Set();
   let failed = 0, cashRemoved = 0;
+  const cashKeys = new Set();
   toReverse.forEach(j => {
     const key = String(j.sourceKey || '');
-    const rev = reverseJournal(j.id, opts.reason || ('Undo bank statement · ' + label), String(j.date).slice(0, 10));
+    const rev = reverseJournal(j.id, opts.reason || ('Undo bank statement · ' + label), String(j.date).slice(0, 10), { quiet: true });
     if (!rev) { failed++; return; }
     doneIds.add(j.id);
     (j.lines || []).forEach(l => {
@@ -38749,12 +38752,14 @@ function undoPostedBankForRange(accountId, from, to, opts) {
     });
     if (/^j:bank(?:add|rule):/.test(key)) {
       j.sourceKey = key + ':undone';
-      const ck = key.replace(/^j:/, '');
-      const n0 = (db.cashEntries || []).length;
-      db.cashEntries = (db.cashEntries || []).filter(c => c.sourceKey !== ck);
-      cashRemoved += n0 - db.cashEntries.length;
+      cashKeys.add(key.replace(/^j:/, ''));
     }
   });
+  if (cashKeys.size) {
+    const n0 = (db.cashEntries || []).length;
+    db.cashEntries = (db.cashEntries || []).filter(c => !cashKeys.has(c.sourceKey));
+    cashRemoved = n0 - db.cashEntries.length;
+  }
   let resetFeed = 0;
   (db.bankTransactions || []).forEach(tx => {
     if (tx.accountId !== accountId || (tx.status !== 'added' && tx.status !== 'matched')) return;
@@ -38862,8 +38867,21 @@ function confirmUndoPostedBankModal() {
     if (!bupCollect(_bupAccountId, from, to).n) { refreshUndoPostedBankPreview(); return; }
     const why = (document.getElementById('bupReason').value || '').trim();
     const label = from === to ? from : (from + ' → ' + to);
-    closeUndoPostedBankModal();
-    undoPostedBankForRange(_bupAccountId, from, to, why ? { reason: 'Undo bank statement · ' + label + ' · ' + why } : {});
+    const btn = document.getElementById('bupConfirm');
+    const n = bupCollect(_bupAccountId, from, to).n;
+    if (btn) { btn.disabled = true; btn.textContent = 'Reversing ' + n + '…'; }
+    const run = () => {
+      try {
+        closeUndoPostedBankModal();
+        undoPostedBankForRange(_bupAccountId, from, to, why ? { reason: 'Undo bank statement · ' + label + ' · ' + why } : {});
+      } catch (e) {
+        console.error('Undo posted failed', e);
+        try { toast('Undo failed — see browser console'); } catch (_) {}
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Reverse posts'; }
+      }
+    };
+    setTimeout(run, 40);
   } catch (e) {
     console.error('Undo posted failed', e);
     try { toast('Undo failed — see browser console'); } catch (_) {}
