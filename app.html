@@ -5899,7 +5899,7 @@ body:has(.modalback.show) .notif-panel {
             <button type="button" class="button small" id="bankTxUndoLastImport" title="Remove pending lines from the last CSV import and free the file lock">Undo last import</button>
             <button type="button" class="button small" id="bankTxUndoPostedDate" onclick="promptUndoPostedBankDate();return false;" title="Reverse bank_add / bank_rule journals on a date and reset those feed lines" style="border-color:#b91c1c;color:#b91c1c">Undo posted date…</button>
           </div>
-          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import. <b>Undo last import</b> = pending only. Red <b>Undo posted date…</b> reverses Add/rule journals for one day.</p>
+          <p class="section-sub" style="margin:-4px 0 10px">Select the real bank account before import. <b>Undo last import</b> = pending only. Red <b>Undo posted date…</b> reverses Add/rule journals for a date range.</p>
           <div id="bankTxReconHint" class="section-sub" style="margin-bottom:10px"></div>
           <div class="cards stack-gap" style="margin-bottom:12px">
             <div class="card"><small>For review</small><b id="bankTxPending">0</b></div>
@@ -5998,9 +5998,7 @@ body:has(.modalback.show) .notif-panel {
             <button type="button" class="button primary" id="reconAutoBtn">Auto-reconcile</button>
             <button type="button" class="button" id="reconSave">Save reconciliation</button>
             <button type="button" class="button" id="reconClearTicks">Clear ticks</button>
-            <button type="button" class="button" id="reconUndoPostedDate" onclick="promptUndoPostedBankDate();return false;" title="Reverse bank posts for a date on the selected bank account" style="border-color:#b91c1c;color:#b91c1c">Undo posted date…</button>
           </div>
-          <p class="section-sub" style="margin:10px 0 0">Posted the wrong statement? Use <b style="color:#b91c1c">Undo posted date…</b> (same as Banking → Transactions). Pick the bank account above first, then enter <code>03/12/2026</code> or <code>2026-12-03</code>.</p>
         </div>
       </div>
     </section>
@@ -7500,6 +7498,33 @@ body:has(.modalback.show) .notif-panel {
   </div>
 </div>
 
+
+<div class="modalback" id="bankUndoPostedModal">
+  <div class="modal" style="max-width:min(480px,94vw);width:100%;box-sizing:border-box;overflow-x:hidden;max-height:90vh;overflow-y:auto">
+    <h2>Undo posted bank statement</h2>
+    <p class="section-sub" style="margin:0 0 12px">Reverses lines added manually or by rule in the date range below. Originals stay for the audit trail and the lines go back to For review.</p>
+    <div id="bupAccount" style="font-size:13px;margin-bottom:10px;overflow-wrap:anywhere"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div class="field"><label>From</label><input id="bupFrom" type="date" style="max-width:100%;box-sizing:border-box"></div>
+      <div class="field"><label>To</label><input id="bupTo" type="date" style="max-width:100%;box-sizing:border-box"></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px">
+      <button type="button" class="button small secondary" id="bupToday">Today</button>
+      <button type="button" class="button small secondary" id="bupWeek">Last 7 days</button>
+      <button type="button" class="button small secondary" id="bupLastImport">Last import dates</button>
+    </div>
+    <p class="section-sub" style="margin:0 0 8px">Use the dates on the statement lines, not the upload date.</p>
+    <div id="bupPreview" style="font-size:13px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);margin-bottom:10px;overflow-wrap:anywhere;word-break:break-word"></div>
+    <div class="field">
+      <label>Reason (optional)</label>
+      <input id="bupReason" placeholder="e.g. Wrong bank account selected" style="max-width:100%;box-sizing:border-box">
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button class="button danger" type="button" id="bupConfirm">Reverse posts</button>
+      <button class="button" type="button" id="bupCancel">Cancel</button>
+    </div>
+  </div>
+</div>
 
 <div class="modalback" id="docViewerModal" style="z-index:300">
   <div class="modal" style="max-width:min(960px,96vw);width:100%;max-height:92vh;display:flex;flex-direction:column;padding:16px">
@@ -9684,13 +9709,7 @@ function persistDb() {
   const uid = activeUserId || 'anon';
   // 1) IndexedDB userDb snapshot WITH dataUrls still present in memory
   try {
-    // structuredClone is much faster than JSON.parse(JSON.stringify) on large journals/bank feeds
-    let snapshot;
-    try {
-      snapshot = (typeof structuredClone === 'function') ? structuredClone(db) : JSON.parse(JSON.stringify(db));
-    } catch (_) {
-      snapshot = JSON.parse(JSON.stringify(db));
-    }
+    const snapshot = JSON.parse(JSON.stringify(db));
     // Strip bodies in the snapshot copy only if huge — attachments store is the durable body
     const stripSnap = (docs) => {
       if (!Array.isArray(docs)) return docs;
@@ -10959,44 +10978,10 @@ $('#themeToggle').onclick = () => {
 };
 
 /* ---------- Core helpers ---------- */
-/**
- * Persist is expensive (full JSON clone → IndexedDB + localStorage).
- * Default save() is debounced so rapid clicks don't freeze the UI.
- * Use save({ immediate: true }) after critical money posts / before unload.
- */
-let _saveTimer = null;
-let _savePendingCloud = false;
-function save(opts) {
-  opts = opts || {};
-  const immediate = !!(opts.immediate || opts.flush);
-  _savePendingCloud = true;
-  const flush = () => {
-    _saveTimer = null;
-    try { persistDb(); } catch (e) { console.warn('persistDb', e); }
-    if (_savePendingCloud && typeof queueCloudSync === 'function') {
-      _savePendingCloud = false;
-      try { queueCloudSync(); } catch (_) {}
-    }
-  };
-  if (immediate) {
-    if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; }
-    flush();
-    return;
-  }
-  if (_saveTimer) clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(flush, 450);
+function save() {
+  persistDb();
+  if (typeof queueCloudSync === 'function') queueCloudSync();
 }
-function flushSave() { save({ immediate: true }); }
-try {
-  window.addEventListener('beforeunload', () => {
-    try { if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; persistDb(); } } catch (_) {}
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') {
-      try { if (_saveTimer) { clearTimeout(_saveTimer); _saveTimer = null; persistDb(); } } catch (_) {}
-    }
-  });
-} catch (_) {}
 function client(id) {
   return db.clients.find(x => x.id === id);
 }
@@ -22710,7 +22695,10 @@ function practiceBindUi() {
         const sel = e.target && e.target.closest && e.target.closest('[data-prac-map]');
         if (!sel) return;
         practiceSetMapping(sel.getAttribute('data-prac-eng'), sel.getAttribute('data-prac-map'), sel.value || '');
-        // Avoid full engagement re-render (rebuilds entire working TB HTML) on each lead change
+        if (_pracActiveEngId) {
+          /* keep grid; soft refresh totals only via re-render */
+          practiceRenderDetail(_pracActiveEngId);
+        }
       });
     }
   }
@@ -23022,7 +23010,6 @@ function practiceSetMapping(engId, accountId, leadId) {
   } else {
     m.lead_id = leadId || 'UNMAPPED';
   }
-  // Debounced save only — do not re-render full working TB on every select change
   try { save(); } catch (_) {}
 }
 
@@ -26862,7 +26849,13 @@ function clearBooksPeriodLock() {
 
 function postJournal({ date, memo, source, sourceKey, lines, currency, reversedFrom, reverseOf, documents, skipPeriodLock }) {
   ensureBooksDb();
-  if (sourceKey && db.journals.some(j => j.sourceKey === sourceKey)) return null;
+  if (sourceKey && db.journals.some(j => j.sourceKey === sourceKey)) {
+    // A bank line whose earlier post was reversed (Undo posted) may be re-posted: free the old key.
+    const same = db.journals.filter(j => j.sourceKey === sourceKey);
+    if (/^j:bank(?:add|rule):/.test(sourceKey) && same.every(j => j.reversed)) {
+      same.forEach(j => { j.sourceKey = sourceKey + ':undone'; });
+    } else return null;
+  }
   const entryDate = date || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
   if (!skipPeriodLock) {
     const lockCheck = assertBooksDateOpen(entryDate);
@@ -26948,13 +26941,12 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
 }
 
 /** V2: never hard-delete posted journals — post a reversing entry instead. */
-function reverseJournal(journalId, reason, dateOpt, opts) {
-  opts = opts || {};
+function reverseJournal(journalId, reason, dateOpt) {
   ensureBooksDb();
   const j = (db.journals || []).find(x => x.id === journalId);
-  if (!j) { if (!opts.silent) toast('Journal not found'); return null; }
-  if (j.reversed) { if (!opts.silent) toast('Already reversed'); return null; }
-  if (j.reverseOf) { if (!opts.silent) toast('This is already a reversing entry'); return null; }
+  if (!j) { toast('Journal not found'); return null; }
+  if (j.reversed) { toast('Already reversed'); return null; }
+  if (j.reverseOf) { toast('This is already a reversing entry'); return null; }
   const revDate = (dateOpt && String(dateOpt).slice(0, 10)) ||
     (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
   const lockCheck = assertBooksDateOpen(revDate);
@@ -26996,11 +26988,9 @@ function reverseJournal(journalId, reason, dateOpt, opts) {
       { reason: reason || null, reversalDate: revDate }
     );
   } catch {}
-  if (!opts.skipSave) {
-    save(opts.immediateSave ? { immediate: true } : undefined);
-    try { queueBooksCloudSync(); } catch {}
-  }
-  if (!opts.silent) toast('Reversal posted on ' + revDate + ' — original kept for audit');
+  save();
+  try { queueBooksCloudSync(); } catch {}
+  toast('Reversal posted on ' + revDate + ' — original kept for audit');
   return rev;
 }
 
@@ -33957,7 +33947,7 @@ function booksView() {
     }
   } catch (e) { console.warn('invoice accrual repair', e); }
   try { processDueRecurringJournals(); } catch (e) { console.warn('rj due', e); }
-  // Do not save() on every Books open — that deep-clones the whole db and freezes the UI.
+  try { save(); } catch {}
 
   // Reports: prefer catalog when tab is stale / not a reports tab
   if (booksPage === 'reports') {
@@ -35502,6 +35492,9 @@ function parseMoneyCell(raw) {
   let s = String(raw == null ? '' : raw).trim();
   if (!s || s === '-' || s === '—' || s === '–' || s === '0' || s === '0.00' || s === '0,00') return 0;
   let neg = false;
+  const suf = s.match(/^(.*?)\s*(dr|cr)\.?$/i);
+  if (suf && /\d/.test(suf[1])) { if (/^dr$/i.test(suf[2])) neg = true; s = suf[1].trim(); }
+  if (/\d\s*-$/.test(s)) { neg = true; s = s.replace(/\s*-$/, ''); }
   if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
   if (/^[-\u2212+]/.test(s)) {
     if (s[0] === '-' || s[0] === '\u2212') neg = true;
@@ -35527,39 +35520,54 @@ function parseMoneyCell(raw) {
 
 function parseCsvText(text) {
   const rows = [];
-  let i = 0, field = '', row = [], inQ = false;
-  let s = String(text || '');
-  // UTF-16 LE BOM (Excel sometimes)
-  if (s.charCodeAt(0) === 0xFF && s.charCodeAt(1) === 0xFE) {
-    // already decoded wrong by readAsText — try recovering null-padded ASCII
-  }
-  s = s.replace(/^\uFEFF/, '');
-  // strip null chars from UTF-16 misread
-  if (s.indexOf('\0') >= 0) s = s.replace(/\0/g, '');
-  const firstLine = s.split(/\r?\n/).find(l => l.trim()) || '';
-  const commas = (firstLine.match(/,/g) || []).length;
-  const semis = (firstLine.match(/;/g) || []).length;
-  const tabs = (firstLine.match(/\t/g) || []).length;
+  let s = String(text || '').replace(/^\uFEFF/, '');
+  if (s.indexOf('\0') >= 0) s = s.replace(/\0/g, ''); // UTF-16 misread
+  const n = s.length;
+  // Delimiter comes from a header-like / table-like line, not the first line (title rows have no delimiters)
+  const cnt = (l, ch) => l.split(ch).length - 1;
+  const maxD = l => Math.max(cnt(l, ','), cnt(l, ';'), cnt(l, '\t'));
+  const lines = s.split(/\r?\n/).filter(l => l.trim()).slice(0, 20);
+  const pick = lines.find(l => /date|narration|description|details|amount|debit|credit|balance|reference|particulars/i.test(l) && maxD(l) >= 2)
+    || lines.find(l => maxD(l) >= 2) || lines[0] || '';
+  const commas = cnt(pick, ','), semis = cnt(pick, ';'), tabs = cnt(pick, '\t');
   let delim = ',';
   if (tabs > commas && tabs > semis) delim = '\t';
   else if (semis > commas) delim = ';';
-  while (i < s.length) {
+  // A quote only opens a quoted field at the start of a field AND when a proper closing quote follows
+  // (closing quote followed by delimiter / line end). Otherwise it is a literal character (e.g. 12" pipes),
+  // so one stray quote can no longer swallow the lines below it.
+  const closeIdx = from => {
+    let k = from + 1, nl = 0;
+    while (k < n && k - from < 5000) {
+      const c = s[k];
+      if (c === '"') {
+        if (s[k + 1] === '"') { k += 2; continue; }
+        let q = k + 1; while (s[q] === ' ') q++;
+        const nx = s[q];
+        return (nx === undefined || nx === delim || nx === '\n' || nx === '\r') ? k : -1;
+      }
+      if (c === '\n' && ++nl > 5) return -1;
+      k++;
+    }
+    return -1;
+  };
+  let i = 0, field = '', row = [], inQ = false;
+  while (i < n) {
     const c = s[i];
     if (inQ) {
       if (c === '"') {
         if (s[i + 1] === '"') { field += '"'; i++; }
         else inQ = false;
       } else field += c;
-    } else {
-      if (c === '"') inQ = true;
-      else if (c === delim) { row.push(field); field = ''; }
-      else if (c === '\n' || c === '\r') {
-        if (c === '\r' && s[i + 1] === '\n') i++;
-        row.push(field); field = '';
-        if (row.some(x => String(x).trim() !== '')) rows.push(row);
-        row = [];
-      } else field += c;
-    }
+    } else if (c === '"' && field.trim() === '' && closeIdx(i) > i) {
+      inQ = true;
+    } else if (c === delim) { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some(x => String(x).trim() !== '')) rows.push(row);
+      row = [];
+    } else field += c;
     i++;
   }
   if (field.length || row.length) { row.push(field); if (row.some(x => String(x).trim() !== '')) rows.push(row); }
@@ -36109,8 +36117,8 @@ const LIVE_SYNC = {
   lastUiAt: 0,
   inFlight: false,
   pollTimer: null,
-  minPullMs: 45000,
-  pollMs: 120000
+  minPullMs: 15000,
+  pollMs: 60000
 };
 
 function refreshActiveViewAfterSync(reason) {
@@ -36118,20 +36126,7 @@ function refreshActiveViewAfterSync(reason) {
     const active = document.querySelector('section.view.active, section.view.books-shell.active, .view.active');
     const id = active && active.id;
     if (id === 'books' || (typeof booksPage === 'string' && document.getElementById('books')?.classList.contains('active'))) {
-      // Prefer light panel refresh over full booksView() (which re-runs accruals + setBooksPage)
-      try {
-        if (typeof booksTab === 'string' && booksTab === 'banktx' && typeof renderBankTransactions === 'function') {
-          renderBankTransactions();
-        } else if (booksTab === 'reconcile' && typeof renderBooksReconcile === 'function') {
-          renderBooksReconcile();
-        } else if (booksTab === 'ledger' && typeof renderBooksLedger === 'function') {
-          renderBooksLedger();
-        } else if (typeof booksView === 'function') {
-          booksView();
-        }
-      } catch (_) {
-        try { if (typeof booksView === 'function') booksView(); } catch (__) {}
-      }
+      if (typeof booksView === 'function') booksView();
       if (typeof booksTab === 'string' && booksTab === 'vat' && typeof renderVatSummary === 'function') renderVatSummary();
     }
     if (id === 'inventory' || document.getElementById('inventory')?.classList.contains('active')) {
@@ -38723,118 +38718,211 @@ function parseBankUndoDateInput(raw) {
   return y + '-' + String(month).padStart(2, '0') + '-' + String(day).padStart(2, '0');
 }
 
+/** Parse "2026-12-03", "03/12/2026" or a range ("01/12/2026 to 03/12/2026", "2026-12-01 - 2026-12-03"). */
+function parseBankUndoRangeInput(raw) {
+  const parts = String(raw || '').trim().split(/\s+to\s+|\s+[-–—]\s+|\s*\.\.\s*|\s*[–—]\s*/i).filter(Boolean);
+  if (!parts.length || parts.length > 2) return null;
+  let from = parseBankUndoDateInput(parts[0]);
+  let to = parseBankUndoDateInput(parts[parts.length - 1]);
+  if (!from || !to) return null;
+  if (from > to) { const x = from; from = to; to = x; }
+  return { from, to };
+}
+
 /**
- * Undo posted bank statement activity for one calendar day on the selected account.
- * - Reverses journals sourced bank_add / bank_rule (and linked matched clears)
- * - Resets bank feed lines (added → pending; optional matched un-clear)
- * Does not delete journals (audit trail). Syncs reversal to cloud via reverseJournal.
+ * Undo posted bank statement activity between two dates (inclusive) on one account.
+ * - Reverses bank_add / bank_rule journals (original kept for audit; reversal dated the same day)
+ * - Removes the linked cash entry created with withdrawals, and frees the key so the line can be re-posted
+ * - Resets feed lines to For review ONLY when their journal was really reversed (blocked reversals stay untouched)
  */
-function undoPostedBankForDate(accountId, dateStr, opts) {
+function undoPostedBankForRange(accountId, from, to, opts) {
   ensureBooksDb();
   opts = opts || {};
-  accountId = accountId || document.getElementById('reconAccount')?.value || document.getElementById('bankTxAccount')?.value || '1000';
+  accountId = accountId || document.getElementById('bankTxAccount')?.value || '1000';
+  const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!isoRe.test(from) || !isoRe.test(to)) {
+    toast('Invalid date — use YYYY-MM-DD or DD/MM/YYYY');
+    return { ok: false, reversed: 0, failed: 0 };
+  }
+  const label = from === to ? from : (from + ' → ' + to);
+  const inRange = d => { d = String(d || '').slice(0, 10); return d >= from && d <= to; };
+  const sources = new Set(['bank_add', 'bank_rule']);
+  const toReverse = (db.journals || []).filter(j =>
+    j && !j.reversed && !j.reverseOf && sources.has(String(j.source || '')) &&
+    inRange(j.date) && (j.lines || []).some(l => l.accountId === accountId));
+  if (!toReverse.length) {
+    toast('No bank_add / bank_rule journals on ' + label + ' for this account');
+    return { ok: false, reversed: 0, failed: 0, from, to, day: from };
+  }
+  const doneIds = new Set();
+  let failed = 0, cashRemoved = 0;
+  toReverse.forEach(j => {
+    const key = String(j.sourceKey || '');
+    const rev = reverseJournal(j.id, opts.reason || ('Undo bank statement · ' + label), String(j.date).slice(0, 10));
+    if (!rev) { failed++; return; }
+    doneIds.add(j.id);
+    (j.lines || []).forEach(l => {
+      if (l.accountId !== accountId) return;
+      try { delete db.clearedJournalLines[reconKey(j.id, l.accountId, l.debit, l.credit)]; } catch (_) {}
+    });
+    if (/^j:bank(?:add|rule):/.test(key)) {
+      j.sourceKey = key + ':undone';
+      const ck = key.replace(/^j:/, '');
+      const n0 = (db.cashEntries || []).length;
+      db.cashEntries = (db.cashEntries || []).filter(c => c.sourceKey !== ck);
+      cashRemoved += n0 - db.cashEntries.length;
+    }
+  });
+  let resetFeed = 0;
+  (db.bankTransactions || []).forEach(tx => {
+    if (tx.accountId !== accountId || (tx.status !== 'added' && tx.status !== 'matched')) return;
+    const linked = !!(tx.matchedJournalId && doneIds.has(tx.matchedJournalId));
+    const jr = tx.matchedJournalId && (db.journals || []).find(x => x.id === tx.matchedJournalId);
+    if (tx.status === 'added') {
+      if (!(linked || (inRange(tx.date) && jr && jr.reversed))) return; // reversal blocked: leave as posted
+    } else {
+      if (!(linked || inRange(tx.date))) return;
+      (jr && jr.lines || []).forEach(l => {
+        if (l.accountId !== accountId) return;
+        try { delete db.clearedJournalLines[reconKey(jr.id, l.accountId, l.debit, l.credit)]; } catch (_) {}
+      });
+    }
+    tx.status = 'pending';
+    tx.matchedJournalId = null;
+    delete tx.appliedRuleId;
+    delete tx.blockedReason;
+    resetFeed++;
+  });
+  try {
+    const ct = bankClosedThroughDate(accountId);
+    if (ct && ct >= from && ct <= to && db.booksSettings && db.booksSettings.bankClosedThrough) {
+      delete db.booksSettings.bankClosedThrough[accountId];
+      const prior = (db.reconciliations || [])
+        .filter(r => r.accountId === accountId && String(r.statementDate || '').slice(0, 10) < from)
+        .sort((a, b) => String(b.statementDate).localeCompare(String(a.statementDate)))[0];
+      if (prior) markBankClosedThrough(accountId, prior.statementDate);
+    }
+  } catch (_) {}
+  try {
+    appendBooksAudit('bank.unposted', 'bank_account', accountId, 'Undo posted bank statement · ' + label,
+      { reversed: 0 }, { reversed: doneIds.size }, { from, to, failed, resetFeed, cashRemoved });
+  } catch (_) {}
+  try { save(); } catch (_) {}
+  try { queueBooksCloudSync(); } catch (_) {}
+  try { renderBankTransactions(); } catch (_) {}
+  try { renderBooksReconcile(); } catch (_) {}
+  try { if (typeof booksView === 'function') booksView(); } catch (_) {}
+  let lockMsg = '';
+  if (failed) { try { const c = assertBooksDateOpen(from); if (!c.ok) lockMsg = ' · ' + c.message; } catch (_) {} }
+  toast('Undid bank posts for ' + label + ' · reversed ' + doneIds.size + ' journal(s) · reset ' + resetFeed + ' line(s)' +
+    (cashRemoved ? ' · removed ' + cashRemoved + ' cash entr' + (cashRemoved === 1 ? 'y' : 'ies') : '') +
+    (failed ? ' · ' + failed + ' NOT reversed (period lock)' + lockMsg : ''));
+  try { track('bank_posted_date_undone', { accountId, from, to, reversed: doneIds.size, failed, resetFeed }); } catch (_) {}
+  return { ok: doneIds.size > 0, reversed: doneIds.size, failed, resetFeed, cashRemoved, day: from, from, to };
+}
+
+/** Single-day wrapper kept for existing callers. */
+function undoPostedBankForDate(accountId, dateStr, opts) {
   const day = parseBankUndoDateInput(dateStr) || String(dateStr || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
     toast('Invalid date — use YYYY-MM-DD or DD/MM/YYYY');
     return { ok: false, reversed: 0 };
   }
-  const sources = new Set(['bank_add', 'bank_rule']);
-  const toReverse = (db.journals || []).filter(j => {
-    if (!j || j.reversed || j.reverseOf) return false;
-    if (!sources.has(String(j.source || ''))) return false;
-    if (String(j.date || '').slice(0, 10) !== day) return false;
-    // Must touch this bank account
-    return (j.lines || []).some(l => l.accountId === accountId);
-  });
-  if (!toReverse.length) {
-    toast('No bank_add / bank_rule journals on ' + day + ' for this account');
-    return { ok: false, reversed: 0, day };
-  }
-  let reversed = 0;
-  const journalIds = new Set();
-  toReverse.forEach(j => {
-    const rev = reverseJournal(j.id, opts.reason || ('Undo bank statement · ' + day), day, { silent: true, skipSave: true });
-    if (rev) {
-      reversed++;
-      journalIds.add(j.id);
-      (j.lines || []).forEach(l => {
-        if (l.accountId !== accountId) return;
-        try {
-          delete db.clearedJournalLines[reconKey(j.id, l.accountId, l.debit, l.credit)];
-        } catch (_) {}
-      });
-    }
-  });
-  // Reset feed lines that pointed at those journals or were added that day
-  let resetFeed = 0;
-  (db.bankTransactions || []).forEach(tx => {
-    if (tx.accountId !== accountId) return;
-    const linked = tx.matchedJournalId && journalIds.has(tx.matchedJournalId);
-    const sameDay = String(tx.date || '').slice(0, 10) === day;
-    if (!linked && !(sameDay && (tx.status === 'added' || tx.status === 'matched'))) return;
-    if (tx.status === 'added' || tx.status === 'matched') {
-      tx.status = 'pending';
-      tx.matchedJournalId = null;
-      delete tx.appliedRuleId;
-      delete tx.blockedReason;
-      resetFeed++;
-    }
-  });
-  // Soften bankClosedThrough if it was that day (allow re-post after undo)
-  try {
-    const ct = bankClosedThroughDate(accountId);
-    if (ct && ct === day && db.booksSettings && db.booksSettings.bankClosedThrough) {
-      delete db.booksSettings.bankClosedThrough[accountId];
-      // Fall back to previous recon if any
-      const prior = (db.reconciliations || [])
-        .filter(r => r.accountId === accountId && String(r.statementDate || '').slice(0, 10) < day)
-        .sort((a, b) => String(b.statementDate).localeCompare(String(a.statementDate)))[0];
-      if (prior) markBankClosedThrough(accountId, prior.statementDate);
-    }
-  } catch (_) {}
-  try { save({ immediate: true }); } catch (_) {}
-  try { queueBooksCloudSync(); } catch (_) {}
-  try { renderBankTransactions(); } catch (_) {}
-  try { renderBooksReconcile(); } catch (_) {}
-  toast('Undid bank posts for ' + day + ' · reversed ' + reversed + ' journal(s) · reset ' + resetFeed + ' feed line(s)');
-  track('bank_posted_date_undone', { accountId, day, reversed, resetFeed });
-  return { ok: reversed > 0, reversed, resetFeed, day };
+  return undoPostedBankForRange(accountId, day, day, opts);
 }
 
-function promptUndoPostedBankDate() {
+/** Date-range modal for "Undo posted date…" (replaces the browser prompt). */
+let _bupAccountId = '1000';
+function bupCollect(accountId, from, to) {
   ensureBooksDb();
-  // Prefer account from the panel the user is on (Transactions or Reconcile)
-  const accountId = document.getElementById('reconAccount')?.value
-    || document.getElementById('bankTxAccount')?.value
-    || '1000';
-  const defaultDay = (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
-  const raw = window.prompt(
-    'Undo posted bank statement for which date?\nUse YYYY-MM-DD or DD/MM/YYYY (e.g. 2026-12-03 or 03/12/2026).\nReverses bank_add / bank_rule journals for the selected account only.',
-    defaultDay
-  );
-  if (raw == null || !String(raw).trim()) return;
-  const day = parseBankUndoDateInput(raw);
-  if (!day) {
-    toast('Could not parse date');
-    return;
+  const inRange = d => { d = String(d || '').slice(0, 10); return d >= from && d <= to; };
+  const js = (db.journals || []).filter(j =>
+    j && !j.reversed && !j.reverseOf && (j.source === 'bank_add' || j.source === 'bank_rule') &&
+    inRange(j.date) && (j.lines || []).some(l => l.accountId === accountId));
+  let dr = 0, cr = 0, locked = 0;
+  js.forEach(j => {
+    (j.lines || []).forEach(l => { if (l.accountId === accountId) { dr += Number(l.debit) || 0; cr += Number(l.credit) || 0; } });
+    try { if (!assertBooksDateOpen(String(j.date).slice(0, 10)).ok) locked++; } catch (_) {}
+  });
+  const matched = (db.bankTransactions || []).filter(tx => tx.accountId === accountId && tx.status === 'matched' && inRange(tx.date)).length;
+  return { n: js.length, dr, cr, locked, matched };
+}
+function refreshUndoPostedBankPreview() {
+  const box = document.getElementById('bupPreview');
+  const btn = document.getElementById('bupConfirm');
+  if (!box || !btn) return;
+  const from = document.getElementById('bupFrom').value;
+  const to = document.getElementById('bupTo').value;
+  const fmt = v => { try { return money(v); } catch (_) { return String(v); } };
+  let msg = '', ok = false;
+  if (!from || !to) msg = 'Pick both dates.';
+  else if (from > to) msg = '“From” must be on or before “To”.';
+  else {
+    const c = bupCollect(_bupAccountId, from, to);
+    if (!c.n && !c.matched) msg = 'Nothing posted on this account between these dates.';
+    else {
+      ok = c.n > 0;
+      msg = '<b>' + c.n + '</b> posted journal(s) will be reversed · in <b>' + fmt(c.dr) + '</b> · out <b>' + fmt(c.cr) + '</b>';
+      if (c.matched) msg += '<br>' + c.matched + ' matched line(s) will be unmatched and return to For review.';
+      if (!c.n) msg = (c.matched ? c.matched + ' matched line(s) only — no posted journals to reverse; use Match / Auto-match instead.' : msg);
+      if (c.locked) msg += '<br><span style="color:#92400e">' + c.locked + ' journal(s) are in a locked period and cannot be reversed. Unlock the period first (Books → Settings → Chart of accounts → Period lock).</span>';
+    }
   }
-  const n = (db.journals || []).filter(j =>
-    !j.reversed && !j.reverseOf &&
-    (j.source === 'bank_add' || j.source === 'bank_rule') &&
-    String(j.date || '').slice(0, 10) === day &&
-    (j.lines || []).some(l => l.accountId === accountId)
-  ).length;
-  if (!n) {
-    toast('No posted bank journals on ' + day + ' for this account');
-    return;
+  box.innerHTML = msg;
+  btn.disabled = !ok;
+}
+function closeUndoPostedBankModal() { hideModal('bankUndoPostedModal'); }
+function confirmUndoPostedBankModal() {
+  try {
+    const from = document.getElementById('bupFrom').value;
+    const to = document.getElementById('bupTo').value;
+    if (!from || !to || from > to) { refreshUndoPostedBankPreview(); return; }
+    if (!bupCollect(_bupAccountId, from, to).n) { refreshUndoPostedBankPreview(); return; }
+    const why = (document.getElementById('bupReason').value || '').trim();
+    const label = from === to ? from : (from + ' → ' + to);
+    closeUndoPostedBankModal();
+    undoPostedBankForRange(_bupAccountId, from, to, why ? { reason: 'Undo bank statement · ' + label + ' · ' + why } : {});
+  } catch (e) {
+    console.error('Undo posted failed', e);
+    try { toast('Undo failed — see browser console'); } catch (_) {}
   }
-  confirmAction(
-    'Undo posted bank statement',
-    'Reverse ' + n + ' bank_add/bank_rule journal(s) dated ' + day +
-      ' on this account?\n\nOriginal entries stay for audit; reversing entries are posted.\nFeed lines go back to For review.\nThis syncs to cloud if you are signed in.',
-    () => undoPostedBankForDate(accountId, day),
-    { okLabel: 'Reverse posts' }
-  );
+}
+function promptUndoPostedBankDate() {
+  try {
+    ensureBooksDb();
+    const m = document.getElementById('bankUndoPostedModal');
+    if (!m) { toast('Undo dialog not available — reload the page'); return; }
+    _bupAccountId = document.getElementById('bankTxAccount')?.value || '1000';
+    if (!m.dataset.bound) {
+      m.dataset.bound = '1';
+      const $b = id => document.getElementById(id);
+      const iso = d => d.toISOString().slice(0, 10);
+      $b('bupFrom').addEventListener('input', refreshUndoPostedBankPreview);
+      $b('bupTo').addEventListener('input', refreshUndoPostedBankPreview);
+      $b('bupToday').addEventListener('click', () => { const d = (typeof today !== 'undefined' ? today : iso(new Date())); $b('bupFrom').value = d; $b('bupTo').value = d; refreshUndoPostedBankPreview(); });
+      $b('bupWeek').addEventListener('click', () => { const d = (typeof today !== 'undefined' ? today : iso(new Date())); const s = new Date(d + 'T12:00:00'); s.setDate(s.getDate() - 6); $b('bupFrom').value = iso(s); $b('bupTo').value = d; refreshUndoPostedBankPreview(); });
+      $b('bupLastImport').addEventListener('click', () => {
+        const imp = (db.statementImports || []).slice().reverse().find(s => s && s.minD && s.maxD);
+        if (!imp) { toast('No import dates on record yet'); return; }
+        $b('bupFrom').value = String(imp.minD).slice(0, 10); $b('bupTo').value = String(imp.maxD).slice(0, 10);
+        refreshUndoPostedBankPreview();
+      });
+      $b('bupConfirm').addEventListener('click', confirmUndoPostedBankModal);
+      $b('bupCancel').addEventListener('click', closeUndoPostedBankModal);
+    }
+    const nm = (typeof coaName === 'function') ? coaName(_bupAccountId) : '';
+    const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    document.getElementById('bupAccount').innerHTML = 'Account: <b>' + esc(_bupAccountId) + (nm ? ' · ' + esc(nm) : '') + '</b>';
+    const d = (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
+    document.getElementById('bupFrom').value = d;
+    document.getElementById('bupTo').value = d;
+    document.getElementById('bupReason').value = '';
+    showModal('bankUndoPostedModal');
+    refreshUndoPostedBankPreview();
+  } catch (e) {
+    console.error('Undo posted failed', e);
+    try { toast('Undo failed — see browser console'); } catch (_) {}
+  }
 }
 
 function undoLastBankImport() {
@@ -39030,13 +39118,13 @@ function isBankHeaderNoise(desc, dateStr) {
   const date = String(dateStr || '').trim().toLowerCase();
   // descriptions that are clearly sheet labels / column titles
   if (/^(date|narration|description|currency|account\s*number|account\s*name|balance|debit|credit|amount|reference|particulars|remarks|type|status|value date|transaction date)s?$/.test(d)) return true;
-  if (/^(date|currency|account)/.test(d) && d.length < 40 && !/\d{2,}/.test(d)) return true;
+  if (/^(date|currency|account)\s*(range|period|from|to|type|status|no\.?|number|name|holder|statement|summary|details?)?\s*[:\-]?\s*$/.test(d)) return true;
   // Opening / closing / running balance rows must never become bank transactions.
   // Posting these is the main way a "previous balance" appears to change after a new statement.
   if (/\b(balance\s*(b\/?f|bd|brought\s*forward|carried\s*forward|c\/?f|cd)|brought\s*forward|carried\s*forward|opening\s*balance|closing\s*balance|ending\s*balance|statement\s*balance|running\s*balance|ledger\s*balance)\b/.test(d)) return true;
-  if (/^(b\/?f|c\/?f|ob|opening|closing|balance)\b/.test(d) && d.length < 48) return true;
+  if (/^(b\/?f|c\/?f|ob|opening|closing|balance)\s*(b\/?f|c\/?f|bd|cd|amount|total|summary)?\s*[:\-]?\s*$/.test(d)) return true;
   // account holder lines: "NAME - Account Number" with huge "amount" from account no.
-  if (/account\s*number/i.test(d) || /account\s*name/i.test(d)) return true;
+  if (/^(?:.{0,60}\s[-\u2013]\s*)?account\s*(number|no\.?|name)\b\s*[:\-]/i.test(d) || /\s[-\u2013]\s*account\s*(number|name)\s*:?\s*$/i.test(d)) return true;
   // date cell itself is a label
   if (/^(date|narration|currency|account)/.test(date)) return true;
   // require something date-like
@@ -39048,6 +39136,7 @@ function isBankHeaderNoise(desc, dateStr) {
   return false;
 }
 
+let _bankFilterCapped = 0;
 function filterValidBankTxs(list) {
   if (!list || !list.length) return [];
   let txs = list.filter(t => {
@@ -39065,7 +39154,8 @@ function filterValidBankTxs(list) {
     if (desc.length && bad > 5) return false;
     return true;
   });
-  if (txs.length > 5000) txs = txs.slice(0, 5000);
+  _bankFilterCapped = Math.max(0, txs.length - 20000);
+  if (txs.length > 20000) txs = txs.slice(0, 20000);
   return txs;
 }
 
@@ -39129,14 +39219,25 @@ function commitBankTxImport(txs, meta) {
   let skippedCr = 0;
   const addedRows = [];
   const skippedRows = []; // identifiable list for review
-  const seen = new Set();
+  // Identical date+amount+narration lines are real repeats (SMS / stamp-duty fees, settlements): keep them.
+  // Re-importing stays safe: a line is skipped only while the count already in the books covers its occurrence in the file.
+  const haveByFp = new Map();
+  (db.bankTransactions || []).forEach(t => {
+    if (t.accountId !== accountId || !t.fingerprint) return;
+    const base = String(t.fingerprint).split('|force:')[0].split('|n:')[0];
+    const e = haveByFp.get(base);
+    if (e) e.count++; else haveByFp.set(base, { count: 1, first: t });
+  });
+  const occInFile = new Map();
   const batchId = crypto.randomUUID();
   txs.forEach(tx => {
-    const fp = bankTxFingerprint(tx);
+    const base = bankTxFingerprint(tx);
     const amt = Number(tx.amount) || 0;
-    const inFileDup = seen.has(fp);
-    const existing = !inFileDup && (db.bankTransactions || []).find(t => t.accountId === accountId && t.fingerprint === fp);
-    if (inFileDup || existing) {
+    const k = occInFile.get(base) || 0;
+    occInFile.set(base, k + 1);
+    const have = haveByFp.get(base);
+    const existing = (have && k < have.count) ? have.first : null;
+    if (existing) {
       skippedDup++;
       if (amt < 0) skippedDr += -amt;
       else if (amt > 0) skippedCr += amt;
@@ -39145,14 +39246,14 @@ function commitBankTxImport(txs, meta) {
           date: tx.date || '',
           description: String(tx.description || '').slice(0, 160),
           amount: amt,
-          reason: inFileDup ? 'file_dup' : 'existing',
-          existingStatus: existing ? (existing.status || 'pending') : null,
-          existingId: existing ? existing.id : null
+          reason: 'existing',
+          existingStatus: existing.status || 'pending',
+          existingId: existing.id
         });
       }
       return;
     }
-    seen.add(fp);
+    const fp = k ? base + '|n:' + k : base;
     const row = {
       id: crypto.randomUUID(),
       accountId,
@@ -39256,11 +39357,16 @@ const BANK_IMPORT_PRESETS = {
 };
 
 function findHeaderRow(rows) {
+  const kw = /date|narration|description|details|particulars|amount|debit|credit|money in|money out|reference|balance/g;
+  let firstAny = -1;
   for (let i = 0; i < Math.min(rows.length, 15); i++) {
-    const joined = rows[i].map(h => String(h || '').toLowerCase()).join(' | ');
-    if (/date|narration|description|amount|debit|credit|money in|money out|reference|balance/.test(joined)) return i;
+    const cells = (rows[i] || []).map(h => String(h || '').trim().toLowerCase()).filter(Boolean);
+    const joined = cells.join(' | ');
+    const hits = new Set(joined.match(kw) || []);
+    if (hits.size >= 2 && cells.length >= 2 && cells.every(c => c.length <= 40)) return i;
+    if (firstAny < 0 && hits.size >= 1) firstAny = i;
   }
-  return 0;
+  return firstAny >= 0 ? firstAny : 0;
 }
 
 function indexFromHints(header, hints) {
@@ -39481,6 +39587,33 @@ function readBankMapFromUI() {
   };
 }
 
+/** Row-by-row account of what the mapper keeps vs skips, so nothing disappears silently. */
+function auditBankCsvRows(rows, map) {
+  const hIdx = findHeaderRow(rows), header = rows[hIdx] || [];
+  const body = rows.slice(hIdx + 1).filter(r => r && r.length);
+  const skipped = []; let kept = 0, malformed = 0;
+  const lim = Math.min(body.length, 30000);
+  for (let i = 0; i < lim; i++) {
+    const r = body[i];
+    if (r.some(c => /[\r\n]/.test(String(c)) || String(c).length > 300)) malformed++;
+    const one = applyColumnMapToRows([header, r], map)[0];
+    let reason = '';
+    if (!one) reason = 'No description and no readable amount';
+    else {
+      const amt = Math.abs(Number(one.amount) || 0), desc = String(one.description || '');
+      let bad = 0;
+      for (let k = 0; k < Math.min(desc.length, 80); k++) { const c = desc.charCodeAt(k); if (c < 32 && c !== 9) bad++; }
+      if (amt < 0.001) reason = 'Amount is 0 or unreadable';
+      else if (isBankHeaderNoise(desc, one.date)) reason = 'Looks like a header, balance or account-info row';
+      else if (amt > 1e12) reason = 'Amount too large (wrong column?)';
+      else if (desc.length && bad > 5) reason = 'Unreadable characters';
+    }
+    if (reason) skipped.push({ line: hIdx + i + 2, reason, raw: r.map(x => String(x == null ? '' : x)).join(' | ').slice(0, 140) });
+    else kept++;
+  }
+  return { total: body.length, kept, skipped, malformed };
+}
+
 function updateBankMapPreview() {
   const el = document.getElementById('bankMapPreview');
   const totEl = document.getElementById('bankMapTotals');
@@ -39489,9 +39622,23 @@ function updateBankMapPreview() {
   const map = readBankMapFromUI();
   const all = filterValidBankTxs(applyColumnMapToRows(_bankMapState.rows, map));
   const sample = all.slice(0, 6);
+  let auditHtml = '';
+  try {
+    const au = auditBankCsvRows(_bankMapState.rows, map);
+    const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    auditHtml = '<div style="margin-top:8px">File has <b>' + au.total + '</b> rows below the header → <b>' + au.kept + '</b> kept' +
+      (au.skipped.length ? ', <b style="color:#92400e">' + au.skipped.length + ' skipped</b>' : ', none skipped') + '.</div>';
+    if (au.skipped.length) {
+      auditHtml += '<details style="margin-top:6px"><summary style="cursor:pointer">Review skipped rows</summary><div style="max-height:150px;overflow:auto;margin-top:6px">' +
+        au.skipped.slice(0, 60).map(s => '<div style="padding:3px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere"><span style="color:var(--muted)">row ' + s.line + ' · ' + esc(s.reason) + '</span><br>' + esc(s.raw) + '</div>').join('') +
+        (au.skipped.length > 60 ? '<div style="color:var(--muted);padding-top:4px">…and ' + (au.skipped.length - 60) + ' more</div>' : '') + '</div></details>';
+    }
+    if (au.malformed) auditHtml += '<div style="margin-top:6px;color:#92400e">' + au.malformed + ' row(s) look malformed (a stray quote may have merged lines). Check the file.</div>';
+    if (_bankFilterCapped) auditHtml += '<div style="margin-top:6px;color:#92400e">' + _bankFilterCapped + ' row(s) beyond the 20,000-row limit were not loaded. Split the file.</div>';
+  } catch (_) {}
   if (!sample.length) {
     el.innerHTML = '<span style="color:var(--muted)">No valid rows yet — check Date / Debit / Credit columns (header rows are filtered out)</span>';
-    if (totEl) totEl.innerHTML = '';
+    if (totEl) totEl.innerHTML = auditHtml;
     return;
   }
   el.innerHTML = sample.map(t => {
@@ -39513,7 +39660,7 @@ function updateBankMapPreview() {
       '<div><div style="color:var(--muted)">Credits (in)</div><b>' + money(s.credits) + '</b></div>' +
       '<div><div style="color:var(--muted)">Net</div><b>' + money(s.net) + '</b></div>' +
       '</div>' +
-      '<div style="margin-top:6px;color:var(--muted)">Compare these totals to your bank statement before importing.</div>';
+      '<div style="margin-top:6px;color:var(--muted)">Compare these totals to your bank statement before importing.</div>' + auditHtml;
   }
   if (warnEl) {
     const acc = document.getElementById('bankTxAccount')?.value || '1000';
@@ -39599,25 +39746,39 @@ function closeBankColumnMapper() {
   _bankMapState = null;
 }
 
-function findBankTxMatch(tx) {
+/** One pass over journals for a bank account, bucketed by amount, so matching is not (lines x journals). */
+function buildBankMatchIndex(accountId) {
+  ensureBooksDb();
+  const debit = new Map(), credit = new Map();
+  const put = (map, a, e) => { const k = Math.floor(a * 10); const arr = map.get(k); if (arr) arr.push(e); else map.set(k, [e]); };
+  (db.journals || []).forEach((j, i) => {
+    const t = j.date ? Date.parse(j.date) : NaN;
+    (j.lines || []).forEach(l => {
+      if (l.accountId !== accountId) return;
+      put(debit, Number(l.debit) || 0, { i, j, t, a: Number(l.debit) || 0 });
+      put(credit, Number(l.credit) || 0, { i, j, t, a: Number(l.credit) || 0 });
+    });
+  });
+  return { accountId, debit, credit };
+}
+function findBankTxMatch(tx, idx) {
   ensureBooksDb();
   const amt = Math.abs(Number(tx.amount) || 0);
   if (!(amt > 0)) return null;
   const wantDebit = Number(tx.amount) > 0; // money in → debit cash
-  let best = null;
-  (db.journals || []).forEach(j => {
-    if (tx.date && j.date) {
-      const t0 = Date.parse(tx.date);
-      const t1 = Date.parse(j.date);
-      if (Number.isFinite(t0) && Number.isFinite(t1) && Math.abs(t0 - t1) > 5 * 86400000) return;
+  if (!idx || idx.accountId !== tx.accountId) idx = buildBankMatchIndex(tx.accountId);
+  const map = wantDebit ? idx.debit : idx.credit;
+  const t0 = tx.date ? Date.parse(tx.date) : NaN;
+  let best = null, bestI = -1;
+  for (let k = Math.floor((amt - 0.05) * 10); k <= Math.floor((amt + 0.05) * 10); k++) {
+    const arr = map.get(k);
+    if (!arr) continue;
+    for (const e of arr) {
+      if (Math.abs(e.a - amt) > 0.05) continue;
+      if (tx.date && Number.isFinite(t0) && Number.isFinite(e.t) && Math.abs(t0 - e.t) > 5 * 86400000) continue;
+      if (e.i > bestI) { bestI = e.i; best = e.j; }
     }
-    (j.lines || []).forEach(l => {
-      if (l.accountId !== tx.accountId) return;
-      const lineAmt = wantDebit ? (Number(l.debit) || 0) : (Number(l.credit) || 0);
-      if (Math.abs(lineAmt - amt) > 0.05) return;
-      best = j;
-    });
-  });
+  }
   return best;
 }
 
@@ -39990,8 +40151,9 @@ function bankImportValidation(accountId) {
 function autoMatchAllBankTx() {
   ensureBooksDb();
   let n = 0;
+  const idxByAcc = {};
   (db.bankTransactions || []).filter(t => t.status === 'pending').forEach(tx => {
-    const j = findBankTxMatch(tx);
+    const j = findBankTxMatch(tx, idxByAcc[tx.accountId] || (idxByAcc[tx.accountId] = buildBankMatchIndex(tx.accountId)));
     if (!j) return;
     tx.status = 'matched';
     tx.matchedJournalId = j.id;
@@ -40006,6 +40168,8 @@ function autoMatchAllBankTx() {
   toast(n ? ('Auto-matched ' + n) : 'No automatic matches');
 }
 
+let _bankPendingLimit = 100, _bankPendingAcc = '';
+function bankShowMorePending() { _bankPendingLimit += 100; renderBankTransactions(); }
 function renderBankTransactions() {
   const el = document.getElementById('bankTxList');
   const accSel = document.getElementById('bankTxAccount');
@@ -40280,9 +40444,12 @@ function renderBankTransactions() {
 
   if (pending.length) {
     html += '<div style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;margin-bottom:6px">For review · ' + pending.length + '</div>';
-    html += pending.map(tx => {
+    if (_bankPendingAcc !== accountId) { _bankPendingAcc = accountId; _bankPendingLimit = 100; }
+    const _pendShown = pending.slice(0, _bankPendingLimit);
+    const _mIdx = buildBankMatchIndex(accountId);
+    html += _pendShown.map(tx => {
       const isIn = Number(tx.amount) >= 0;
-      const hint = findBankTxMatch(tx);
+      const hint = findBankTxMatch(tx, _mIdx);
       const rule = tx.suggestedRuleId ? (db.bankRules || []).find(r => r.id === tx.suggestedRuleId) : findMatchingBankRule(tx);
       let sub = hint ? ('Possible match: ' + (hint.memo || 'journal')) : 'No book match';
       if (rule) sub = 'Rule: ' + (rule.name || rule.contains) + (rule.action === 'exclude' ? ' → exclude' : ' → ' + coaName(rule.coaId || '5700'));
@@ -40298,6 +40465,9 @@ function renderBankTransactions() {
         <button type="button" class="button small" data-bank-saverule="${tx.id}">Save as rule</button>
       </div>`;
     }).join('');
+    if (pending.length > _pendShown.length) {
+      html += '<div style="padding:10px 0"><button type="button" class="button small" onclick="bankShowMorePending();return false;">Show ' + Math.min(100, pending.length - _pendShown.length) + ' more · ' + (pending.length - _pendShown.length) + ' not shown yet</button></div>';
+    }
   } else {
     html += '<p class="section-sub">No pending lines — check Excluded if something is missing from the books.</p>';
   }
