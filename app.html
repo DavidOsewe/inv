@@ -5870,6 +5870,53 @@ body:has(.modalback.show) .notif-panel {
           <div id="booksVat"></div>
         </div>
       </div>
+<div id="booksPanelByType" hidden>
+    <div class="insight">
+      <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px">
+        <div>
+          <h3 style="margin:0">Accounts by type</h3>
+          <p class="section-sub" style="margin:6px 0 0;max-width:560px">
+            Choose account types from your chart of accounts and a period. Split by month, quarter or year, or use one custom range.
+            This report has its own period controls (the period chips above do not apply).
+          </p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0">
+          <button type="button" class="button small primary" id="btnByTypeExport" style="min-height:40px">Preview / export</button>
+        </div>
+      </div>
+      <div id="byTypeControls" style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin:10px 0 12px">
+        <div class="field" style="margin:0">
+          <label>Account types</label>
+          <div style="display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px">
+            <label style="display:flex;gap:5px;align-items:center;margin:0"><input type="checkbox" data-bytype="asset" checked> Assets</label>
+            <label style="display:flex;gap:5px;align-items:center;margin:0"><input type="checkbox" data-bytype="liability" checked> Liabilities</label>
+            <label style="display:flex;gap:5px;align-items:center;margin:0"><input type="checkbox" data-bytype="equity" checked> Equity</label>
+            <label style="display:flex;gap:5px;align-items:center;margin:0"><input type="checkbox" data-bytype="income" checked> Income</label>
+            <label style="display:flex;gap:5px;align-items:center;margin:0"><input type="checkbox" data-bytype="expense" checked> Expenses</label>
+          </div>
+        </div>
+        <div class="field" style="margin:0"><label>Period</label>
+          <select id="byTypeGran">
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="yearly">Yearly</option>
+            <option value="custom">Custom range (one column)</option>
+          </select>
+        </div>
+        <div class="field" style="margin:0"><label>From</label><input id="byTypeFrom" type="date" style="max-width:100%;box-sizing:border-box"></div>
+        <div class="field" style="margin:0"><label>To</label><input id="byTypeTo" type="date" style="max-width:100%;box-sizing:border-box"></div>
+        <div class="field" style="margin:0"><label>Show</label>
+          <select id="byTypeMeasure">
+            <option value="auto">Auto (movement for income/expense, balance for the rest)</option>
+            <option value="movement">Movement in period</option>
+            <option value="closing">Closing balance</option>
+          </select>
+        </div>
+        <label style="font-size:13px;display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" id="byTypeHideZero" checked> Hide zero accounts</label>
+      </div>
+      <div id="booksByType"></div>
+    </div>
+  </div>
 <div id="booksPanelTrial" hidden>
         <div class="insight">
           <h3>Trial balance</h3>
@@ -27288,6 +27335,7 @@ function renderBooksReportsCatalog() {
     { id: 'cashflow', title: 'Cash flow', blurb: 'Indirect cash movements from operations, investing and financing.', tag: 'CF' },
     { id: 'vat', title: 'VAT summary', blurb: 'Output VAT vs input VAT for the period · CSV / PDF export.', tag: 'Tax' },
     { id: 'trial', title: 'Trial balance', blurb: 'Debits and credits by account · validate books equation.', tag: 'GL' },
+    { id: 'bytype', title: 'Accounts by type', blurb: 'Activity and balances for assets, liabilities, equity, income or expenses by month, quarter, year or custom range.', tag: 'COA' },
     { id: 'ledger', title: 'General ledger', blurb: 'Drill into any account and download ledger CSV / PDF.', tag: 'GL' }
   ];
   el.innerHTML = '<p class="section-sub" style="margin:0 0 8px">Period · ' + String(periodLabel).replace(/</g, '') + '</p>' +
@@ -29062,6 +29110,7 @@ const BOOKS_PAGES = {
       { id: 'cashflow', label: 'Cash flow' },
       { id: 'vat', label: 'VAT summary' },
       { id: 'trial', label: 'Trial balance' },
+      { id: 'bytype', label: 'By account type' },
       { id: 'ledger', label: 'General ledger' }
     ],
     defaultTab: 'catalog',
@@ -29199,6 +29248,7 @@ function setBooksTab(tab) {
     coa: 'booksPanelCoa',
     periodlock: 'booksPanelPeriodLock',
     trial: 'booksPanelTrial',
+    bytype: 'booksPanelByType',
     vat: 'booksPanelVat',
     cashflow: 'booksPanelCashflow',
     cash: 'booksPanelCash',
@@ -29244,6 +29294,9 @@ function setBooksTab(tab) {
     try { wireVatExportButtons(); } catch (_) {}
     try { renderVatSummary(); } catch (e) { console.warn('vat summary', e); }
     try { wireVatExportButtons(); } catch (_) {}
+  }
+  if (booksTab === 'bytype') {
+    try { renderAccountsByType(); } catch (e) { console.warn('accounts by type', e); }
   }
   if (booksTab === 'catalog') {
     try { renderBooksReportsCatalog(); } catch (e) { console.warn('reports catalog', e); }
@@ -32045,6 +32098,193 @@ function renderBalanceValidation(targetEl) {
   return { html, result: v };
 }
 
+/* ===== Accounts by type report (COA type filter x month / quarter / year / custom) ===== */
+const BYTYPE_TYPES = [['asset', 'Assets'], ['liability', 'Liabilities'], ['equity', 'Equity'], ['income', 'Income'], ['expense', 'Expenses']];
+let _byTypeWired = false;
+function bytypeParse(s) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || '')); return m ? { y: +m[1], m: +m[2], d: +m[3] } : null; }
+function bytypeIso(y, m, d) { return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); }
+function bytypeLastDay(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+/** Split [from, to] into month / quarter / year buckets (first and last clipped to the range) or one custom bucket. */
+function bytypeBuckets(gran, from, to) {
+  const f = bytypeParse(from), tt = bytypeParse(to);
+  if (!f || !tt || from > to) return { buckets: [], truncated: false };
+  if (gran === 'custom') return { buckets: [{ start: from, end: to, label: from + ' → ' + to, partial: false }], truncated: false };
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MAX = 60;
+  const out = []; let truncated = false;
+  let y = f.y, m = gran === 'quarterly' ? Math.floor((f.m - 1) / 3) * 3 + 1 : (gran === 'yearly' ? 1 : f.m);
+  for (;;) {
+    let em, label;
+    if (gran === 'monthly') { em = m; label = MON[m - 1] + ' ' + y; }
+    else if (gran === 'quarterly') { em = m + 2; label = 'Q' + ((m - 1) / 3 + 1) + ' ' + y; }
+    else { em = 12; label = String(y); }
+    const bs = bytypeIso(y, m, 1), be = bytypeIso(y, em, bytypeLastDay(y, em));
+    if (bs > to) break;
+    if (out.length >= MAX) { truncated = true; break; }
+    const start = bs < from ? from : bs, end = be > to ? to : be;
+    const partial = start !== bs || end !== be;
+    out.push({ start, end, label: label + (partial ? ' *' : ''), partial });
+    if (gran === 'monthly') { m++; if (m > 12) { m = 1; y++; } }
+    else if (gran === 'quarterly') { m += 3; if (m > 12) { m = 1; y++; } }
+    else y++;
+  }
+  return { buckets: out, truncated };
+}
+/** Pure calculation: rows of accounts (chart of accounts filtered by type) x period buckets. */
+function computeAccountsByType(o) {
+  ensureBooksDb();
+  const { buckets, truncated } = bytypeBuckets(o.gran, o.from, o.to);
+  const n = buckets.length;
+  const coaAll = getCoa();
+  const allIds = new Set(coaAll.map(a => String(a.id)));
+  const accs = coaAll.filter(a => o.types.includes(a.type));
+  const byId = new Map(accs.map(a => [String(a.id), a]));
+  const mov = new Map(), open = new Map();
+  accs.forEach(a => { mov.set(String(a.id), new Array(n).fill(0)); open.set(String(a.id), 0); });
+  const first = n ? buckets[0].start : '', last = n ? buckets[n - 1].end : '';
+  let unknownLines = 0;
+  (db.journals || []).forEach(j => {
+    const d = booksDateOnly(j.date || j.entry_date);
+    if (!d) return;
+    (j.lines || []).forEach(l => {
+      const id = String(l.accountId);
+      const acc = byId.get(id);
+      if (!acc) { if (!allIds.has(id) && d >= first && d <= last) unknownLines++; return; }
+      const v = (Number(l.debit) || 0) - (Number(l.credit) || 0);
+      if (d < first) { open.set(id, open.get(id) + v); return; }
+      for (let b = 0; b < n; b++) {
+        if (d >= buckets[b].start && d <= buckets[b].end) { mov.get(id)[b] += v; break; }
+        if (d < buckets[b].start) break;
+      }
+    });
+  });
+  const sections = [];
+  BYTYPE_TYPES.forEach(([type, label]) => {
+    if (!o.types.includes(type)) return;
+    const bsType = type === 'asset' || type === 'liability' || type === 'equity';
+    const measure = o.measure === 'closing' ? 'closing' : o.measure === 'movement' ? 'movement' : (bsType ? 'closing' : 'movement');
+    const sign = (type === 'asset' || type === 'expense') ? 1 : -1;
+    const rows = [];
+    accs.filter(a => a.type === type).forEach(a => {
+      const id = String(a.id), m = mov.get(id);
+      let vals, total;
+      if (measure === 'movement') { vals = m.map(x => sign * x); total = vals.reduce((s, x) => s + x, 0); }
+      else { let run = open.get(id); vals = m.map(x => { run += x; return sign * run; }); total = n ? vals[n - 1] : sign * open.get(id); }
+      const nonzero = Math.abs(total) > 0.005 || vals.some(x => Math.abs(x) > 0.005);
+      if (o.hideZero && !nonzero) return;
+      rows.push({ id, name: a.name, vals, total });
+    });
+    const sub = new Array(n).fill(0); let subTotal = 0;
+    rows.forEach(r => { r.vals.forEach((x, i) => { sub[i] += x; }); subTotal += r.total; });
+    sections.push({ type, label, measure, rows, sub, subTotal });
+  });
+  let net = null;
+  const inc = sections.find(s => s.type === 'income' && s.measure === 'movement');
+  const exp = sections.find(s => s.type === 'expense' && s.measure === 'movement');
+  if (inc && exp) net = { vals: inc.sub.map((x, i) => x - exp.sub[i]), total: inc.subTotal - exp.subTotal };
+  return { buckets, truncated, sections, net, unknownLines };
+}
+function bytypeReadControls() {
+  const q = id => document.getElementById(id);
+  const yr = String((typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10))).slice(0, 4);
+  const types = [];
+  document.querySelectorAll('#byTypeControls [data-bytype]').forEach(cb => { if (cb.checked) types.push(cb.getAttribute('data-bytype')); });
+  if (q('byTypeFrom') && !q('byTypeFrom').value) q('byTypeFrom').value = yr + '-01-01';
+  if (q('byTypeTo') && !q('byTypeTo').value) q('byTypeTo').value = (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10));
+  return {
+    types,
+    gran: q('byTypeGran') ? q('byTypeGran').value : 'monthly',
+    from: q('byTypeFrom') ? q('byTypeFrom').value : '',
+    to: q('byTypeTo') ? q('byTypeTo').value : '',
+    measure: q('byTypeMeasure') ? q('byTypeMeasure').value : 'auto',
+    hideZero: q('byTypeHideZero') ? q('byTypeHideZero').checked : true
+  };
+}
+function renderAccountsByType() {
+  const host = document.getElementById('booksByType');
+  if (!host) return;
+  if (!_byTypeWired) {
+    _byTypeWired = true;
+    const ctl = document.getElementById('byTypeControls');
+    if (ctl) { ctl.addEventListener('change', () => renderAccountsByType()); ctl.addEventListener('input', e => { if (e.target && e.target.type === 'date') renderAccountsByType(); }); }
+    const ex = document.getElementById('btnByTypeExport');
+    if (ex) ex.addEventListener('click', e => {
+      e.preventDefault();
+      try {
+        openReportPreview({ title: 'Accounts by type', sub: bytypePeriodLabel(bytypeReadControls()), html: host.innerHTML,
+          onCsv: () => { try { exportAccountsByTypeCsv(); } catch (err) { toast(err.message || 'CSV failed'); } } });
+      } catch (err) { toast(err.message || 'Preview failed'); }
+    });
+  }
+  const st = bytypeReadControls();
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  if (!st.types.length) { host.innerHTML = '<p class="section-sub">Select at least one account type.</p>'; return; }
+  if (!st.from || !st.to) { host.innerHTML = '<p class="section-sub">Pick a From and To date.</p>'; return; }
+  if (st.from > st.to) { host.innerHTML = '<p class="section-sub" style="color:#92400e">“From” must be on or before “To”.</p>'; return; }
+  const r = computeAccountsByType(st);
+  const cols = r.buckets.length;
+  const cell = (v, bold) => '<td class="right" style="font-variant-numeric:tabular-nums' + (bold ? ';font-weight:600' : '') + '">' + (Math.abs(v) < 0.005 ? '' : money(v)) + '</td>';
+  let h = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">' + esc(bytypePeriodLabel(st)) + ' · reporting currency · click an account to open its ledger</div>';
+  h += '<div style="overflow-x:auto;max-width:100%"><table class="table"><thead><tr><th style="min-width:200px">Account</th>' +
+    r.buckets.map(b => '<th class="right" style="white-space:nowrap">' + esc(b.label) + '</th>').join('') +
+    '<th class="right" style="white-space:nowrap">' + (st.gran === 'custom' ? 'Amount' : 'Total / closing') + '</th></tr></thead><tbody>';
+  r.sections.forEach(s => {
+    h += '<tr><td colspan="' + (cols + 2) + '" style="font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.03em;padding-top:12px;color:var(--muted)">' +
+      esc(s.label) + ' · ' + (s.measure === 'closing' ? 'closing balance' : 'movement') + '</td></tr>';
+    if (!s.rows.length) h += '<tr><td colspan="' + (cols + 2) + '" style="color:var(--muted);font-size:12px">No activity in this period</td></tr>';
+    s.rows.forEach(a => {
+      h += '<tr><td><button type="button" class="button small" data-gl-drill="' + esc(a.id) + '" style="padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;text-align:left">' + esc(a.id) + ' · ' + esc(a.name) + '</button></td>' +
+        a.vals.map(v => cell(v)).join('') + cell(a.total, true) + '</tr>';
+    });
+    if (s.rows.length) h += '<tr style="font-weight:700"><td>Total ' + esc(s.label.toLowerCase()) + '</td>' + s.sub.map(v => cell(v)).join('') + cell(s.subTotal) + '</tr>';
+  });
+  if (r.net) h += '<tr style="font-weight:800;border-top:2px solid var(--line)"><td>Net profit (income − expenses)</td>' + r.net.vals.map(v => cell(v)).join('') + cell(r.net.total) + '</tr>';
+  h += '</tbody></table></div>';
+  if (r.buckets.some(b => b.partial)) h += '<p class="section-sub" style="margin-top:8px">* Partial period: clipped to your From / To dates.</p>';
+  if (r.truncated) h += '<p class="section-sub" style="margin-top:6px;color:#92400e">Showing the first 60 periods. Shorten the range or choose quarterly / yearly.</p>';
+  if (r.unknownLines) h += '<p class="section-sub" style="margin-top:6px;color:#92400e">' + r.unknownLines + ' journal line(s) in this range use account codes that are not in your chart of accounts and are not shown here.</p>';
+  if (st.measure !== 'movement') h += '<p class="section-sub" style="margin-top:6px">Closing balances include all journals up to each period end. Income and expense accounts are not closed to equity at year end.</p>';
+  host.innerHTML = h;
+  host.querySelectorAll('[data-gl-drill]').forEach(btn => {
+    btn.addEventListener('click', e => { e.preventDefault(); const id = btn.getAttribute('data-gl-drill'); if (id) drillToLedger(id); });
+  });
+}
+function bytypePeriodLabel(st) {
+  const g = { monthly: 'Monthly', quarterly: 'Quarterly', yearly: 'Yearly', custom: 'Custom range' }[st.gran] || st.gran;
+  const names = BYTYPE_TYPES.filter(([k]) => st.types.includes(k)).map(([, l]) => l).join(', ');
+  return g + ' · ' + st.from + ' → ' + st.to + ' · ' + (names || 'no types');
+}
+function buildAccountsByTypeCsv(st) {
+  const r = computeAccountsByType(st);
+  const esc = v => { const s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = [];
+  lines.push(['Report', 'Accounts by type'].map(esc).join(','));
+  lines.push(['Business', (db.profile && (db.profile.business || db.profile.name)) || ''].map(esc).join(','));
+  lines.push(['Period', bytypePeriodLabel(st)].map(esc).join(','));
+  lines.push(['Currency', (db.profile && db.profile.reporting) || ''].map(esc).join(','));
+  lines.push('');
+  lines.push(['Type', 'Basis', 'Account ID', 'Account'].concat(r.buckets.map(b => b.label), [st.gran === 'custom' ? 'Amount' : 'Total / closing']).map(esc).join(','));
+  const num = v => (Math.round(v * 100) / 100).toFixed(2);
+  r.sections.forEach(s => {
+    s.rows.forEach(a => lines.push([s.label, s.measure === 'closing' ? 'Closing balance' : 'Movement', a.id, a.name].concat(a.vals.map(num), [num(a.total)]).map(esc).join(',')));
+    if (s.rows.length) lines.push([s.label, s.measure === 'closing' ? 'Closing balance' : 'Movement', '', 'Total ' + s.label.toLowerCase()].concat(s.sub.map(num), [num(s.subTotal)]).map(esc).join(','));
+  });
+  if (r.net) lines.push(['', 'Movement', '', 'Net profit (income - expenses)'].concat(r.net.vals.map(num), [num(r.net.total)]).map(esc).join(','));
+  return '\ufeff' + lines.join('\n');
+}
+function exportAccountsByTypeCsv() {
+  const st = bytypeReadControls();
+  const csv = buildAccountsByTypeCsv(st);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'accounts-by-type-' + st.from + '_' + st.to + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) {} }, 500);
+  toast('Accounts by type CSV downloaded');
+}
+
 function renderBooksTrial() {
   const el = document.getElementById('booksTrial');
   if (!el) return;
@@ -33979,7 +34219,7 @@ function booksView() {
 
   // Reports: prefer catalog when tab is stale / not a reports tab
   if (booksPage === 'reports') {
-    const reportTabs = ['catalog', 'sales', 'pnl', 'balance', 'cashflow', 'vat', 'trial', 'ledger'];
+    const reportTabs = ['catalog', 'sales', 'pnl', 'balance', 'cashflow', 'vat', 'trial', 'bytype', 'ledger'];
     if (!reportTabs.includes(booksTab)) booksTab = 'catalog';
   }
   setBooksPage(booksPage, booksTab);
