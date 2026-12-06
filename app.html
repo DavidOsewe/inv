@@ -9256,7 +9256,6 @@ const defaultDB = {
   products: [],
   stockMovements: [],
   posSales: [],
-  posReturns: [],
   posCart: [],
   posNextSaleNumber: 1,
   suppliers: [],
@@ -21514,15 +21513,11 @@ function mergePosCreditArtifactsFromStorage() {
     if (!uid) return 0;
     let n = 0;
     if (!Array.isArray(db.posSales)) db.posSales = [];
-    if (!Array.isArray(db.posReturns)) db.posReturns = [];
     if (!Array.isArray(db.invoices)) db.invoices = [];
     if (!Array.isArray(db.journals)) db.journals = [];
-    if (!Array.isArray(db.cashEntries)) db.cashEntries = [];
     const saleIds = new Set(db.posSales.map(s => s && s.id).filter(Boolean));
-    const retIds = new Set(db.posReturns.map(r => r && r.id).filter(Boolean));
     const invIds = new Set(db.invoices.map(i => i && i.id).filter(Boolean));
     const jKeys = new Set(db.journals.map(j => j && (j.sourceKey || j.id)).filter(Boolean));
-    const cashKeys = new Set(db.cashEntries.map(c => c && (c.sourceKey || c.id)).filter(Boolean));
 
     const absorb = (parsed) => {
       if (!parsed || typeof parsed !== 'object') return;
@@ -21530,13 +21525,6 @@ function mergePosCreditArtifactsFromStorage() {
         if (s && s.id && !saleIds.has(s.id)) {
           db.posSales.push(s);
           saleIds.add(s.id);
-          n++;
-        }
-      });
-      (parsed.posReturns || []).forEach(r => {
-        if (r && r.id && !retIds.has(r.id)) {
-          db.posReturns.push(r);
-          retIds.add(r.id);
           n++;
         }
       });
@@ -21553,15 +21541,6 @@ function mergePosCreditArtifactsFromStorage() {
         if (k && !jKeys.has(k)) {
           db.journals.push(j);
           jKeys.add(k);
-          n++;
-        }
-      });
-      (parsed.cashEntries || []).forEach(c => {
-        if (!c) return;
-        const k = c.sourceKey || c.id;
-        if (k && !cashKeys.has(k)) {
-          db.cashEntries.push(c);
-          cashKeys.add(k);
           n++;
         }
       });
