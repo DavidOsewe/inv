@@ -397,6 +397,7 @@ button { cursor: pointer; }
       Auto-print
     </label>
     <button class="btn sm" type="button" id="btnClear">Clear</button>
+    <button class="btn sm" type="button" id="btnReturn" title="Return against a POS receipt">Return</button>
   </header>
 
   <div class="layout">
@@ -448,6 +449,41 @@ button { cursor: pointer; }
     <div class="modal-actions">
       <button class="btn" type="button" data-close="creditModal">Cancel</button>
       <button class="btn primary" type="button" id="creditConfirm">Charge to account</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="modalback" id="returnModal">
+  <div class="modal" style="max-width:520px;max-height:90vh;overflow:auto">
+    <h2>Sales return</h2>
+    <p class="hint">Must match a POS receipt. Only unsold quantities can be returned.</p>
+    <div class="field">
+      <label for="returnReceiptInput">Receipt / sale number</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="returnReceiptInput" placeholder="e.g. POS-00042" autocomplete="off" style="flex:1;min-width:140px">
+        <button class="btn primary" type="button" id="returnLookupBtn">Find</button>
+      </div>
+    </div>
+    <div id="returnSaleMeta" class="hint" style="margin:8px 0;display:none"></div>
+    <div id="returnLines" style="margin:10px 0"></div>
+    <div class="field" id="returnReasonWrap" style="display:none">
+      <label for="returnReason">Reason</label>
+      <select id="returnReason">
+        <option value="customer_change">Customer change of mind</option>
+        <option value="defective">Defective / damaged</option>
+        <option value="wrong_item">Wrong item</option>
+        <option value="other">Other</option>
+      </select>
+    </div>
+    <div class="field" id="returnNoteWrap" style="display:none">
+      <label for="returnNote">Note (optional)</label>
+      <input id="returnNote" placeholder="Details…">
+    </div>
+    <div id="returnTotalRow" style="display:none;font-weight:700;margin:10px 0">Refund: <span id="returnTotal">—</span></div>
+    <div class="modal-actions">
+      <button class="btn" type="button" data-close="returnModal">Cancel</button>
+      <button class="btn primary" type="button" id="returnConfirm" disabled>Process return</button>
     </div>
   </div>
 </div>
@@ -516,6 +552,7 @@ let db = {
   products: [],
   stockMovements: [],
   posSales: [],
+  posReturns: [],
   posCart: [],
   posNextSaleNumber: 1,
   cashEntries: [],
@@ -566,6 +603,7 @@ function loadUserLocalDb(userId) {
   if (!Array.isArray(db.products)) db.products = [];
   if (!Array.isArray(db.stockMovements)) db.stockMovements = [];
   if (!Array.isArray(db.posSales)) db.posSales = [];
+  if (!Array.isArray(db.posReturns)) db.posReturns = [];
   if (!Array.isArray(db.posCart)) db.posCart = [];
   if (!Array.isArray(db.cashEntries)) db.cashEntries = [];
   if (!Array.isArray(db.journals)) db.journals = [];
@@ -596,8 +634,10 @@ function writePosBridge(extraSale) {
     let bridge = { posSales: [], invoices: [], journals: [], updatedAt: null };
     try { bridge = Object.assign(bridge, JSON.parse(localStorage.getItem(key) || '{}') || {}); } catch (_) {}
     if (!Array.isArray(bridge.posSales)) bridge.posSales = [];
+    if (!Array.isArray(bridge.posReturns)) bridge.posReturns = [];
     if (!Array.isArray(bridge.invoices)) bridge.invoices = [];
     if (!Array.isArray(bridge.journals)) bridge.journals = [];
+    if (!Array.isArray(bridge.cashEntries)) bridge.cashEntries = [];
     const pushUnique = (arr, item, idFn) => {
       if (!item) return;
       const id = idFn(item);
@@ -621,15 +661,21 @@ function writePosBridge(extraSale) {
       });
     } else {
       (db.posSales || []).slice(-80).forEach(s => pushUnique(bridge.posSales, s, x => x && x.id));
+      (db.posReturns || []).slice(-80).forEach(r => pushUnique(bridge.posReturns, r, x => x && x.id));
       (db.invoices || []).filter(i => i && (i.source === 'pos_sale' || i.pos_sale_id)).slice(-80)
         .forEach(i => pushUnique(bridge.invoices, i, x => x && x.id));
-      (db.journals || []).filter(j => j && (j.source === 'pos_sale' || j.source === 'stock_movement' ||
+      (db.journals || []).filter(j => j && (j.source === 'pos_sale' || j.source === 'pos_return' || j.source === 'stock_movement' ||
         String(j.sourceKey || '').indexOf('pos') >= 0)).slice(-120)
         .forEach(j => pushUnique(bridge.journals, j, x => x && (x.sourceKey || x.id)));
+      (db.cashEntries || []).filter(c => c && (c.source === 'pos_sale' || c.source === 'pos_return' ||
+        String(c.sourceKey || '').indexOf('pos') >= 0)).slice(-80)
+        .forEach(c => pushUnique(bridge.cashEntries, c, x => x && (x.sourceKey || x.id)));
     }
     if (bridge.posSales.length > 120) bridge.posSales = bridge.posSales.slice(-120);
+    if (bridge.posReturns && bridge.posReturns.length > 120) bridge.posReturns = bridge.posReturns.slice(-120);
     if (bridge.invoices.length > 120) bridge.invoices = bridge.invoices.slice(-120);
     if (bridge.journals.length > 200) bridge.journals = bridge.journals.slice(-200);
+    if (bridge.cashEntries && bridge.cashEntries.length > 120) bridge.cashEntries = bridge.cashEntries.slice(-120);
     bridge.updatedAt = new Date().toISOString();
     localStorage.setItem(key, JSON.stringify(bridge));
   } catch (e) {
@@ -719,6 +765,7 @@ function persistDb(extraSale) {
     full.products = db.products;
     full.stockMovements = db.stockMovements;
     full.posSales = db.posSales;
+    full.posReturns = db.posReturns;
     full.posCart = db.posCart;
     full.posNextSaleNumber = db.posNextSaleNumber;
     full.cashEntries = db.cashEntries;
@@ -2164,6 +2211,394 @@ function createInvoiceFromPosSale(sale, client) {
   return inv;
 }
 
+
+/* ------------------------------------------------------------------
+ * Sales returns — always tied to a POS receipt (sale_number / id)
+ * Anti-abuse: qty cannot exceed sold − already returned; stock & books reverse.
+ * ------------------------------------------------------------------ */
+let _returnSale = null; // parent sale loaded for return modal
+
+function findPosSaleByReceipt(raw) {
+  const q = String(raw || '').trim().toLowerCase();
+  if (!q) return null;
+  const sales = db.posSales || [];
+  // exact sale_number first
+  let hit = sales.find(s => String(s.sale_number || '').toLowerCase() === q);
+  if (hit) return hit;
+  // id prefix
+  hit = sales.find(s => String(s.id || '').toLowerCase() === q || String(s.id || '').toLowerCase().startsWith(q));
+  if (hit) return hit;
+  // suffix match on sale_number (user types 42 for POS-00042)
+  const candidates = sales.filter(s => {
+    const n = String(s.sale_number || '').toLowerCase();
+    return n.endsWith(q) || n.replace(/^pos-0*/, '') === q.replace(/^0+/, '');
+  });
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1) {
+    // prefer most recent
+    return candidates.slice().sort((a, b) => String(b.sold_at || '').localeCompare(String(a.sold_at || '')))[0];
+  }
+  return null;
+}
+
+function qtyAlreadyReturned(saleId, productId) {
+  let n = 0;
+  (db.posReturns || []).forEach(r => {
+    if (!r || r.source_sale_id !== saleId) return;
+    (r.lines || []).forEach(l => {
+      if (String(l.product_id) === String(productId)) n += Number(l.qty) || 0;
+    });
+  });
+  return n;
+}
+
+function returnableLines(sale) {
+  if (!sale || !Array.isArray(sale.lines)) return [];
+  return sale.lines.map(l => {
+    const sold = Number(l.qty) || 0;
+    const done = qtyAlreadyReturned(sale.id, l.product_id);
+    const left = Math.max(0, Math.round((sold - done) * 1000) / 1000);
+    return {
+      product_id: l.product_id,
+      name: l.name || l.product_id,
+      price: Number(l.price) || 0,
+      cost: Number(l.cost) || 0,
+      sold_qty: sold,
+      returned_qty: done,
+      returnable_qty: left
+    };
+  }).filter(x => x.returnable_qty > 0.0001);
+}
+
+function openReturnModal() {
+  _returnSale = null;
+  const inp = document.getElementById('returnReceiptInput');
+  if (inp) inp.value = '';
+  const meta = document.getElementById('returnSaleMeta');
+  if (meta) { meta.style.display = 'none'; meta.textContent = ''; }
+  const lines = document.getElementById('returnLines');
+  if (lines) lines.innerHTML = '';
+  ['returnReasonWrap', 'returnNoteWrap', 'returnTotalRow'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+  const btn = document.getElementById('returnConfirm');
+  if (btn) btn.disabled = true;
+  openModal('returnModal');
+  setTimeout(() => { try { inp?.focus(); } catch (_) {} }, 50);
+}
+
+function lookupReturnReceipt() {
+  const raw = document.getElementById('returnReceiptInput')?.value || '';
+  const sale = findPosSaleByReceipt(raw);
+  const meta = document.getElementById('returnSaleMeta');
+  const linesEl = document.getElementById('returnLines');
+  const btn = document.getElementById('returnConfirm');
+  if (!sale) {
+    _returnSale = null;
+    if (meta) {
+      meta.style.display = 'block';
+      meta.textContent = 'No sale found for that receipt. Check the number on the POS receipt.';
+      meta.style.color = 'var(--red, #b91c1c)';
+    }
+    if (linesEl) linesEl.innerHTML = '';
+    if (btn) btn.disabled = true;
+    ['returnReasonWrap', 'returnNoteWrap', 'returnTotalRow'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+    return;
+  }
+  _returnSale = sale;
+  const avail = returnableLines(sale);
+  const when = String(sale.sold_at || '').slice(0, 16).replace('T', ' ');
+  if (meta) {
+    meta.style.display = 'block';
+    meta.style.color = '';
+    meta.innerHTML = '<b>' + String(sale.sale_number || sale.id).replace(/</g, '') + '</b> · ' +
+      when + ' · ' + money(sale.total) + ' · ' +
+      String(sale.payment_method || '').replace(/</g, '') +
+      (sale.client_name ? (' · ' + String(sale.client_name).replace(/</g, '')) : '');
+  }
+  if (!avail.length) {
+    if (linesEl) linesEl.innerHTML = '<p class="hint">Nothing left to return on this receipt (already fully returned).</p>';
+    if (btn) btn.disabled = true;
+    return;
+  }
+  // Age warning (> 30 days)
+  let ageNote = '';
+  try {
+    const sold = new Date(sale.sold_at || 0).getTime();
+    if (sold && (Date.now() - sold) > 30 * 86400000) {
+      ageNote = '<p class="hint" style="color:#9a3412">Sale is older than 30 days — confirm carefully.</p>';
+    }
+  } catch (_) {}
+  linesEl.innerHTML = ageNote +
+    '<div style="font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px">Select quantities to return</div>' +
+    avail.map(l => {
+      const max = l.returnable_qty;
+      const step = Number.isInteger(max) ? '1' : '0.001';
+      return '<div class="field" style="margin-bottom:8px;padding:8px;border:1px solid var(--line,#e2e8f0);border-radius:10px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+        '<span style="font-weight:600">' + String(l.name).replace(/</g, '') + '</span>' +
+        '<span style="font-size:12px;color:var(--muted)">' + money(l.price) + ' · sold ' + max + ' left</span></div>' +
+        '<label style="font-size:12px;margin-top:6px;display:block">Return qty (max ' + max + ')</label>' +
+        '<input type="number" min="0" max="' + max + '" step="' + step + '" value="0" ' +
+        'data-ret-pid="' + String(l.product_id).replace(/"/g, '') + '" ' +
+        'data-ret-price="' + l.price + '" data-ret-cost="' + l.cost + '" data-ret-max="' + max + '" ' +
+        'data-ret-name="' + String(l.name).replace(/"/g, '&quot;') + '" ' +
+        'class="return-qty-input" style="width:100%;max-width:120px"></div>';
+    }).join('');
+  ['returnReasonWrap', 'returnNoteWrap', 'returnTotalRow'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = '';
+  });
+  if (btn) btn.disabled = false;
+  updateReturnTotal();
+  linesEl.querySelectorAll('.return-qty-input').forEach(inp => {
+    inp.addEventListener('input', updateReturnTotal);
+  });
+}
+
+function updateReturnTotal() {
+  let total = 0;
+  document.querySelectorAll('.return-qty-input').forEach(inp => {
+    let q = Number(inp.value) || 0;
+    const max = Number(inp.getAttribute('data-ret-max')) || 0;
+    if (q > max) { q = max; inp.value = String(max); }
+    if (q < 0) { q = 0; inp.value = '0'; }
+    total += q * (Number(inp.getAttribute('data-ret-price')) || 0);
+  });
+  total = Math.round(total * 100) / 100;
+  const el = document.getElementById('returnTotal');
+  if (el) el.textContent = money(total);
+}
+
+function collectReturnLines() {
+  const lines = [];
+  document.querySelectorAll('.return-qty-input').forEach(inp => {
+    let q = Number(inp.value) || 0;
+    const max = Number(inp.getAttribute('data-ret-max')) || 0;
+    if (q > max) q = max;
+    if (q <= 0) return;
+    const price = Number(inp.getAttribute('data-ret-price')) || 0;
+    const cost = Number(inp.getAttribute('data-ret-cost')) || 0;
+    lines.push({
+      product_id: inp.getAttribute('data-ret-pid'),
+      name: inp.getAttribute('data-ret-name') || '',
+      qty: q,
+      price,
+      cost,
+      total: Math.round(q * price * 100) / 100
+    });
+  });
+  return lines;
+}
+
+function postReturnBooks(ret, sale) {
+  if (!Array.isArray(db.journals)) db.journals = [];
+  if (!Array.isArray(db.cashEntries)) db.cashEntries = [];
+  const key = 'posret:' + ret.id;
+  if (db.journals.some(j => j.sourceKey === 'j:' + key)) return;
+  const date = (ret.returned_at || new Date().toISOString()).slice(0, 10);
+  const totalAmt = Number(ret.total) || 0;
+  if (totalAmt <= 0) return;
+  const isCredit = sale.payment_method === 'account' || sale.payment_method === 'credit' || sale.on_account;
+  // Prorate tax from original sale if tax-inclusive
+  let taxRate = Number(sale.tax_rate);
+  if (!Number.isFinite(taxRate) || taxRate < 0) taxRate = Number(db.profile && db.profile.defaultTax) || 0;
+  let taxAmt = 0, netAmt = totalAmt;
+  if (taxRate > 0 && totalAmt > 0) {
+    netAmt = Math.round((totalAmt / (1 + taxRate / 100)) * 100) / 100;
+    taxAmt = Math.round((totalAmt - netAmt) * 100) / 100;
+  }
+  // Reverse: Dr Revenue (+VAT), Cr Cash or Cr AR
+  const creditAcct = isCredit ? '1100' : '1000';
+  const revLine = { accountId: '4000', debit: netAmt, credit: 0 };
+  const balLine = { accountId: creditAcct, debit: 0, credit: totalAmt };
+  if (isCredit) {
+    balLine.partyType = 'client';
+    balLine.partyId = String(sale.client_id || '');
+    balLine.partyName = String(sale.client_name || '').slice(0, 120);
+  }
+  const lines = [revLine, balLine];
+  if (taxAmt > 0.0001) {
+    lines.splice(1, 0, { accountId: '2100', debit: taxAmt, credit: 0 });
+  }
+  const label = (sale.sale_number || 'POS') + ' · RET';
+  db.journals.push({
+    id: crypto.randomUUID(),
+    date,
+    entry_date: date,
+    memo: 'POS return ' + label + (ret.reason ? (' · ' + ret.reason) : ''),
+    source: 'pos_return',
+    sourceKey: 'j:' + key,
+    currency: sale.currency || currency(),
+    location_id: sale.location_id || null,
+    location_name: sale.location_name || null,
+    pos_sale_id: sale.id,
+    sale_number: sale.sale_number || null,
+    return_id: ret.id,
+    client_id: sale.client_id || null,
+    lines,
+    createdAt: new Date().toISOString(),
+    created_at: new Date().toISOString(),
+    reversed: false
+  });
+  if (!isCredit && !db.cashEntries.some(e => e.sourceKey === key)) {
+    db.cashEntries.push({
+      id: crypto.randomUUID(),
+      type: 'out',
+      category: 'pos_return',
+      amount: totalAmt,
+      currency: sale.currency || currency(),
+      date,
+      note: 'POS return ' + label,
+      source: 'pos_return',
+      sourceKey: key,
+      location_id: sale.location_id || null,
+      location_name: sale.location_name || null
+    });
+  }
+  // COGS reverse
+  const costTotal = (ret.lines || []).reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.cost) || 0), 0);
+  const cogsKey = 'j:posret_cogs:' + ret.id;
+  if (costTotal > 0.0001 && !db.journals.some(j => j.sourceKey === cogsKey)) {
+    db.journals.push({
+      id: crypto.randomUUID(),
+      date,
+      entry_date: date,
+      memo: 'COGS reverse · POS return ' + label,
+      source: 'stock_movement',
+      sourceKey: cogsKey,
+      currency: sale.currency || currency(),
+      location_id: sale.location_id || null,
+      location_name: sale.location_name || null,
+      return_id: ret.id,
+      pos_sale_id: sale.id,
+      lines: [
+        { accountId: '1300', debit: costTotal, credit: 0 },
+        { accountId: '5000', debit: 0, credit: costTotal }
+      ],
+      createdAt: new Date().toISOString(),
+      created_at: new Date().toISOString(),
+      reversed: false
+    });
+  }
+}
+
+async function processPosReturn() {
+  const sale = _returnSale;
+  if (!sale) { toast('Look up a receipt first'); return; }
+  const lines = collectReturnLines();
+  if (!lines.length) { toast('Enter a quantity to return'); return; }
+  // Re-check ceilings (anti double-submit race)
+  for (const l of lines) {
+    const left = returnableLines(sale).find(x => String(x.product_id) === String(l.product_id));
+    const max = left ? left.returnable_qty : 0;
+    if (l.qty > max + 0.0001) {
+      toast('Qty exceeds returnable for ' + (l.name || l.product_id));
+      return;
+    }
+  }
+  const total = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100;
+  const reason = document.getElementById('returnReason')?.value || 'other';
+  const note = (document.getElementById('returnNote')?.value || '').trim();
+  const retId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const priorCount = (db.posReturns || []).filter(r => r.source_sale_id === sale.id).length;
+  const ret = {
+    id: retId,
+    return_number: (sale.sale_number || 'POS') + '-R' + (priorCount + 1),
+    source_sale_id: sale.id,
+    source_sale_number: sale.sale_number || null,
+    returned_at: now,
+    total,
+    currency: sale.currency || currency(),
+    reason,
+    note: note || null,
+    payment_method: sale.payment_method,
+    on_account: !!(sale.on_account || sale.payment_method === 'account'),
+    client_id: sale.client_id || null,
+    client_name: sale.client_name || null,
+    location_id: sale.location_id || null,
+    location_name: sale.location_name || null,
+    lines,
+    synced: false
+  };
+  // Restock
+  for (const line of lines) {
+    const p = (db.products || []).find(x => x.id === line.product_id);
+    if (!p || p.track_stock === false) continue;
+    const unitCost = Number(line.cost) || Number(p.cost) || 0;
+    const locId = sale.location_id;
+    if (locId && typeof adjustLocationStockLocal === 'function') {
+      const r = adjustLocationStockLocal(p.id, locId, line.qty, {
+        reason: 'return',
+        reference: ret.return_number,
+        unit_cost: unitCost,
+        source_type: 'pos_return',
+        source_id: retId
+      });
+      try {
+        enqueueSync({
+          type: 'stock',
+          product_id: p.id,
+          product_cloud_id: p.cloudId || null,
+          location_id: locId,
+          movement: r && r.mov
+        });
+      } catch (_) {}
+    } else {
+      const prev = Number(p.stock_qty) || 0;
+      p.stock_qty = prev + line.qty;
+      p.updated_at = now;
+      if (!Array.isArray(db.stockMovements)) db.stockMovements = [];
+      db.stockMovements.push({
+        id: crypto.randomUUID(),
+        product_id: p.id,
+        qty_change: line.qty,
+        qty_before: prev,
+        qty_after: p.stock_qty,
+        unit_cost: unitCost,
+        value: Math.round(line.qty * unitCost * 100) / 100,
+        reason: 'return',
+        reference: ret.return_number,
+        source_type: 'pos_return',
+        source_id: retId,
+        created_at: now,
+        gl_posted: false
+      });
+    }
+  }
+  if (!Array.isArray(db.posReturns)) db.posReturns = [];
+  db.posReturns.push(ret);
+  postReturnBooks(ret, sale);
+  // Credit note path: reduce AR via books already; optional invoice credit later
+  try { persistDb(); } catch (_) {}
+  try { writePosBridge(); } catch (_) {}
+  try { if (typeof pushRecentBooksJournals === 'function') { /* sale-shaped optional */ } } catch (_) {}
+  closeModal('returnModal');
+  _returnSale = null;
+  try { renderProducts(); } catch (_) {}
+  const payNote = (sale.payment_method === 'account' || sale.on_account)
+    ? 'AR reduced (credit sale)'
+    : ('Refund via ' + (sale.payment_method || 'cash'));
+  toast('Return ' + ret.return_number + ' · ' + money(total) + ' · ' + payNote);
+  // Show success-style brief in alert modal if available
+  try {
+    lastCompletedSale = null;
+    const body = document.getElementById('successBody');
+    if (body) {
+      body.innerHTML = '<div><b>Return ' + String(ret.return_number).replace(/</g, '') + '</b></div>' +
+        '<div style="margin-top:8px">Refund <b>' + money(total) + '</b></div>' +
+        '<div>Original receipt: ' + String(sale.sale_number || '').replace(/</g, '') + '</div>' +
+        '<div>' + payNote + '</div>';
+      openModal('successModal');
+    }
+  } catch (_) {}
+}
+
 async function completeSale({ payment_method, amount_tendered, change_given, payment_note, client_id, client_name }) {
   if (!db.posCart.length) return;
   const isCredit = payment_method === 'account' || payment_method === 'credit';
@@ -2583,6 +3018,16 @@ function openCredit() {
   openModal('creditModal');
 }
 
+
+document.getElementById('btnReturn')?.addEventListener('click', () => openReturnModal());
+document.getElementById('returnLookupBtn')?.addEventListener('click', () => lookupReturnReceipt());
+document.getElementById('returnReceiptInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); lookupReturnReceipt(); }
+});
+document.getElementById('returnConfirm')?.addEventListener('click', () => {
+  processPosReturn().catch(err => toast(err.message || 'Return failed'));
+});
+
 document.getElementById('payCash').onclick = openCash;
 document.getElementById('payTransfer').onclick = () => openNote('transfer');
 document.getElementById('payOther').onclick = () => openNote('other');
@@ -2640,7 +3085,7 @@ document.querySelectorAll('[data-close]').forEach(btn => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    ['cashModal', 'noteModal', 'creditModal', 'successModal'].forEach(closeModal);
+    ['cashModal', 'noteModal', 'creditModal', 'successModal', 'returnModal'].forEach(closeModal);
     return;
   }
   handleBarcodeKeydown(e);
