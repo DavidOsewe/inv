@@ -10188,15 +10188,28 @@ function roleGateMessage(permission) {
     'purchases.create': 'You cannot create purchases with this role',
     'purchases.approve': 'Only managers and owners can approve purchases',
     'locations.manage': 'Managers and owners manage locations',
-    'approvals.settings': 'Only the owner can change approval settings'
+        'approvals.settings': 'Only the owner can change approval settings',
+    'apps.manage': 'Only owners can install or remove apps',
+    'fleet.view': 'You cannot open Fleet with this role',
+    'fleet.manage': 'Only managers and owners can log or change fleet records',
+    'inventory.view': 'You cannot open Inventory with this role',
+    'approvals.view': 'You cannot open Approvals with this role',
+    'supply_chain.view': 'You cannot open Supply chain with this role',
+    'practice.view': 'Only managers and owners can open Practice'
+
   };
   return map[permission] || 'You do not have permission for this action';
 }
 
 /** View → minimum permission (null = any signed-in member of org). */
 const VIEW_ROLE_REQUIREMENTS = {
-  plan: 'billing.manage',
-  books: 'books.view'
+    plan: 'billing.manage',
+  books: 'books.view',
+  inventory: 'inventory.view',
+  approvals: 'approvals.view',
+  supply_chain: 'supply_chain.view',
+  practice: 'practice.view',
+  fleet: 'fleet.view'
 };
 
 function applyRoleGates() {
@@ -12071,7 +12084,7 @@ const APP_REGISTRY = [
     desc: 'Stock & shops',
     icon: '■',
     tone: 'teal',
-    view: 'inventory',
+    view: 'inventory', need: 'inventory.view',
     category: 'commerce',
     core: false,
     defaultInstalled: true,
@@ -12083,7 +12096,7 @@ const APP_REGISTRY = [
     desc: 'Requests',
     icon: '✓',
     tone: 'amber',
-    view: 'approvals',
+    view: 'approvals', need: 'approvals.view',
     category: 'control',
     core: false,
     defaultInstalled: true,
@@ -12168,7 +12181,7 @@ const APP_REGISTRY = [
     desc: 'Vehicles & costs',
     icon: '🚚',
     tone: 'teal',
-    view: 'fleet',
+    view: 'fleet', need: 'fleet.view',
     category: 'industry',
     core: false,
     defaultInstalled: true,
@@ -12181,7 +12194,7 @@ const APP_REGISTRY = [
     desc: 'Reorder & pipeline',
     icon: '🔗',
     tone: 'indigo',
-    view: 'supply_chain',
+    view: 'supply_chain', need: 'supply_chain.view',
     category: 'industry',
     core: false,
     defaultInstalled: true,
@@ -12194,7 +12207,7 @@ const APP_REGISTRY = [
     desc: 'Audit engagements',
     icon: '📋',
     tone: 'slate',
-    view: 'practice',
+    view: 'practice', need: 'practice.view',
     category: 'industry',
     core: false,
     defaultInstalled: true,
@@ -12236,9 +12249,9 @@ function isAppInstalled(id) {
 
 function canManageApps() {
   try {
-    return can('team.manage') || can('profile.edit') || currentOrgRole() === 'owner' || currentOrgRole() === 'manager';
+    return can('apps.manage');
   } catch (_) {
-    return true;
+    try { return !(cloud && cloud.user); } catch (__) { return true; }
   }
 }
 
@@ -12247,10 +12260,11 @@ function installApp(id) {
   if (!app) throw new Error('Unknown app');
   if (app.comingSoon) throw new Error(app.name + ' is coming soon');
   if (app.core) return true;
-  if (!canManageApps()) throw new Error('Only owners or managers can install apps');
+  if (!canManageApps()) throw new Error('Only owners can install apps');
   const map = ensureInstalledAppsMap();
-  map[id] = true;
+    map[id] = true;
   db.installedApps = map;
+  try { appendBooksAudit('app.installed', 'app', id, 'Installed app ' + (app.name || id), { installed: false }, { installed: true }, { role: currentOrgRole() }); } catch (_) {}
   try { save(); } catch (_) {}
   return true;
 }
@@ -12259,10 +12273,11 @@ function uninstallApp(id) {
   const app = appRegistryEntry(id);
   if (!app) throw new Error('Unknown app');
   if (app.core) throw new Error(app.name + ' is part of the core OS and cannot be removed');
-  if (!canManageApps()) throw new Error('Only owners or managers can remove apps');
+  if (!canManageApps()) throw new Error('Only owners can remove apps');
   const map = ensureInstalledAppsMap();
-  map[id] = false;
+    map[id] = false;
   db.installedApps = map;
+  try { appendBooksAudit('app.removed', 'app', id, 'Removed app ' + (app.name || id), { installed: true }, { installed: false }, { role: currentOrgRole() }); } catch (_) {}
   try { save(); } catch (_) {}
   return true;
 }
@@ -14427,21 +14442,21 @@ function markPurchaseOrdered(purchaseId) {
 const ORG_ROLES = ['owner', 'manager', 'member'];
 
 /** Normalized role for current user in active org. */
+function orgRoleStamp() {
+  try { return String((cloud && cloud.user && cloud.user.id) || '') + ':' + String((cloud && cloud.organizationId) || ''); } catch (_) { return ''; }
+}
 function currentOrgRole() {
   try {
-    const r = String(
-      (cloud && (cloud.memberRole || cloud.orgRole)) ||
-      (db && db.myOrgRole) ||
-      ''
-    ).toLowerCase().trim();
-    if (ORG_ROLES.includes(r)) return r;
-    // Local / signed out → full control on device
-    if (!cloud || !cloud.user) return 'owner';
-    // Signed in but role not loaded yet → least privilege until refreshCloudMemberRole
-    if (!r) return 'member';
-    return r;
+    const signedIn = !!(cloud && cloud.user);
+    const live = String((cloud && (cloud.memberRole || cloud.orgRole)) || '').toLowerCase().trim();
+    if (ORG_ROLES.includes(live)) return live; // role loaded from the organisation's member record wins
+    if (!signedIn) return 'owner'; // local workspace on this device: full control
+    // Signed in but role not loaded yet (cold start / offline): trust the cached role only if it was saved for THIS user + org
+    const cached = String((db && db.myOrgRole) || '').toLowerCase().trim();
+    if (ORG_ROLES.includes(cached) && db.myOrgRoleFor && db.myOrgRoleFor === orgRoleStamp()) return cached;
+    return 'member'; // least privilege
   } catch (_) {
-    return 'owner';
+    try { return (cloud && cloud.user) ? 'member' : 'owner'; } catch (__) { return 'owner'; }
   }
 }
 
@@ -14452,7 +14467,9 @@ function setCurrentOrgRole(role) {
     if (normalized) {
       cloud.memberRole = normalized;
       cloud.orgRole = normalized;
-      db.myOrgRole = normalized;
+              db.myOrgRole = normalized;
+        db.myOrgRoleFor = orgRoleStamp();
+
     }
   } catch (_) {}
   return normalized;
@@ -14469,21 +14486,24 @@ const ROLE_PERMISSIONS = {
     'inventory.manage', 'transfers.create', 'transfers.approve',
     'purchases.create', 'purchases.approve',
     'expenses.request', 'expenses.review', 'expenses.approve',
-    'pos.sell', 'invoices.write', 'locations.manage', 'approvals.settings'
+        'pos.sell', 'invoices.write', 'locations.manage', 'approvals.settings',
+    'apps.manage', 'inventory.view', 'approvals.view', 'supply_chain.view', 'practice.view', 'fleet.view', 'fleet.manage'
   ],
   manager: [
     'books.write', 'books.view',
     'inventory.manage', 'transfers.create', 'transfers.approve',
     'purchases.create', 'purchases.approve',
     'expenses.request', 'expenses.review', 'expenses.approve',
-    'pos.sell', 'invoices.write', 'locations.manage'
+        'pos.sell', 'invoices.write', 'locations.manage',
+    'inventory.view', 'approvals.view', 'supply_chain.view', 'practice.view', 'fleet.view', 'fleet.manage'
   ],
   // SoD: members submit requisitions only — no Books / ledger access
   member: [
     'transfers.create', // submit; approve gated separately
     'purchases.create',
     'expenses.request', // submit + track status — never posts journals
-    'pos.sell', 'invoices.write'
+        'pos.sell', 'invoices.write',
+    'inventory.view', 'approvals.view', 'supply_chain.view', 'fleet.view' // read-only Fleet; no ledger posting
   ]
 };
 
@@ -32357,6 +32377,7 @@ function fleetEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').
 function fleetIsDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
 function fleetDaysUntil(d) { return Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(fleetToday() + 'T12:00:00Z')) / 86400000); }
 function fleetAddMonths(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); }
+function fleetCanManage() { try { return can('fleet.manage'); } catch (_) { return false; } }
 function ensureFleetDb() {
   if (!db.fleet || typeof db.fleet !== 'object') db.fleet = {};
   ['vehicles', 'drivers', 'costs', 'schedules', 'docs'].forEach(k => { if (!Array.isArray(db.fleet[k])) db.fleet[k] = []; });
@@ -32407,6 +32428,7 @@ function fleetPostCost(c) {
 }
 /** Validate and record a fuel / running cost, then post it to Books. Returns { ok, cost } or { ok:false, error }. */
 function fleetAddCost(o) {
+  if (!fleetCanManage()) return { ok: false, error: roleGateMessage('fleet.manage') };
   const f = ensureFleetDb();
   const v = fleetVehicle(o.vehicleId);
   if (!v) return { ok: false, error: 'Choose a vehicle' };
@@ -32439,6 +32461,8 @@ function fleetAddCost(o) {
   return { ok: true, cost };
 }
 function fleetVoidCost(id, reason) {
+  if (!fleetCanManage()) { toast(roleGateMessage('fleet.manage')); return false; }
+
   const c = ensureFleetDb().costs.find(x => x.id === id);
   if (!c || c.status === 'void') return false;
   if (c.journalId) {
@@ -32450,6 +32474,8 @@ function fleetVoidCost(id, reason) {
   return true;
 }
 function fleetRetryPost(id) {
+  if (!fleetCanManage()) { toast(roleGateMessage('fleet.manage')); return false; }
+
   const c = ensureFleetDb().costs.find(x => x.id === id);
   if (!c || c.status !== 'unposted') return false;
   const ok = !!fleetPostCost(c);
@@ -32531,6 +32557,7 @@ function fleetDownloadReport() {
 }
 /* ---- small form modal ---- */
 function fleetForm(title, fields, values, onSave, saveLabel) {
+  if (!fleetCanManage()) { toast(roleGateMessage('fleet.manage')); return; }
   const m = document.getElementById('fleetModal'); if (!m) return;
   values = values || {};
   document.getElementById('fleetModalTitle').textContent = title;
@@ -32675,8 +32702,10 @@ function fleetRender() {
   const body = document.getElementById('fleetBody'); if (!body) return;
   ensureFleetDb();
   document.querySelectorAll('#fleetTabs [data-fleet-tab]').forEach(b => { const on = b.getAttribute('data-fleet-tab') === _fleetTab; b.classList.toggle('primary', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-  const f = db.fleet, fm = n => money(n);
-  const act = (a, id, label, extra) => '<button type="button" class="button small" data-fa="' + a + '" data-id="' + fleetEsc(id) + '" style="margin-right:4px' + (extra || '') + '">' + label + '</button>';
+    const f = db.fleet, fm = n => money(n);
+  const canM = fleetCanManage();
+  try { document.querySelectorAll('#fleet .dash-hero-actions [data-fa]').forEach(b => { b.style.display = canM ? '' : 'none'; }); } catch (_) {}
+  const act = (a, id, label, extra) => !canM ? '' : '<button type="button" class="button small" data-fa="' + a + '" data-id="' + fleetEsc(id) + '" style="margin-right:4px' + (extra || '') + '">' + label + '</button>';
   let h = '';
   if (_fleetTab === 'overview') {
     const t = fleetToday(), ms = t.slice(0, 8) + '01';
@@ -32733,7 +32762,7 @@ function fleetRender() {
   ['From', 'To'].forEach(k => { const el = document.getElementById('fleetRep' + k); if (el) el.addEventListener('change', () => { _fleetRep[k.toLowerCase()] = el.value; fleetRender(); }); });
 }
 function fleetView() {
-  try { ensureFleetDb(); if (ensureFleetAccounts()) { try { save(); } catch (_) {} } } catch (e) { console.warn('fleet init', e); }
+    try { ensureFleetDb(); if (fleetCanManage() && ensureFleetAccounts()) { try { save(); } catch (_) {} } } catch (e) { console.warn('fleet init', e); }
   if (!_fleetBound) {
     _fleetBound = true;
     const root = document.getElementById('fleet');
@@ -32741,7 +32770,9 @@ function fleetView() {
       const tb = e.target.closest('[data-fleet-tab]');
       if (tb) { _fleetTab = tb.getAttribute('data-fleet-tab'); fleetRender(); return; }
       const b = e.target.closest('[data-fa]'); if (!b) return;
-      const a = b.getAttribute('data-fa'), id = b.getAttribute('data-id') || '', f = ensureFleetDb();
+            const a = b.getAttribute('data-fa'), id = b.getAttribute('data-id') || '', f = ensureFleetDb();
+      if (a !== 'csv' && !fleetCanManage()) { toast(roleGateMessage('fleet.manage')); return; }
+
       if (a === 'addVehicle') fleetOpenVehicle(); else if (a === 'editVehicle') fleetOpenVehicle(id);
       else if (a === 'addDriver') fleetOpenDriver(); else if (a === 'editDriver') fleetOpenDriver(id);
       else if (a === 'addFuel') fleetOpenCost('fuel'); else if (a === 'addCost') fleetOpenCost('service');
