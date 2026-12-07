@@ -4920,7 +4920,30 @@ body:has(.modalback.show) .notif-panel {
       <div id="invPanelCatalog" class="inv-panel" data-inv-panel="catalog" hidden></div>
     </section>
 
-    <section class="view" id="supply_chain">
+    <section class="view" id="fleet">
+    <div class="dash-hero" style="margin-bottom:14px">
+      <div class="dash-hero-text">
+        <div class="dash-greeting">Fleet</div>
+        <h1 class="dash-title">Vehicles &amp; running costs</h1>
+        <p class="dash-sub">Log fuel and repairs once. They post to Books with the vehicle attached.</p>
+      </div>
+      <div class="dash-hero-actions">
+        <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
+        <button class="button primary" type="button" data-fa="addFuel">+ Log fuel</button>
+      </div>
+    </div>
+    <div class="inv-tabs" id="fleetTabs" role="tablist" aria-label="Fleet" style="flex-wrap:wrap">
+      <button type="button" class="inv-tab primary" role="tab" data-fleet-tab="overview">Overview</button>
+      <button type="button" class="inv-tab" role="tab" data-fleet-tab="vehicles">Vehicles</button>
+      <button type="button" class="inv-tab" role="tab" data-fleet-tab="costs">Fuel &amp; costs</button>
+      <button type="button" class="inv-tab" role="tab" data-fleet-tab="service">Service</button>
+      <button type="button" class="inv-tab" role="tab" data-fleet-tab="docs">Documents</button>
+      <button type="button" class="inv-tab" role="tab" data-fleet-tab="report">Cost report</button>
+    </div>
+    <div id="fleetBody"></div>
+  </section>
+
+  <section class="view" id="supply_chain">
       <div class="dash-hero" style="margin-bottom:14px">
         <div class="dash-hero-text">
           <div class="dash-greeting">Supply chain</div>
@@ -7569,6 +7592,17 @@ body:has(.modalback.show) .notif-panel {
     <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
       <button class="button danger" type="button" id="bupConfirm">Reverse posts</button>
       <button class="button" type="button" id="bupCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modalback" id="fleetModal">
+  <div class="modal" style="max-width:min(480px,94vw);width:100%;box-sizing:border-box;overflow-x:hidden;max-height:90vh;overflow-y:auto">
+    <h2 id="fleetModalTitle"></h2>
+    <div id="fleetModalBody"></div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      <button class="button primary" type="button" id="fleetModalSave">Save</button>
+      <button class="button" type="button" id="fleetModalCancel">Cancel</button>
     </div>
   </div>
 </div>
@@ -10351,6 +10385,7 @@ const VIEW_TO_APP = {
   profile: 'profile',
   pos: 'pos',
   supply_chain: 'supply_chain',
+  fleet: 'fleet',
   practice: 'practice'
 };
 
@@ -11519,6 +11554,7 @@ function switchTo(v) {
     chat: ['Team chat', 'Live channels and DMs for your organisation.'],
     approvals: ['Approvals', 'Submit requests, track status, and view receipts — no Books required.'],
     supply_chain: ['Supply chain', 'Reorder board and purchase pipeline across suppliers and shops.'],
+    fleet: ['Fleet', 'Vehicles, fuel, service and documents — costs post to Books by vehicle.'],
     practice: ['Practice', 'Engagements, workpapers, trial balance snapshot, and review notes.'],
     editor: ['Invoice editor', 'Create a clear invoice your client can pay.']
   }[v] || ['invoicedey', ''];
@@ -11528,7 +11564,7 @@ function switchTo(v) {
     document.querySelector('.main')?.classList.toggle('main-eco-focus',
       v === 'dashboard' || v === 'pulse' || v === 'invoices' || v === 'clients' || v === 'suppliers' ||
       v === 'books' || v === 'inventory' || v === 'receipts' || v === 'recurring' || v === 'chat' || v === 'approvals' ||
-      v === 'supply_chain' || v === 'practice');
+      v === 'supply_chain' || v === 'fleet' || v === 'practice');
   } catch (_) {}
   const bottomNav = document.querySelector('.bottom-nav');
   if (bottomNav) {
@@ -11565,6 +11601,7 @@ function switchTo(v) {
   if (v === 'clients') clients();
   if (v === 'suppliers') suppliersDir();
   if (v === 'supply_chain') supplyChainView();
+  if (v === 'fleet') fleetView();
   if (v === 'practice') practiceView();
   try { applyRoleGates(); } catch (_) {}
   if (v === 'profile') profile();
@@ -12124,6 +12161,19 @@ const APP_REGISTRY = [
     defaultInstalled: false,
     comingSoon: true,
     industries: ['logistics', 'distribution']
+  },
+  {
+    id: 'fleet',
+    name: 'Fleet',
+    desc: 'Vehicles & costs',
+    icon: '🚚',
+    tone: 'teal',
+    view: 'fleet',
+    category: 'industry',
+    core: false,
+    defaultInstalled: true,
+    comingSoon: false,
+    industries: ['logistics', 'distribution', 'construction', 'education']
   },
   {
     id: 'supply_chain',
@@ -26932,6 +26982,12 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
     if (l.partyType) row.partyType = String(l.partyType);
     if (l.partyId) row.partyId = String(l.partyId);
     if (l.partyName) row.partyName = String(l.partyName).slice(0, 120);
+    // Analytic tags (e.g. vehicleId) — optional, kept on the line for reporting
+    if (l.tags && typeof l.tags === 'object') {
+      const tg = {};
+      Object.keys(l.tags).slice(0, 6).forEach(k => { const v = l.tags[k]; if (v != null && v !== '') tg[String(k).slice(0, 24)] = String(v).slice(0, 64); });
+      if (Object.keys(tg).length) row.tags = tg;
+    }
     return row;
   }).filter(l => l.accountId && (l.debit > 0 || l.credit > 0));
 
@@ -27009,11 +27065,11 @@ function reverseJournal(journalId, reason, dateOpt) {
     toast(lockCheck.message);
     return null;
   }
-  const lines = (j.lines || []).map(l => ({
+  const lines = (j.lines || []).map(l => Object.assign({
     accountId: l.accountId,
     debit: Number(l.credit) || 0,
     credit: Number(l.debit) || 0
-  }));
+  }, l.tags ? { tags: l.tags } : {}));
   const rev = postJournal({
     date: revDate,
     memo: 'REVERSAL · ' + (j.memo || j.id) + (reason ? ' · ' + reason : ''),
@@ -32283,6 +32339,422 @@ function exportAccountsByTypeCsv() {
   a.click();
   setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) {} }, 500);
   toast('Accounts by type CSV downloaded');
+}
+
+/* ===== Fleet app (v1): vehicles, drivers, fuel & running costs, service schedules, documents, vehicle cost report.
+   Costs post to Books (journal lines carry tags.vehicleId). Data lives in db.fleet (local database). ===== */
+const FLEET_ACCOUNTS = { fuel: '5310', service: '5320', insurance: '5330', other: '5340' };
+const FLEET_COST_TYPES = [
+  ['fuel', 'Fuel', 'fuel'], ['service', 'Service & repairs', 'service'], ['tyres', 'Tyres & batteries', 'service'],
+  ['insurance', 'Insurance', 'insurance'], ['licence', 'Licence & permits', 'insurance'],
+  ['toll', 'Tolls & parking', 'other'], ['other', 'Other', 'other']
+];
+const FLEET_DOC_TYPES = ['Vehicle licence', 'Road worthiness', 'Insurance', 'Proof of ownership', 'Commercial permit', "Driver's licence", 'Other'];
+let _fleetTab = 'overview', _fleetBound = false, _fleetRep = { period: 'month', from: '', to: '' };
+
+function fleetToday() { return (typeof today !== 'undefined' && today) ? today : new Date().toISOString().slice(0, 10); }
+function fleetEsc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+function fleetIsDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
+function fleetDaysUntil(d) { return Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(fleetToday() + 'T12:00:00Z')) / 86400000); }
+function fleetAddMonths(d, n) { const x = new Date(d + 'T12:00:00Z'); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 10); }
+function ensureFleetDb() {
+  if (!db.fleet || typeof db.fleet !== 'object') db.fleet = {};
+  ['vehicles', 'drivers', 'costs', 'schedules', 'docs'].forEach(k => { if (!Array.isArray(db.fleet[k])) db.fleet[k] = []; });
+  return db.fleet;
+}
+function ensureFleetAccounts() {
+  ensureBooksDb();
+  if (!Array.isArray(db.coaExtra)) db.coaExtra = [];
+  const defs = [['5310', 'Fuel & oil'], ['5320', 'Vehicle repairs & maintenance'], ['5330', 'Vehicle insurance, licences & permits'], ['5340', 'Tolls, parking & other vehicle costs']];
+  let added = false;
+  defs.forEach(([id, name]) => {
+    if (!db.coaExtra.some(a => a && String(a.id) === id)) { db.coaExtra.push({ id, name, type: 'expense', statement: 'pl', fsLine: 'operating_expense', cfSection: 'operating' }); added = true; }
+  });
+  return added;
+}
+function fleetVehicle(id) { return ensureFleetDb().vehicles.find(v => v.id === id) || null; }
+function fleetVName(v) { return v ? (v.reg + (v.make ? ' · ' + v.make + (v.model ? ' ' + v.model : '') : '')) : '—'; }
+function fleetKm(vid) {
+  const f = ensureFleetDb(); const v = fleetVehicle(vid);
+  let m = v ? (Number(v.odometer) || 0) : 0;
+  f.costs.forEach(c => { if (c.vehicleId === vid && c.status !== 'void' && Number(c.odometer) > m) m = Number(c.odometer); });
+  return m;
+}
+function fleetPayAccounts() {
+  const skip = new Set(['1100', '1200', '1300', '1500']);
+  return getCoa().filter(a => a.type === 'asset' && !skip.has(String(a.id)));
+}
+function fleetCostAccount(type) {
+  const row = FLEET_COST_TYPES.find(t => t[0] === type);
+  return FLEET_ACCOUNTS[row ? row[2] : 'other'];
+}
+function fleetPostCost(c) {
+  ensureFleetAccounts();
+  const v = fleetVehicle(c.vehicleId);
+  const tl = (FLEET_COST_TYPES.find(t => t[0] === c.type) || [0, 'Cost'])[1];
+  const tags = { vehicleId: c.vehicleId };
+  const memo = tl + ' · ' + (v ? v.reg : 'vehicle') + (c.supplierName ? ' · ' + c.supplierName : '') + (c.ref ? ' · ' + c.ref : '');
+  const j = postJournal({
+    date: c.date, memo, source: 'fleet_cost', sourceKey: 'j:fleet:' + c.id,
+    lines: [
+      { accountId: fleetCostAccount(c.type), debit: c.amount, credit: 0, tags },
+      { accountId: c.payFrom, debit: 0, credit: c.amount, tags }
+    ]
+  });
+  if (!j) { c.status = 'unposted'; return null; }
+  c.journalId = j.id; c.status = 'posted';
+  return j;
+}
+/** Validate and record a fuel / running cost, then post it to Books. Returns { ok, cost } or { ok:false, error }. */
+function fleetAddCost(o) {
+  const f = ensureFleetDb();
+  const v = fleetVehicle(o.vehicleId);
+  if (!v) return { ok: false, error: 'Choose a vehicle' };
+  if (!fleetIsDate(o.date)) return { ok: false, error: 'Enter a valid date' };
+  if (!FLEET_COST_TYPES.some(t => t[0] === o.type)) return { ok: false, error: 'Choose a cost type' };
+  const litres = Number(o.litres) || 0, price = Number(o.price) || 0;
+  let amount = Number(o.amount) || 0;
+  if (!(amount > 0) && litres > 0 && price > 0) amount = Math.round(litres * price * 100) / 100;
+  if (!(amount > 0)) return { ok: false, error: 'Enter the amount' };
+  if (!fleetPayAccounts().some(a => a.id === String(o.payFrom))) return { ok: false, error: 'Choose a cash or bank account to pay from' };
+  const odo = Number(o.odometer) || 0;
+  if (odo > 0) {
+    let prev = 0;
+    f.costs.forEach(c => { if (c.vehicleId === v.id && c.status !== 'void' && c.date <= o.date && Number(c.odometer) > prev) prev = Number(c.odometer); });
+    if (odo < prev) return { ok: false, error: 'Odometer (' + odo + ') is lower than the previous reading (' + prev + ')' };
+  }
+  const cost = {
+    id: crypto.randomUUID(), type: o.type, vehicleId: v.id, date: o.date, amount: Math.round(amount * 100) / 100,
+    litres: litres || null, price: price || (litres > 0 ? Math.round((amount / litres) * 100) / 100 : null),
+    odometer: odo || null, supplierName: String(o.supplier || '').trim().slice(0, 80), payFrom: String(o.payFrom),
+    ref: String(o.ref || '').trim().slice(0, 60), note: String(o.note || '').trim().slice(0, 200),
+    status: 'unposted', journalId: null, createdAt: new Date().toISOString()
+  };
+  const sup = (db.suppliers || []).find(s => s && String(s.name || '').toLowerCase() === cost.supplierName.toLowerCase());
+  if (sup) cost.supplierId = sup.id;
+  f.costs.push(cost);
+  if (odo > (Number(v.odometer) || 0)) v.odometer = odo;
+  fleetPostCost(cost);
+  try { save(); } catch (_) {}
+  return { ok: true, cost };
+}
+function fleetVoidCost(id, reason) {
+  const c = ensureFleetDb().costs.find(x => x.id === id);
+  if (!c || c.status === 'void') return false;
+  if (c.journalId) {
+    const j = (db.journals || []).find(x => x.id === c.journalId);
+    if (j && !j.reversed && !reverseJournal(j.id, 'Fleet cost voided' + (reason ? ' · ' + reason : ''), fleetToday())) return false;
+  }
+  c.status = 'void'; c.voidedAt = new Date().toISOString();
+  try { save(); } catch (_) {}
+  return true;
+}
+function fleetRetryPost(id) {
+  const c = ensureFleetDb().costs.find(x => x.id === id);
+  if (!c || c.status !== 'unposted') return false;
+  const ok = !!fleetPostCost(c);
+  try { save(); } catch (_) {}
+  return ok;
+}
+function fleetDocStatus(expiry) {
+  if (!fleetIsDate(expiry)) return { k: 'none', label: 'No expiry', days: null };
+  const d = fleetDaysUntil(expiry);
+  if (d < 0) return { k: 'overdue', label: 'Expired ' + (-d) + 'd ago', days: d };
+  if (d <= 30) return { k: 'due', label: 'Due in ' + d + 'd', days: d };
+  return { k: 'ok', label: 'Valid · ' + d + 'd', days: d };
+}
+function fleetAllDocs() {
+  const f = ensureFleetDb(); const rows = [];
+  f.docs.forEach(d => {
+    const own = d.ownerType === 'driver' ? f.drivers.find(x => x.id === d.ownerId) : f.vehicles.find(x => x.id === d.ownerId);
+    rows.push({ id: d.id, doc: d, owner: own ? (d.ownerType === 'driver' ? own.name : own.reg) : '—', ownerType: d.ownerType, type: d.type, number: d.number || '', expiry: d.expiry, st: fleetDocStatus(d.expiry), editable: true });
+  });
+  f.drivers.forEach(dr => { if (dr.licenceExpiry) rows.push({ id: 'drv-' + dr.id, owner: dr.name, ownerType: 'driver', type: "Driver's licence", number: dr.licenceNo || '', expiry: dr.licenceExpiry, st: fleetDocStatus(dr.licenceExpiry), editable: false }); });
+  rows.sort((a, b) => (a.st.days == null ? 9e9 : a.st.days) - (b.st.days == null ? 9e9 : b.st.days));
+  return rows;
+}
+function fleetScheduleStatus(s) {
+  const km = fleetKm(s.vehicleId);
+  let remKm = null, remDays = null;
+  if (Number(s.everyKm) > 0) remKm = (Number(s.lastKm) || 0) + Number(s.everyKm) - km;
+  if (Number(s.everyMonths) > 0 && fleetIsDate(s.lastDate)) remDays = fleetDaysUntil(fleetAddMonths(s.lastDate, Number(s.everyMonths)));
+  let k = 'ok';
+  if ((remKm != null && remKm <= 0) || (remDays != null && remDays < 0)) k = 'overdue';
+  else if ((remKm != null && remKm <= Math.max(500, Number(s.everyKm) * 0.1)) || (remDays != null && remDays <= 14)) k = 'due';
+  const parts = [];
+  if (remKm != null) parts.push(remKm <= 0 ? (-remKm) + ' km over' : remKm + ' km left');
+  if (remDays != null) parts.push(remDays < 0 ? (-remDays) + ' d over' : remDays + ' d left');
+  return { k, label: parts.join(' · ') || 'Set an interval', remKm, remDays };
+}
+function fleetPeriodRange(p) {
+  const t = fleetToday(), y = +t.slice(0, 4), m = +t.slice(5, 7);
+  const pad = n => String(n).padStart(2, '0'), last = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  if (p.period === 'last') { const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y; return { from: py + '-' + pad(pm) + '-01', to: py + '-' + pad(pm) + '-' + last(py, pm) }; }
+  if (p.period === 'quarter') { const qs = Math.floor((m - 1) / 3) * 3 + 1; return { from: y + '-' + pad(qs) + '-01', to: y + '-' + pad(qs + 2) + '-' + last(y, qs + 2) }; }
+  if (p.period === 'year') return { from: y + '-01-01', to: y + '-12-31' };
+  if (p.period === 'custom') return { from: p.from, to: p.to };
+  return { from: y + '-' + pad(m) + '-01', to: y + '-' + pad(m) + '-' + last(y, m) };
+}
+function fleetReportRows(from, to) {
+  const f = ensureFleetDb(); const rows = [];
+  f.vehicles.forEach(v => {
+    const all = f.costs.filter(c => c.vehicleId === v.id && c.status !== 'void');
+    const cs = all.filter(c => c.date >= from && c.date <= to);
+    const sum = ts => cs.filter(c => ts.includes(c.type)).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    const fuel = sum(['fuel']), service = sum(['service', 'tyres']), other = sum(['insurance', 'licence', 'toll', 'other']);
+    const odos = cs.map(c => Number(c.odometer) || 0).filter(x => x > 0);
+    const before = all.filter(c => c.date < from).map(c => Number(c.odometer) || 0).filter(x => x > 0);
+    const startOdo = before.length ? Math.max(...before) : (odos.length ? Math.min(...odos) : 0);
+    const km = odos.length ? Math.max(0, Math.max(...odos) - startOdo) : 0;
+    const fills = cs.filter(c => c.type === 'fuel' && Number(c.litres) > 0).sort((a, b) => (a.date + (a.odometer || 0)).localeCompare(b.date + (b.odometer || 0), undefined, { numeric: true }));
+    const litres = fills.reduce((s, c) => s + Number(c.litres), 0);
+    const effL = before.length ? litres : (fills.length > 1 ? litres - Number(fills[0].litres) : 0);
+    const total = fuel + service + other;
+    rows.push({ id: v.id, name: fleetVName(v), fuel, service, other, total, km, litres, costPerKm: km > 0 ? total / km : null, kmPerL: (km > 0 && effL > 0) ? km / effL : null, entries: cs.length });
+  });
+  return rows;
+}
+function fleetReportCsv() {
+  const r = fleetPeriodRange(_fleetRep); const rows = fleetReportRows(r.from, r.to);
+  const esc = v => { const s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const n2 = v => v == null ? '' : (Math.round(v * 100) / 100).toFixed(2);
+  const out = [['Report', 'Fleet cost by vehicle'], ['Period', r.from + ' to ' + r.to], [], ['Vehicle', 'Fuel', 'Service & repairs', 'Other', 'Total', 'Km driven', 'Litres', 'Cost per km', 'Km per litre']];
+  rows.forEach(x => out.push([x.name, n2(x.fuel), n2(x.service), n2(x.other), n2(x.total), x.km, x.litres || '', n2(x.costPerKm), n2(x.kmPerL)]));
+  return '\ufeff' + out.map(r => r.map(esc).join(',')).join('\n');
+}
+function fleetDownloadReport() {
+  const r = fleetPeriodRange(_fleetRep);
+  const blob = new Blob([fleetReportCsv()], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'fleet-cost-by-vehicle-' + r.from + '_' + r.to + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) {} }, 500);
+  toast('Fleet report CSV downloaded');
+}
+/* ---- small form modal ---- */
+function fleetForm(title, fields, values, onSave, saveLabel) {
+  const m = document.getElementById('fleetModal'); if (!m) return;
+  values = values || {};
+  document.getElementById('fleetModalTitle').textContent = title;
+  const body = document.getElementById('fleetModalBody');
+  body.innerHTML = fields.map(fd => {
+    const id = 'ff_' + fd.k, val = values[fd.k] != null ? values[fd.k] : (fd.def != null ? fd.def : '');
+    let inp;
+    if (fd.type === 'select') inp = '<select id="' + id + '">' + (fd.options || []).map(o => '<option value="' + fleetEsc(o[0]) + '"' + (String(o[0]) === String(val) ? ' selected' : '') + '>' + fleetEsc(o[1]) + '</option>').join('') + '</select>';
+    else if (fd.type === 'textarea') inp = '<textarea id="' + id + '" rows="2" style="width:100%;box-sizing:border-box">' + fleetEsc(val) + '</textarea>';
+    else inp = '<input id="' + id + '" type="' + (fd.type || 'text') + '" value="' + fleetEsc(val) + '"' + (fd.step ? ' step="' + fd.step + '"' : '') + (fd.ph ? ' placeholder="' + fleetEsc(fd.ph) + '"' : '') + (fd.list ? ' list="' + fd.list + '"' : '') + ' style="max-width:100%;box-sizing:border-box">';
+    return '<div class="field"><label>' + fleetEsc(fd.label) + (fd.req ? ' *' : '') + '</label>' + inp + (fd.hint ? '<div style="font-size:11px;color:var(--muted);margin-top:3px">' + fleetEsc(fd.hint) + '</div>' : '') + '</div>';
+  }).join('') + '<datalist id="fleetSupList">' + (db.suppliers || []).map(s => '<option value="' + fleetEsc(s.name) + '">').join('') + '</datalist>';
+  const saveBtn = document.getElementById('fleetModalSave'); saveBtn.textContent = saveLabel || 'Save';
+  saveBtn.onclick = () => {
+    const vals = {};
+    for (const fd of fields) {
+      const el = document.getElementById('ff_' + fd.k); vals[fd.k] = el ? el.value : '';
+      if (fd.req && !String(vals[fd.k]).trim()) { toast(fd.label + ' is required'); el && el.focus(); return; }
+    }
+    const err = onSave(vals);
+    if (err) { toast(typeof err === 'string' ? err : 'Could not save'); return; }
+    hideModal('fleetModal'); fleetRender();
+  };
+  document.getElementById('fleetModalCancel').onclick = () => hideModal('fleetModal');
+  showModal('fleetModal');
+}
+function fleetVehicleOptions(activeOnly) {
+  return ensureFleetDb().vehicles.filter(v => !activeOnly || v.status !== 'sold').map(v => [v.id, fleetVName(v)]);
+}
+function fleetOpenVehicle(id) {
+  const f = ensureFleetDb(); const v = id ? fleetVehicle(id) : null;
+  fleetForm(v ? 'Edit vehicle' : 'Add vehicle', [
+    { k: 'reg', label: 'Registration number', req: true, ph: 'e.g. LSD-123AB' },
+    { k: 'make', label: 'Make' }, { k: 'model', label: 'Model' }, { k: 'year', label: 'Year', type: 'number' },
+    { k: 'vtype', label: 'Type', type: 'select', options: ['Car', 'Van', 'Truck', 'Bus', 'Motorcycle', 'Tricycle', 'Other'].map(x => [x, x]) },
+    { k: 'fuelType', label: 'Fuel', type: 'select', options: ['Petrol', 'Diesel', 'CNG', 'Electric', 'Hybrid'].map(x => [x, x]) },
+    { k: 'tank', label: 'Tank size (litres)', type: 'number' }, { k: 'odometer', label: 'Current odometer (km)', type: 'number' },
+    { k: 'driverId', label: 'Assigned driver', type: 'select', options: [['', '— none —']].concat(f.drivers.map(d => [d.id, d.name])) },
+    { k: 'status', label: 'Status', type: 'select', options: [['active', 'Active'], ['workshop', 'In workshop'], ['parked', 'Parked'], ['sold', 'Sold / retired']] },
+    { k: 'notes', label: 'Notes', type: 'textarea' }
+  ], v ? Object.assign({}, v) : { vtype: 'Car', fuelType: 'Petrol', status: 'active' }, vals => {
+    const reg = vals.reg.trim().toUpperCase();
+    if (f.vehicles.some(x => x.id !== (v && v.id) && x.reg === reg)) return 'A vehicle with this registration already exists';
+    const row = { reg, make: vals.make.trim(), model: vals.model.trim(), year: Number(vals.year) || null, vtype: vals.vtype, fuelType: vals.fuelType, tank: Number(vals.tank) || null, odometer: Number(vals.odometer) || 0, driverId: vals.driverId || '', status: vals.status, notes: vals.notes.trim() };
+    if (v) Object.assign(v, row); else f.vehicles.push(Object.assign({ id: crypto.randomUUID(), createdAt: new Date().toISOString() }, row));
+    try { save(); } catch (_) {}
+    return '';
+  });
+}
+function fleetOpenDriver(id) {
+  const f = ensureFleetDb(); const d = id ? f.drivers.find(x => x.id === id) : null;
+  fleetForm(d ? 'Edit driver' : 'Add driver', [
+    { k: 'name', label: 'Name', req: true }, { k: 'phone', label: 'Phone' },
+    { k: 'licenceNo', label: "Driver's licence number" }, { k: 'licenceExpiry', label: "Licence expiry", type: 'date' }
+  ], d ? Object.assign({}, d) : {}, vals => {
+    const row = { name: vals.name.trim(), phone: vals.phone.trim(), licenceNo: vals.licenceNo.trim(), licenceExpiry: vals.licenceExpiry || '' };
+    if (d) Object.assign(d, row); else f.drivers.push(Object.assign({ id: crypto.randomUUID() }, row));
+    try { save(); } catch (_) {}
+    return '';
+  });
+}
+function fleetOpenCost(type) {
+  ensureFleetDb(); ensureFleetAccounts();
+  if (!fleetVehicleOptions(true).length) { toast('Add a vehicle first'); return; }
+  const pay = fleetPayAccounts().map(a => [a.id, a.id + ' · ' + a.name]);
+  fleetForm(type === 'fuel' ? 'Log fuel' : 'Log cost', [
+    { k: 'type', label: 'Type', type: 'select', options: FLEET_COST_TYPES.map(t => [t[0], t[1]]), def: type || 'fuel' },
+    { k: 'vehicleId', label: 'Vehicle', type: 'select', req: true, options: fleetVehicleOptions(true) },
+    { k: 'date', label: 'Date', type: 'date', req: true, def: fleetToday() },
+    { k: 'amount', label: 'Amount', type: 'number', step: '0.01', hint: 'Leave empty for fuel to use litres × price' },
+    { k: 'litres', label: 'Litres (fuel)', type: 'number', step: '0.01' }, { k: 'price', label: 'Price per litre (fuel)', type: 'number', step: '0.01' },
+    { k: 'odometer', label: 'Odometer (km)', type: 'number' },
+    { k: 'supplier', label: 'Supplier / station / garage', list: 'fleetSupList' },
+    { k: 'payFrom', label: 'Paid from', type: 'select', req: true, options: pay, def: '1000' },
+    { k: 'ref', label: 'Receipt / reference' }, { k: 'note', label: 'Note' }
+  ], {}, vals => { const r = fleetAddCost(vals); if (!r.ok) return r.error; if (r.cost.status !== 'posted') toast('Saved, but not posted to Books yet (check the period lock). Use Retry post.'); else toast('Saved and posted to Books'); return ''; }, 'Save & post');
+}
+function fleetOpenSchedule(id) {
+  const f = ensureFleetDb(); const s = id ? f.schedules.find(x => x.id === id) : null;
+  fleetForm(s ? 'Edit service schedule' : 'Add service schedule', [
+    { k: 'vehicleId', label: 'Vehicle', type: 'select', req: true, options: fleetVehicleOptions(true) },
+    { k: 'task', label: 'Task', req: true, ph: 'e.g. Oil change' },
+    { k: 'everyKm', label: 'Every (km)', type: 'number' }, { k: 'everyMonths', label: 'Every (months)', type: 'number' },
+    { k: 'lastDate', label: 'Last done (date)', type: 'date' }, { k: 'lastKm', label: 'Last done at (km)', type: 'number' }
+  ], s ? Object.assign({}, s) : {}, vals => {
+    if (!(Number(vals.everyKm) > 0) && !(Number(vals.everyMonths) > 0)) return 'Set an interval in km, months or both';
+    const row = { vehicleId: vals.vehicleId, task: vals.task.trim(), everyKm: Number(vals.everyKm) || 0, everyMonths: Number(vals.everyMonths) || 0, lastDate: vals.lastDate || '', lastKm: Number(vals.lastKm) || 0 };
+    if (s) Object.assign(s, row); else f.schedules.push(Object.assign({ id: crypto.randomUUID() }, row));
+    try { save(); } catch (_) {}
+    return '';
+  });
+}
+function fleetOpenDone(id) {
+  const f = ensureFleetDb(); const s = f.schedules.find(x => x.id === id); if (!s) return;
+  const pay = fleetPayAccounts().map(a => [a.id, a.id + ' · ' + a.name]);
+  fleetForm('Mark done · ' + s.task, [
+    { k: 'date', label: 'Date done', type: 'date', req: true, def: fleetToday() },
+    { k: 'odometer', label: 'Odometer (km)', type: 'number', def: fleetKm(s.vehicleId) || '' },
+    { k: 'amount', label: 'Cost (optional)', type: 'number', step: '0.01', hint: 'If entered, it is posted to Books against this vehicle' },
+    { k: 'supplier', label: 'Garage / supplier', list: 'fleetSupList' },
+    { k: 'payFrom', label: 'Paid from', type: 'select', options: pay, def: '1000' }
+  ], {}, vals => {
+    if (Number(vals.amount) > 0) {
+      const r = fleetAddCost({ type: 'service', vehicleId: s.vehicleId, date: vals.date, amount: vals.amount, odometer: vals.odometer, supplier: vals.supplier, payFrom: vals.payFrom, ref: s.task });
+      if (!r.ok) return r.error;
+    }
+    s.lastDate = vals.date; s.lastKm = Number(vals.odometer) || fleetKm(s.vehicleId);
+    const v = fleetVehicle(s.vehicleId); if (v && s.lastKm > (Number(v.odometer) || 0)) v.odometer = s.lastKm;
+    try { save(); } catch (_) {}
+    return '';
+  }, 'Mark done');
+}
+function fleetOpenDoc(id) {
+  const f = ensureFleetDb(); const d = id ? f.docs.find(x => x.id === id) : null;
+  const owners = f.vehicles.map(v => ['vehicle:' + v.id, 'Vehicle · ' + fleetVName(v)]).concat(f.drivers.map(x => ['driver:' + x.id, 'Driver · ' + x.name]));
+  if (!owners.length) { toast('Add a vehicle or driver first'); return; }
+  fleetForm(d ? 'Edit document' : 'Add document', [
+    { k: 'owner', label: 'Belongs to', type: 'select', req: true, options: owners },
+    { k: 'type', label: 'Document', type: 'select', options: FLEET_DOC_TYPES.map(x => [x, x]) },
+    { k: 'number', label: 'Number / reference' }, { k: 'issue', label: 'Issued', type: 'date' }, { k: 'expiry', label: 'Expires', type: 'date', req: true }, { k: 'note', label: 'Note' }
+  ], d ? Object.assign({ owner: d.ownerType + ':' + d.ownerId }, d) : {}, vals => {
+    const [ot, oid] = vals.owner.split(':');
+    const row = { ownerType: ot, ownerId: oid, type: vals.type, number: vals.number.trim(), issue: vals.issue || '', expiry: vals.expiry, note: vals.note.trim() };
+    if (d) Object.assign(d, row); else f.docs.push(Object.assign({ id: crypto.randomUUID() }, row));
+    try { save(); } catch (_) {}
+    return '';
+  });
+}
+/* ---- rendering ---- */
+function fleetBadge(k, label) {
+  const c = { overdue: ['#fee2e2', '#991b1b'], due: ['#fef3c7', '#92400e'], ok: ['#dcfce7', '#166534'], none: ['#e5e7eb', '#374151'], void: ['#e5e7eb', '#6b7280'], unposted: ['#fef3c7', '#92400e'], posted: ['#dcfce7', '#166534'] }[k] || ['#e5e7eb', '#374151'];
+  return '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:' + c[0] + ';color:' + c[1] + ';white-space:nowrap">' + fleetEsc(label) + '</span>';
+}
+function fleetCard(label, value, sub) {
+  return '<div style="border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--panel-2,transparent)"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:700">' + fleetEsc(label) + '</div><div style="font-size:22px;font-weight:800;margin-top:4px">' + value + '</div>' + (sub ? '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + sub + '</div>' : '') + '</div>';
+}
+function fleetTable(head, rows, empty) {
+  if (!rows.length) return '<p class="section-sub" style="margin:8px 0">' + fleetEsc(empty) + '</p>';
+  return '<div style="overflow-x:auto;max-width:100%"><table class="table"><thead><tr>' + head.map((h, i) => '<th' + (h[0] === '#' ? ' class="right"' : '') + '>' + fleetEsc(h.replace(/^#/, '')) + '</th>').join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+}
+function fleetRender() {
+  const body = document.getElementById('fleetBody'); if (!body) return;
+  ensureFleetDb();
+  document.querySelectorAll('#fleetTabs [data-fleet-tab]').forEach(b => { const on = b.getAttribute('data-fleet-tab') === _fleetTab; b.classList.toggle('primary', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  const f = db.fleet, fm = n => money(n);
+  const act = (a, id, label, extra) => '<button type="button" class="button small" data-fa="' + a + '" data-id="' + fleetEsc(id) + '" style="margin-right:4px' + (extra || '') + '">' + label + '</button>';
+  let h = '';
+  if (_fleetTab === 'overview') {
+    const t = fleetToday(), ms = t.slice(0, 8) + '01';
+    const month = f.costs.filter(c => c.status !== 'void' && c.date >= ms && c.date <= t);
+    const fuelM = month.filter(c => c.type === 'fuel').reduce((s, c) => s + c.amount, 0), runM = month.reduce((s, c) => s + c.amount, 0);
+    const docs = fleetAllDocs().filter(d => d.st.k === 'overdue' || d.st.k === 'due');
+    const svc = f.schedules.map(s => ({ s, st: fleetScheduleStatus(s) })).filter(x => x.st.k !== 'ok');
+    const unposted = f.costs.filter(c => c.status === 'unposted').length;
+    h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px">' +
+      fleetCard('Active vehicles', f.vehicles.filter(v => v.status === 'active').length, f.vehicles.length + ' in register') +
+      fleetCard('Fuel this month', fm(fuelM)) + fleetCard('Running cost this month', fm(runM)) +
+      fleetCard('Documents to renew', docs.length, docs.filter(d => d.st.k === 'overdue').length + ' expired') +
+      fleetCard('Services due', svc.length, svc.filter(x => x.st.k === 'overdue').length + ' overdue') + '</div>';
+    if (unposted) h += '<div class="insight" style="margin-bottom:12px;color:#92400e">' + unposted + ' cost(s) are saved but not posted to Books (period lock?). Open the Costs tab and use Retry post.</div>';
+    if (!f.vehicles.length) h += '<div class="insight"><b>Start here:</b> add your first vehicle, then log fuel. Each cost posts to Books with the vehicle attached.<div style="margin-top:8px">' + act('addVehicle', '', '+ Add vehicle') + '</div></div>';
+    h += '<div class="insight" style="margin-bottom:12px"><h3 style="margin:0 0 6px">Needs attention</h3>' + fleetTable(['Item', 'Vehicle / driver', 'Status'],
+      docs.map(d => '<tr><td>' + fleetEsc(d.type) + (d.number ? ' · ' + fleetEsc(d.number) : '') + '</td><td>' + fleetEsc(d.owner) + '</td><td>' + fleetBadge(d.st.k, d.st.label) + '</td></tr>')
+        .concat(svc.map(x => '<tr><td>' + fleetEsc(x.s.task) + '</td><td>' + fleetEsc(fleetVName(fleetVehicle(x.s.vehicleId))) + '</td><td>' + fleetBadge(x.st.k, x.st.label) + '</td></tr>')), 'Nothing due. Documents and services are up to date.') + '</div>';
+    const r = fleetPeriodRange({ period: 'month' }), rows = fleetReportRows(r.from, r.to).filter(x => x.total > 0);
+    h += '<div class="insight"><h3 style="margin:0 0 6px">This month by vehicle</h3>' + fleetTable(['Vehicle', '#Fuel', '#Service', '#Other', '#Total', '#Cost/km'], rows.map(x => '<tr><td>' + fleetEsc(x.name) + '</td><td class="right">' + fm(x.fuel) + '</td><td class="right">' + fm(x.service) + '</td><td class="right">' + fm(x.other) + '</td><td class="right"><b>' + fm(x.total) + '</b></td><td class="right">' + (x.costPerKm != null ? fm(x.costPerKm) : '') + '</td></tr>'), 'No costs logged this month.') + '</div>';
+  } else if (_fleetTab === 'vehicles') {
+    h += '<div class="insight" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Vehicles</h3>' + act('addVehicle', '', '+ Add vehicle') + '</div>' +
+      fleetTable(['Vehicle', 'Type', 'Driver', '#Odometer', 'Status', ''], f.vehicles.map(v => { const d = f.drivers.find(x => x.id === v.driverId); return '<tr><td><b>' + fleetEsc(v.reg) + '</b><div style="font-size:12px;color:var(--muted)">' + fleetEsc([v.make, v.model, v.year].filter(Boolean).join(' ')) + '</div></td><td>' + fleetEsc(v.vtype || '') + ' · ' + fleetEsc(v.fuelType || '') + '</td><td>' + fleetEsc(d ? d.name : '') + '</td><td class="right">' + fleetKm(v.id).toLocaleString() + ' km</td><td>' + fleetBadge(v.status === 'active' ? 'ok' : (v.status === 'sold' ? 'none' : 'due'), ({ active: 'Active', workshop: 'In workshop', parked: 'Parked', sold: 'Sold' })[v.status] || v.status) + '</td><td>' + act('editVehicle', v.id, 'Edit') + '</td></tr>'; }), 'No vehicles yet.') + '</div>';
+    h += '<div class="insight"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Drivers</h3>' + act('addDriver', '', '+ Add driver') + '</div>' +
+      fleetTable(['Driver', 'Phone', 'Licence', 'Expiry', ''], f.drivers.map(d => '<tr><td>' + fleetEsc(d.name) + '</td><td>' + fleetEsc(d.phone) + '</td><td>' + fleetEsc(d.licenceNo) + '</td><td>' + (d.licenceExpiry ? fleetBadge(fleetDocStatus(d.licenceExpiry).k, d.licenceExpiry) : '') + '</td><td>' + act('editDriver', d.id, 'Edit') + '</td></tr>'), 'No drivers yet.') + '</div>';
+  } else if (_fleetTab === 'costs') {
+    const rows = f.costs.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 200).map(c => {
+      const v = fleetVehicle(c.vehicleId), tl = (FLEET_COST_TYPES.find(t => t[0] === c.type) || [0, c.type])[1];
+      const flags = []; if (c.type === 'fuel' && v && v.tank && c.litres > v.tank) flags.push('⚠ above tank size');
+      return '<tr' + (c.status === 'void' ? ' style="opacity:.5"' : '') + '><td>' + fleetEsc(c.date) + '</td><td>' + fleetEsc(v ? v.reg : '—') + '</td><td>' + fleetEsc(tl) + (c.litres ? '<div style="font-size:12px;color:var(--muted)">' + c.litres + ' L' + (c.price ? ' @ ' + fm(c.price) : '') + '</div>' : '') + '</td><td>' + fleetEsc(c.supplierName) + (c.ref ? '<div style="font-size:12px;color:var(--muted)">' + fleetEsc(c.ref) + '</div>' : '') + '</td><td class="right">' + (c.odometer ? Number(c.odometer).toLocaleString() : '') + '</td><td class="right">' + fm(c.amount) + '</td><td>' + fleetBadge(c.status, c.status === 'posted' ? 'In Books' : (c.status === 'void' ? 'Voided' : 'Not posted')) + (flags.length ? '<div style="font-size:11px;color:#92400e">' + flags.join(' · ') + '</div>' : '') + '</td><td>' + (c.status === 'unposted' ? act('retry', c.id, 'Retry post') : '') + (c.status !== 'void' ? act('void', c.id, 'Void', ';color:#991b1b') : '') + '</td></tr>';
+    });
+    h += '<div class="insight"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Fuel &amp; costs</h3><div>' + act('addFuel', '', '+ Fuel') + act('addCost', '', '+ Other cost') + '</div></div>' +
+      '<p class="section-sub" style="margin:6px 0">Every entry posts to Books against the vehicle. Posted entries cannot be edited: void and re-enter (the reversal is dated today).</p>' +
+      fleetTable(['Date', 'Vehicle', 'Type', 'Supplier', '#Odometer', '#Amount', 'Books', ''], rows, 'No costs logged yet.') + '</div>';
+  } else if (_fleetTab === 'service') {
+    const rows = f.schedules.map(s => { const st = fleetScheduleStatus(s), v = fleetVehicle(s.vehicleId); return '<tr><td>' + fleetEsc(s.task) + '</td><td>' + fleetEsc(v ? v.reg : '—') + '</td><td>' + (s.everyKm ? s.everyKm.toLocaleString() + ' km ' : '') + (s.everyMonths ? s.everyMonths + ' mo' : '') + '</td><td>' + (s.lastDate ? fleetEsc(s.lastDate) : '') + (s.lastKm ? ' · ' + s.lastKm.toLocaleString() + ' km' : '') + '</td><td>' + fleetBadge(st.k, st.label) + '</td><td>' + act('done', s.id, 'Mark done') + act('editSched', s.id, 'Edit') + act('delSched', s.id, 'Delete', ';color:#991b1b') + '</td></tr>'; });
+    h += '<div class="insight"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Service schedules</h3>' + act('addSched', '', '+ Add schedule') + '</div>' + fleetTable(['Task', 'Vehicle', 'Interval', 'Last done', 'Status', ''], rows, 'No schedules yet. Add oil change, tyres, brakes with a km and/or month interval.') + '</div>';
+  } else if (_fleetTab === 'docs') {
+    const rows = fleetAllDocs().map(d => '<tr><td>' + fleetEsc(d.type) + (d.number ? '<div style="font-size:12px;color:var(--muted)">' + fleetEsc(d.number) + '</div>' : '') + '</td><td>' + fleetEsc(d.owner) + '</td><td>' + fleetEsc(d.expiry || '') + '</td><td>' + fleetBadge(d.st.k, d.st.label) + '</td><td>' + (d.editable ? act('editDoc', d.id, 'Edit') + act('delDoc', d.id, 'Delete', ';color:#991b1b') : '<span style="font-size:12px;color:var(--muted)">from driver record</span>') + '</td></tr>');
+    h += '<div class="insight"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Documents &amp; compliance</h3>' + act('addDoc', '', '+ Add document') + '</div><p class="section-sub" style="margin:6px 0">Soonest expiry first. Items due within 30 days or expired also show on Overview.</p>' + fleetTable(['Document', 'Belongs to', 'Expires', 'Status', ''], rows, 'No documents yet.') + '</div>';
+  } else if (_fleetTab === 'report') {
+    const rg = fleetPeriodRange(_fleetRep), rows = fleetReportRows(rg.from, rg.to);
+    const tot = rows.reduce((a, x) => { a.fuel += x.fuel; a.service += x.service; a.other += x.other; a.total += x.total; a.km += x.km; return a; }, { fuel: 0, service: 0, other: 0, total: 0, km: 0 });
+    h += '<div class="insight"><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px"><div class="field" style="margin:0"><label>Period</label><select id="fleetRepPeriod">' + [['month', 'This month'], ['last', 'Last month'], ['quarter', 'This quarter'], ['year', 'This year'], ['custom', 'Custom range']].map(o => '<option value="' + o[0] + '"' + (o[0] === _fleetRep.period ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div>' +
+      (_fleetRep.period === 'custom' ? '<div class="field" style="margin:0"><label>From</label><input type="date" id="fleetRepFrom" value="' + fleetEsc(_fleetRep.from) + '"></div><div class="field" style="margin:0"><label>To</label><input type="date" id="fleetRepTo" value="' + fleetEsc(_fleetRep.to) + '"></div>' : '') +
+      '<button type="button" class="button small primary" data-fa="csv" style="min-height:40px">Export CSV</button></div>' +
+      '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">' + fleetEsc(rg.from) + ' → ' + fleetEsc(rg.to) + ' · voided entries excluded</div>' +
+      fleetTable(['Vehicle', '#Fuel', '#Service & repairs', '#Other', '#Total', '#Km driven', '#Cost / km', '#Km / litre'], rows.map(x => '<tr><td>' + fleetEsc(x.name) + '</td><td class="right">' + fm(x.fuel) + '</td><td class="right">' + fm(x.service) + '</td><td class="right">' + fm(x.other) + '</td><td class="right"><b>' + fm(x.total) + '</b></td><td class="right">' + (x.km ? x.km.toLocaleString() : '') + '</td><td class="right">' + (x.costPerKm != null ? fm(x.costPerKm) : '') + '</td><td class="right">' + (x.kmPerL != null ? x.kmPerL.toFixed(1) : '') + '</td></tr>').concat(rows.length ? ['<tr style="font-weight:800;border-top:2px solid var(--line)"><td>Fleet total</td><td class="right">' + fm(tot.fuel) + '</td><td class="right">' + fm(tot.service) + '</td><td class="right">' + fm(tot.other) + '</td><td class="right">' + fm(tot.total) + '</td><td class="right">' + (tot.km ? tot.km.toLocaleString() : '') + '</td><td class="right">' + (tot.km ? fm(tot.total / tot.km) : '') + '</td><td></td></tr>'] : []), 'No vehicles yet.') +
+      '<p class="section-sub" style="margin-top:8px">Km driven = highest odometer in the period minus the last reading before it. Km per litre uses full-tank fills. Costs here match the Books postings tagged to each vehicle.</p></div>';
+  }
+  body.innerHTML = h;
+  const sel = document.getElementById('fleetRepPeriod');
+  if (sel) sel.addEventListener('change', () => { _fleetRep.period = sel.value; if (sel.value === 'custom' && !_fleetRep.from) { _fleetRep.from = fleetToday().slice(0, 8) + '01'; _fleetRep.to = fleetToday(); } fleetRender(); });
+  ['From', 'To'].forEach(k => { const el = document.getElementById('fleetRep' + k); if (el) el.addEventListener('change', () => { _fleetRep[k.toLowerCase()] = el.value; fleetRender(); }); });
+}
+function fleetView() {
+  try { ensureFleetDb(); if (ensureFleetAccounts()) { try { save(); } catch (_) {} } } catch (e) { console.warn('fleet init', e); }
+  if (!_fleetBound) {
+    _fleetBound = true;
+    const root = document.getElementById('fleet');
+    root.addEventListener('click', e => {
+      const tb = e.target.closest('[data-fleet-tab]');
+      if (tb) { _fleetTab = tb.getAttribute('data-fleet-tab'); fleetRender(); return; }
+      const b = e.target.closest('[data-fa]'); if (!b) return;
+      const a = b.getAttribute('data-fa'), id = b.getAttribute('data-id') || '', f = ensureFleetDb();
+      if (a === 'addVehicle') fleetOpenVehicle(); else if (a === 'editVehicle') fleetOpenVehicle(id);
+      else if (a === 'addDriver') fleetOpenDriver(); else if (a === 'editDriver') fleetOpenDriver(id);
+      else if (a === 'addFuel') fleetOpenCost('fuel'); else if (a === 'addCost') fleetOpenCost('service');
+      else if (a === 'void') confirmAction('Void this cost?', 'A reversing entry is posted to Books dated today. The original stays for the audit trail.', () => { if (fleetVoidCost(id)) { toast('Cost voided and reversed in Books'); fleetRender(); } }, { okLabel: 'Void' });
+      else if (a === 'retry') { toast(fleetRetryPost(id) ? 'Posted to Books' : 'Still blocked — check the period lock'); fleetRender(); }
+      else if (a === 'addSched') fleetOpenSchedule(); else if (a === 'editSched') fleetOpenSchedule(id); else if (a === 'done') fleetOpenDone(id);
+      else if (a === 'delSched') confirmAction('Delete this schedule?', 'Costs already logged are not affected.', () => { f.schedules = f.schedules.filter(s => s.id !== id); try { save(); } catch (_) {} fleetRender(); }, { okLabel: 'Delete' });
+      else if (a === 'addDoc') fleetOpenDoc(); else if (a === 'editDoc') fleetOpenDoc(id);
+      else if (a === 'delDoc') confirmAction('Delete this document record?', 'This only removes the reminder record.', () => { f.docs = f.docs.filter(d => d.id !== id); try { save(); } catch (_) {} fleetRender(); }, { okLabel: 'Delete' });
+      else if (a === 'csv') fleetDownloadReport();
+    });
+  }
+  fleetRender();
 }
 
 function renderBooksTrial() {
