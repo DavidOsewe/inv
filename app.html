@@ -4920,7 +4920,24 @@ body:has(.modalback.show) .notif-panel {
       <div id="invPanelCatalog" class="inv-panel" data-inv-panel="catalog" hidden></div>
     </section>
 
-    <section class="view" id="fleet">
+    <section class="view" id="admin">
+    <div class="dash-hero" style="margin-bottom:14px">
+      <div class="dash-hero-text">
+        <div class="dash-greeting">Admin</div>
+        <h1 class="dash-title">Team, apps &amp; access</h1>
+        <p class="dash-sub">Decide who can do what, which apps your business uses, and where to set limits.</p>
+      </div>
+      <div class="dash-hero-actions"><button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button></div>
+    </div>
+    <div class="inv-tabs" id="adminTabs" role="tablist" aria-label="Admin" style="flex-wrap:wrap">
+      <button type="button" class="inv-tab primary" role="tab" data-admin-tab="team">Team</button>
+      <button type="button" class="inv-tab" role="tab" data-admin-tab="apps">Apps &amp; limits</button>
+      <button type="button" class="inv-tab" role="tab" data-admin-tab="activity">Activity</button>
+    </div>
+    <div id="adminBody"></div>
+  </section>
+
+  <section class="view" id="fleet">
     <div class="dash-hero" style="margin-bottom:14px">
       <div class="dash-hero-text">
         <div class="dash-greeting">Fleet</div>
@@ -5938,6 +5955,31 @@ body:has(.modalback.show) .notif-panel {
         <label style="font-size:13px;display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" id="byTypeHideZero" checked> Hide zero accounts</label>
       </div>
       <div id="booksByType"></div>
+    </div>
+  </div>
+<div id="booksPanelAgeing" hidden>
+    <div class="insight">
+      <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:8px">
+        <div>
+          <h3 style="margin:0">Ageing analysis</h3>
+          <p class="section-sub" style="margin:6px 0 0;max-width:600px">Who owes you, and who you owe, as at any date, split by how overdue it is. Click a name to see the invoices or bills behind it. This report has its own date (the period chips above do not apply).</p>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0">
+          <button type="button" class="button small primary" id="btnAgePreview" style="min-height:40px">Preview / export</button>
+          <button type="button" class="button small" id="btnAgeSummary" style="min-height:40px">Summary CSV</button>
+          <button type="button" class="button small" id="btnAgeDetail" style="min-height:40px">Detail CSV</button>
+        </div>
+      </div>
+      <div id="ageControls" style="display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin:10px 0 12px">
+        <div class="field" style="margin:0"><label>Report</label>
+          <select id="ageKind"><option value="ar">Receivables (customers owe us)</option><option value="ap">Payables (we owe suppliers)</option></select></div>
+        <div class="field" style="margin:0"><label>As at</label><input id="ageAsAt" type="date" style="max-width:100%;box-sizing:border-box"></div>
+        <div class="field" style="margin:0"><label>Age from</label>
+          <select id="ageBasis"><option value="due">Due date</option><option value="date">Invoice / bill date</option></select></div>
+        <div class="field" style="margin:0;min-width:160px"><label>Find</label><input id="ageSearch" type="search" placeholder="Customer or supplier"></div>
+        <label style="font-size:13px;display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" id="ageOverdueOnly"> Overdue only</label>
+      </div>
+      <div id="booksAgeing"></div>
     </div>
   </div>
 <div id="booksPanelTrial" hidden>
@@ -9096,6 +9138,7 @@ async function hydrateFromCloud() {
       .maybeSingle();
     if (orgErr) console.warn('org profile hydrate', orgErr.message || orgErr);
     if (orgRow) {
+        try { if (orgRow.policy) orgPolicyApply(orgRow.policy); } catch (_) {}
       // Always take the shared business name when the org has one
       if (orgRow.name && String(orgRow.name).trim()) {
         db.profile.name = String(orgRow.name).trim();
@@ -10208,8 +10251,9 @@ const VIEW_ROLE_REQUIREMENTS = {
   inventory: 'inventory.view',
   approvals: 'approvals.view',
   supply_chain: 'supply_chain.view',
-  practice: 'practice.view',
-  fleet: 'fleet.view'
+    practice: 'practice.view',
+  fleet: 'fleet.view',
+  admin: 'team.manage'
 };
 
 function applyRoleGates() {
@@ -10399,6 +10443,7 @@ const VIEW_TO_APP = {
   pos: 'pos',
   supply_chain: 'supply_chain',
   fleet: 'fleet',
+  admin: 'admin',
   practice: 'practice'
 };
 
@@ -10425,6 +10470,12 @@ function requireAppInstalled(viewOrAppId, opts) {
 
 /** Block navigation to views the role cannot open. */
 function guardViewAccess(view) {
+  try {
+    const _appId = (typeof VIEW_TO_APP !== 'undefined' && VIEW_TO_APP[view]) || view;
+    const _ov = orgAppAccessAllows(_appId);
+    if (_ov === false) { toast('Your owner has turned off ' + ((appRegistryEntry(_appId) || {}).name || 'this app') + ' for your role'); return false; }
+    if (_ov === true) return true;
+  } catch (_) {}
   const need = VIEW_ROLE_REQUIREMENTS[view];
   if (!need) return true;
   if (can(need)) return true;
@@ -11568,6 +11619,7 @@ function switchTo(v) {
     approvals: ['Approvals', 'Submit requests, track status, and view receipts — no Books required.'],
     supply_chain: ['Supply chain', 'Reorder board and purchase pipeline across suppliers and shops.'],
     fleet: ['Fleet', 'Vehicles, fuel, service and documents — costs post to Books by vehicle.'],
+    admin: ['Admin', 'Team, roles, app access and limits for your business.'],
     practice: ['Practice', 'Engagements, workpapers, trial balance snapshot, and review notes.'],
     editor: ['Invoice editor', 'Create a clear invoice your client can pay.']
   }[v] || ['invoicedey', ''];
@@ -11577,7 +11629,7 @@ function switchTo(v) {
     document.querySelector('.main')?.classList.toggle('main-eco-focus',
       v === 'dashboard' || v === 'pulse' || v === 'invoices' || v === 'clients' || v === 'suppliers' ||
       v === 'books' || v === 'inventory' || v === 'receipts' || v === 'recurring' || v === 'chat' || v === 'approvals' ||
-      v === 'supply_chain' || v === 'fleet' || v === 'practice');
+      v === 'supply_chain' || v === 'fleet' || v === 'admin' || v === 'practice');
   } catch (_) {}
   const bottomNav = document.querySelector('.bottom-nav');
   if (bottomNav) {
@@ -11615,6 +11667,7 @@ function switchTo(v) {
   if (v === 'suppliers') suppliersDir();
   if (v === 'supply_chain') supplyChainView();
   if (v === 'fleet') fleetView();
+  if (v === 'admin') adminView();
   if (v === 'practice') practiceView();
   try { applyRoleGates(); } catch (_) {}
   if (v === 'profile') profile();
@@ -12176,6 +12229,19 @@ const APP_REGISTRY = [
     industries: ['logistics', 'distribution']
   },
   {
+    id: 'admin',
+    name: 'Admin',
+    desc: 'Team, apps & access',
+    icon: '🛡️',
+    tone: 'slate',
+    view: 'admin',
+    need: 'team.manage',
+    category: 'core',
+    core: true,
+    defaultInstalled: true,
+    comingSoon: false
+  },
+  {
     id: 'fleet',
     name: 'Fleet',
     desc: 'Vehicles & costs',
@@ -12264,6 +12330,7 @@ function installApp(id) {
   const map = ensureInstalledAppsMap();
     map[id] = true;
   db.installedApps = map;
+  try { ensureOrgPolicy().installedApps = Object.assign({}, map); orgPolicyPush(); } catch (_) {}
   try { appendBooksAudit('app.installed', 'app', id, 'Installed app ' + (app.name || id), { installed: false }, { installed: true }, { role: currentOrgRole() }); } catch (_) {}
   try { save(); } catch (_) {}
   return true;
@@ -12277,6 +12344,7 @@ function uninstallApp(id) {
   const map = ensureInstalledAppsMap();
     map[id] = false;
   db.installedApps = map;
+  try { ensureOrgPolicy().installedApps = Object.assign({}, map); orgPolicyPush(); } catch (_) {}
   try { appendBooksAudit('app.removed', 'app', id, 'Removed app ' + (app.name || id), { installed: true }, { installed: false }, { role: currentOrgRole() }); } catch (_) {}
   try { save(); } catch (_) {}
   return true;
@@ -12285,6 +12353,7 @@ function uninstallApp(id) {
 function appRoleVisible(app) {
   if (!app) return false;
   if (app.comingSoon) return true;
+  try { const _ov = orgAppAccessAllows(app.id); if (_ov !== null) return _ov; } catch (_) {}
   try {
     if (app.id === 'books') return can('books.view');
     if (app.id === 'pos') return can('pos.sell');
@@ -12297,6 +12366,7 @@ function appRoleVisible(app) {
     }
     if (app.id === 'chat') return !!(cloud && cloud.user);
   } catch (_) {}
+  if (app.need) return can(app.need);
   return true;
 }
 
@@ -12361,7 +12431,9 @@ function openEcoApp(tile) {
     toast('Install ' + (tile.name || 'this app') + ' from Manage apps first.');
     return;
   }
-  if (tile.need && !can(tile.need)) {
+  const _ovT = orgAppAccessAllows(tile.id);
+  if (_ovT === false) { toast('Your owner has turned off ' + (tile.name || 'this app') + ' for your role'); return; }
+  if (tile.need && _ovT !== true && !can(tile.need)) {
     toast(typeof roleGateMessage === 'function' ? roleGateMessage(tile.need) : 'No access');
     return;
   }
@@ -27412,6 +27484,7 @@ function renderBooksReportsCatalog() {
     { id: 'vat', title: 'VAT summary', blurb: 'Output VAT vs input VAT for the period · CSV / PDF export.', tag: 'Tax' },
     { id: 'trial', title: 'Trial balance', blurb: 'Debits and credits by account · validate books equation.', tag: 'GL' },
     { id: 'bytype', title: 'Accounts by type', blurb: 'Activity and balances for assets, liabilities, equity, income or expenses by month, quarter, year or custom range.', tag: 'COA' },
+    { id: 'ageing', title: 'Ageing analysis (AR & AP)', blurb: 'Receivables and payables ageing as at any date, by customer or supplier, with invoice-level drill-down, CSV export and a ledger check.', tag: 'AR/AP' },
     { id: 'ledger', title: 'General ledger', blurb: 'Drill into any account and download ledger CSV / PDF.', tag: 'GL' }
   ];
   el.innerHTML = '<p class="section-sub" style="margin:0 0 8px">Period · ' + String(periodLabel).replace(/</g, '') + '</p>' +
@@ -29187,6 +29260,7 @@ const BOOKS_PAGES = {
       { id: 'vat', label: 'VAT summary' },
       { id: 'trial', label: 'Trial balance' },
       { id: 'bytype', label: 'By account type' },
+      { id: 'ageing', label: 'Ageing (AR/AP)' },
       { id: 'ledger', label: 'General ledger' }
     ],
     defaultTab: 'catalog',
@@ -29325,6 +29399,7 @@ function setBooksTab(tab) {
     periodlock: 'booksPanelPeriodLock',
     trial: 'booksPanelTrial',
     bytype: 'booksPanelByType',
+    ageing: 'booksPanelAgeing',
     vat: 'booksPanelVat',
     cashflow: 'booksPanelCashflow',
     cash: 'booksPanelCash',
@@ -29373,6 +29448,9 @@ function setBooksTab(tab) {
   }
   if (booksTab === 'bytype') {
     try { renderAccountsByType(); } catch (e) { console.warn('accounts by type', e); }
+  }
+  if (booksTab === 'ageing') {
+    try { renderAgeingReport(); } catch (e) { console.warn('ageing', e); }
   }
   if (booksTab === 'catalog') {
     try { renderBooksReportsCatalog(); } catch (e) { console.warn('reports catalog', e); }
@@ -32599,7 +32677,9 @@ function fleetOpenVehicle(id) {
     { k: 'status', label: 'Status', type: 'select', options: [['active', 'Active'], ['workshop', 'In workshop'], ['parked', 'Parked'], ['sold', 'Sold / retired']] },
     { k: 'notes', label: 'Notes', type: 'textarea' }
   ], v ? Object.assign({}, v) : { vtype: 'Car', fuelType: 'Petrol', status: 'active' }, vals => {
-    const reg = vals.reg.trim().toUpperCase();
+        const reg = vals.reg.trim().toUpperCase();
+    { const cap = orgLimit('fleetVehicles'); if (!v && cap && f.vehicles.filter(x => x.status !== 'sold').length >= cap) return 'Vehicle limit reached (' + cap + '). The owner can raise it in Admin → Apps.'; }
+
     if (f.vehicles.some(x => x.id !== (v && v.id) && x.reg === reg)) return 'A vehicle with this registration already exists';
     const row = { reg, make: vals.make.trim(), model: vals.model.trim(), year: Number(vals.year) || null, vtype: vals.vtype, fuelType: vals.fuelType, tank: Number(vals.tank) || null, odometer: Number(vals.odometer) || 0, driverId: vals.driverId || '', status: vals.status, notes: vals.notes.trim() };
     if (v) Object.assign(v, row); else f.vehicles.push(Object.assign({ id: crypto.randomUUID(), createdAt: new Date().toISOString() }, row));
@@ -32786,6 +32866,350 @@ function fleetView() {
     });
   }
   fleetRender();
+}
+
+/* ===== Admin: team & app governance (owner only). Policy is shared via organizations.policy when the SQL is applied. ===== */
+const ADMIN_FIXED_APPS = ['books', 'plan', 'pulse', 'invoices', 'clients', 'suppliers', 'profile', 'admin'];
+let _adminTab = 'team', _adminBound = false, _adminTeam = { members: [], invites: [], loaded: false, error: '', orgId: '' };
+
+function ensureOrgPolicy() {
+  if (!db.orgPolicy || typeof db.orgPolicy !== 'object') db.orgPolicy = {};
+  const p = db.orgPolicy;
+  if (!p.appAccess || typeof p.appAccess !== 'object') p.appAccess = {};
+  if (!p.limits || typeof p.limits !== 'object') p.limits = {};
+  return p;
+}
+function orgPolicyApply(policy) {
+  if (!policy || typeof policy !== 'object' || !Object.keys(policy).length) return;
+  const p = ensureOrgPolicy();
+  if (policy.appAccess && typeof policy.appAccess === 'object') p.appAccess = policy.appAccess;
+  if (policy.limits && typeof policy.limits === 'object') p.limits = policy.limits;
+  if (policy.installedApps && typeof policy.installedApps === 'object') { p.installedApps = policy.installedApps; db.installedApps = Object.assign({}, policy.installedApps); }
+  p.updatedAt = policy.updatedAt || p.updatedAt; p.updatedBy = policy.updatedBy || p.updatedBy;
+}
+async function orgPolicyPush() {
+  if (!(cloud && cloud.client && cloud.user)) { db.orgPolicyLocalOnly = true; return false; }
+  try {
+    const orgId = await ensureCloudOrganization();
+    const { error } = await cloud.client.rpc('set_organization_policy', { p_organization_id: orgId, p_policy: db.orgPolicy });
+    if (error) throw error;
+    db.orgPolicyLocalOnly = false; return true;
+  } catch (e) { db.orgPolicyLocalOnly = true; console.warn('policy push', e && e.message || e); return false; }
+}
+function orgPolicyTouch(action, summary, before, after) {
+  const p = ensureOrgPolicy(); p.updatedAt = new Date().toISOString();
+  try { const a = booksActor(); p.updatedBy = a.email || a.userId || ''; } catch (_) {}
+  try { appendBooksAudit(action, 'policy', 'org', summary, before, after, {}); } catch (_) {}
+  try { save(); } catch (_) {}
+  return orgPolicyPush().then(() => { try { if (document.getElementById('admin') && document.getElementById('admin').classList.contains('active')) adminRender(); } catch (_) {} });
+}
+/** true / false = the owner set an explicit rule for this role; null = no rule (role permissions decide). */
+function orgAppAccessAllows(appId) {
+  try {
+    if (currentOrgRole() === 'owner') return true;
+    const app = appRegistryEntry(appId);
+    if (!app || app.core || app.href || ADMIN_FIXED_APPS.includes(appId)) return null;
+    const rule = db.orgPolicy && db.orgPolicy.appAccess && db.orgPolicy.appAccess[appId];
+    const ov = rule ? rule[currentOrgRole()] : undefined;
+    return (ov === true || ov === false) ? ov : null;
+  } catch (_) { return null; }
+}
+function orgAppDefault(app, role) {
+  const perms = ROLE_PERMISSIONS[role] || [];
+  const has = p => role === 'owner' || perms.includes(p);
+  if (app.id === 'inventory') return ['inventory.manage', 'transfers.create', 'purchases.create', 'pos.sell'].some(has);
+  if (app.id === 'approvals') return ['expenses.request', 'expenses.approve', 'expenses.review', 'transfers.approve', 'purchases.approve', 'transfers.create', 'purchases.create'].some(has);
+  if (app.id === 'chat') return true;
+  return app.need ? has(app.need) : true;
+}
+function orgLimit(key) { const v = Number(((db.orgPolicy || {}).limits || {})[key]); return v > 0 ? v : null; }
+function orgMembersCapMessage() {
+  const cap = orgLimit('maxMembers'); if (!cap) return '';
+  const n = (Number(db.teamMembersCount) || (db.teamMembersCache || []).length || 0) + (Number(db.teamInvitesPending) || 0);
+  return n >= cap ? 'Team limit reached (' + cap + ' people including pending invites). The owner can raise it in Admin → Apps.' : '';
+}
+function adminIsAuthError(e) { return /does not exist|could not find|PGRST202|schema cache|function/i.test(String((e && e.message) || e || '')); }
+async function adminLoadTeam() {
+  _adminTeam = { members: [], invites: [], loaded: false, error: '', orgId: '' };
+  if (!(cloud && cloud.client && cloud.user)) { _adminTeam.error = 'Team management needs a signed-in workspace.'; _adminTeam.loaded = true; return; }
+  try {
+    const orgId = await ensureCloudOrganization();
+    const { data, error } = await cloud.client.rpc('list_organization_team', { p_organization_id: orgId });
+    if (error) throw error;
+    const payload = typeof data === 'string' ? JSON.parse(data) : data;
+    _adminTeam.members = (payload && payload.members) || []; _adminTeam.invites = (payload && payload.invites) || []; _adminTeam.orgId = orgId;
+    db.teamMembersCount = _adminTeam.members.length; db.teamInvitesPending = _adminTeam.invites.length;
+  } catch (e) { _adminTeam.error = (e && e.message) || 'Could not load the team'; }
+  _adminTeam.loaded = true;
+}
+async function adminSetRole(userId, role) {
+  try {
+    const m = _adminTeam.members.find(x => x.user_id === userId);
+    const { error } = await cloud.client.rpc('set_organization_member_role', { p_organization_id: _adminTeam.orgId, p_user_id: userId, p_role: role });
+    if (error) throw error;
+    try { appendBooksAudit('team.role_changed', 'member', userId, 'Changed role of ' + ((m && (m.email || m.name)) || userId) + ' to ' + role, { role: m && m.role }, { role }, {}); } catch (_) {}
+    toast('Role updated');
+  } catch (e) { toast(adminIsAuthError(e) ? 'Role changes need the server function in org_governance_v1.sql' : ((e && e.message) || 'Could not change role')); }
+  await adminLoadTeam(); adminRender();
+}
+async function adminInvite(email, role) {
+  if (!email || !email.includes('@')) { toast('Enter a valid email'); return false; }
+  if (!(TEAM_TEST_OVERRIDE || hasFeature('team_collaboration') || String(entitlements && entitlements.plan || '').toLowerCase() === 'pro')) { showUpgradeModal('Invite team is a Pro feature', 'Upgrade to Pro to invite colleagues to your business.'); return false; }
+  const cap = orgMembersCapMessage(); if (cap) { toast(cap); return false; }
+  try {
+    const { data, error } = await cloud.client.rpc('create_organization_invite', { p_organization_id: _adminTeam.orgId, p_email: email, p_role: role });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data; const token = row && row.token;
+    if (token) { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(token)); } catch (_) {} toast('Invite created — link copied'); } else toast('Invite created');
+    try { appendBooksAudit('team.invite_created', 'invite', email, 'Invited ' + email + ' as ' + role, null, { email, role }, {}); } catch (_) {}
+  } catch (e) { toast((e && e.message) || 'Could not create invite'); return false; }
+  await adminLoadTeam(); adminRender(); return true;
+}
+async function adminRevoke(inviteId) {
+  try {
+    const inv = _adminTeam.invites.find(x => String(x.id) === String(inviteId));
+    const { error } = await cloud.client.rpc('revoke_organization_invite', { p_invite_id: inviteId });
+    if (error) throw error;
+    try { appendBooksAudit('team.invite_revoked', 'invite', inviteId, 'Revoked invite for ' + ((inv && inv.email) || inviteId), null, null, {}); } catch (_) {}
+    toast('Invite revoked');
+  } catch (e) { toast((e && e.message) || 'Could not revoke invite'); }
+  await adminLoadTeam(); adminRender();
+}
+async function adminRemoveMember(userId) {
+  try {
+    const m = _adminTeam.members.find(x => x.user_id === userId);
+    const { error } = await cloud.client.rpc('remove_organization_member', { p_organization_id: _adminTeam.orgId, p_user_id: userId });
+    if (error) throw error;
+    try { appendBooksAudit('team.member_removed', 'member', userId, 'Removed ' + ((m && (m.email || m.name)) || userId) + ' from the team', { role: m && m.role }, null, {}); } catch (_) {}
+    toast('Member removed');
+  } catch (e) { toast((e && e.message) || 'Could not remove member'); }
+  await adminLoadTeam(); adminRender();
+}
+function adminSetAccess(appId, role, allow) {
+  const app = appRegistryEntry(appId); if (!app) return;
+  const p = ensureOrgPolicy(); const rule = p.appAccess[appId] = p.appAccess[appId] || {};
+  const before = rule[role];
+  if (allow === orgAppDefault(app, role)) delete rule[role]; else rule[role] = allow;
+  if (!Object.keys(rule).length) delete p.appAccess[appId];
+  return orgPolicyTouch('policy.app_access', (allow ? 'Allowed ' : 'Blocked ') + role + ' access to ' + app.name, before === undefined ? null : before, allow);
+}
+function adminSetLimit(key, raw) {
+  const p = ensureOrgPolicy(); const n = Math.floor(Number(raw));
+  const before = p.limits[key] == null ? null : p.limits[key];
+  if (n > 0) p.limits[key] = n; else delete p.limits[key];
+  return orgPolicyTouch('policy.limit', 'Set limit ' + key + ' to ' + (n > 0 ? n : 'none'), before, n > 0 ? n : null);
+}
+function adminBadge(txt, kind) {
+  const c = { ok: ['#dcfce7', '#166534'], warn: ['#fef3c7', '#92400e'], none: ['#e5e7eb', '#374151'], owner: ['#ede9fe', '#5b21b6'] }[kind] || ['#e5e7eb', '#374151'];
+  return '<span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:' + c[0] + ';color:' + c[1] + ';white-space:nowrap">' + fleetEsc(txt) + '</span>';
+}
+function adminUsageBar(used, cap) {
+  const pct = cap ? Math.min(100, Math.round(used / cap * 100)) : 0, col = pct >= 100 ? '#dc2626' : (pct >= 80 ? '#d97706' : '#16a34a');
+  return '<div style="height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:4px"><div style="height:100%;width:' + pct + '%;background:' + col + '"></div></div>';
+}
+function adminRender() {
+  const body = document.getElementById('adminBody'); if (!body) return;
+  document.querySelectorAll('#adminTabs [data-admin-tab]').forEach(b => { const on = b.getAttribute('data-admin-tab') === _adminTab; b.classList.toggle('primary', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+  const esc = fleetEsc, myId = cloud && cloud.user && cloud.user.id; let h = '';
+  const roleLabel = { owner: 'Owner', manager: 'Manager', member: 'Member' };
+  if (_adminTab === 'team') {
+    const T = _adminTeam;
+    if (!T.loaded) h = '<div class="insight">Loading team…</div>';
+    else if (T.error) h = '<div class="insight" style="color:#92400e">' + esc(T.error) + '</div>';
+    else {
+      const owners = T.members.filter(m => String(m.role).toLowerCase() === 'owner').length, cap = orgLimit('maxMembers');
+      h += '<div class="insight" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-end"><div><h3 style="margin:0">People</h3><p class="section-sub" style="margin:4px 0 0">' + T.members.length + ' member(s)' + (T.invites.length ? ' · ' + T.invites.length + ' pending invite(s)' : '') + (cap ? ' · limit ' + cap : '') + '. Owners manage team, billing and apps; managers approve and run operations; members submit work.</p></div></div>' + (cap ? adminUsageBar(T.members.length + T.invites.length, cap) : '') +
+        '<div style="overflow-x:auto;max-width:100%;margin-top:10px"><table class="table"><thead><tr><th>Person</th><th>Role</th><th></th></tr></thead><tbody>' +
+        T.members.map(m => { const isMe = m.user_id === myId, role = String(m.role || 'member').toLowerCase(); return '<tr><td><b>' + esc(m.name || m.full_name || m.email || 'Member') + '</b>' + (isMe ? ' ' + adminBadge('You', 'none') : '') + '<div style="font-size:12px;color:var(--muted)">' + esc(m.email || '') + '</div></td><td><select data-ad-role="' + esc(m.user_id) + '"' + ((isMe && owners <= 1) ? ' disabled title="The last owner cannot be changed"' : '') + '>' + ['owner', 'manager', 'member'].map(r => '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>' + roleLabel[r] + '</option>').join('') + '</select></td><td>' + (isMe ? '' : '<button type="button" class="button small" data-ad="remove" data-id="' + esc(m.user_id) + '" style="color:#991b1b">Remove</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+      h += '<div class="insight" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Invite someone</h3><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div class="field" style="margin:0;flex:1;min-width:200px"><label>Email</label><input id="adminInviteEmail" type="email" placeholder="colleague@company.com"></div><div class="field" style="margin:0"><label>Role</label><select id="adminInviteRole"><option value="member">Member</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div><button type="button" class="button primary" data-ad="invite" style="min-height:40px">Send invite</button></div></div>';
+      h += '<div class="insight"><h3 style="margin:0 0 8px">Pending invites</h3>' + (T.invites.length ? '<div style="overflow-x:auto"><table class="table"><thead><tr><th>Email</th><th>Role</th><th></th></tr></thead><tbody>' + T.invites.map(i => '<tr><td>' + esc(i.email) + '</td><td>' + esc(roleLabel[String(i.role || 'member').toLowerCase()] || i.role || 'Member') + '</td><td>' + (i.token ? '<button type="button" class="button small" data-ad="copyinvite" data-id="' + esc(i.token) + '">Copy link</button> ' : '') + '<button type="button" class="button small" data-ad="revoke" data-id="' + esc(i.id) + '" style="color:#991b1b">Revoke</button></td></tr>').join('') + '</tbody></table></div>' : '<p class="section-sub" style="margin:0">No pending invites.</p>') + '</div>';
+    }
+  } else if (_adminTab === 'apps') {
+    const pol = ensureOrgPolicy();
+    h += (db.orgPolicyLocalOnly ? '<div class="insight" style="margin-bottom:12px;color:#92400e">These rules are saved on this device only. Apply <b>org_governance_v1.sql</b> in your database to share them with everyone in the workspace.</div>' : '');
+    const rows = APP_REGISTRY.filter(a => !a.comingSoon).map(a => {
+      const fixed = ADMIN_FIXED_APPS.includes(a.id) || a.core || a.href, inst = isAppInstalled(a.id);
+      const cell = role => { if (fixed) return '<td style="color:var(--muted);font-size:12px">' + (a.href ? 'Set inside the app' : 'Fixed') + '</td>'; const ov = pol.appAccess[a.id] && pol.appAccess[a.id][role], eff = (ov === true || ov === false) ? ov : orgAppDefault(a, role); return '<td><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" data-aa-app="' + esc(a.id) + '" data-aa-role="' + role + '"' + (eff ? ' checked' : '') + '>' + (ov === true || ov === false ? adminBadge('custom', 'warn') : '<span style="font-size:11px;color:var(--muted)">default</span>') + '</label></td>'; };
+      return '<tr><td><b>' + esc((a.icon || '') + ' ' + a.name) + '</b><div style="font-size:12px;color:var(--muted)">' + esc(a.desc || '') + '</div></td><td>' + (a.core ? adminBadge('Core', 'none') : (inst ? adminBadge('Installed', 'ok') + ' <button type="button" class="button small" data-ad="uninstall" data-id="' + esc(a.id) + '" style="color:#991b1b">Remove</button>' : adminBadge('Not installed', 'none') + ' <button type="button" class="button small" data-ad="install" data-id="' + esc(a.id) + '">Install</button>')) + '</td><td>' + adminBadge('Always', 'owner') + '</td>' + cell('manager') + cell('member') + '</tr>';
+    });
+    h += '<div class="insight" style="margin-bottom:12px"><h3 style="margin:0 0 4px">Apps &amp; who can open them</h3><p class="section-sub" style="margin:0 0 8px">Tick a role to let it open the app. Actions inside each app still follow the role\'s permissions (for example, members cannot post to Books). Finance apps stay fixed.</p><div style="overflow-x:auto;max-width:100%"><table class="table"><thead><tr><th>App</th><th>Status</th><th>Owner</th><th>Manager</th><th>Member</th></tr></thead><tbody>' + rows.join('') + '</tbody></table></div></div>';
+    const members = Number(db.teamMembersCount) || (db.teamMembersCache || []).length || 0, pend = Number(db.teamInvitesPending) || 0, veh = ensureFleetDb().vehicles.filter(v => v.status !== 'sold').length;
+    const lim = (key, label, used, hint) => { const cap = orgLimit(key); return '<div style="border:1px solid var(--line);border-radius:12px;padding:12px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:700">' + label + '</div><div style="font-size:20px;font-weight:800;margin-top:4px">' + used + (cap ? ' <span style="font-size:13px;color:var(--muted);font-weight:600">of ' + cap + '</span>' : '') + '</div>' + (cap ? adminUsageBar(used, cap) : '') + '<div style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="number" min="0" placeholder="No limit" data-ad-limit="' + key + '" value="' + (cap || '') + '" style="max-width:110px"><span style="font-size:11px;color:var(--muted)">' + hint + '</span></div></div>'; };
+    h += '<div class="insight"><h3 style="margin:0 0 4px">Limits &amp; usage</h3><p class="section-sub" style="margin:0 0 10px">Plan: <b>' + esc(String(entitlements && entitlements.plan || 'free')) + '</b>. Set your own caps below your plan to keep growth under control. Leave blank for no cap. Existing records are never deleted.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">' + lim('maxMembers', 'People (members + invites)', members + pend, 'blocks new invites') + lim('fleetVehicles', 'Fleet vehicles', veh, 'blocks new vehicles') + '</div></div>';
+  } else {
+    const ev = (db.auditEvents || []).filter(e => /^(app|team|policy)\./.test(e.action || '')).slice().sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 100);
+    h += '<div class="insight"><h3 style="margin:0 0 4px">Admin activity</h3><p class="section-sub" style="margin:0 0 8px">App, team and policy changes recorded on this device.</p>' + (ev.length ? '<div style="overflow-x:auto"><table class="table"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>' + ev.map(e => '<tr><td style="white-space:nowrap">' + esc(String(e.at || '').replace('T', ' ').slice(0, 16)) + '</td><td>' + esc(e.actorEmail || e.actorName || '—') + '</td><td>' + esc(e.summary || e.action) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="section-sub" style="margin:0">No admin activity yet.</p>') + '</div>';
+  }
+  body.innerHTML = h;
+}
+async function adminView() {
+  ensureOrgPolicy();
+  if (!_adminBound) {
+    _adminBound = true;
+    const root = document.getElementById('admin');
+    root.addEventListener('click', async e => {
+      const tb = e.target.closest('[data-admin-tab]');
+      if (tb) { _adminTab = tb.getAttribute('data-admin-tab'); if (_adminTab === 'team') { adminRender(); await adminLoadTeam(); } adminRender(); return; }
+      const b = e.target.closest('[data-ad]'); if (!b) return;
+      const a = b.getAttribute('data-ad'), id = b.getAttribute('data-id') || '';
+      if (!can('team.manage')) { toast(roleGateMessage('team.manage')); return; }
+      if (a === 'invite') { const em = document.getElementById('adminInviteEmail'), rl = document.getElementById('adminInviteRole'); await adminInvite((em && em.value || '').trim(), (rl && rl.value) || 'member'); }
+      else if (a === 'revoke') await adminRevoke(id);
+      else if (a === 'copyinvite') { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(id)); } catch (_) {} toast('Invite link copied'); }
+      else if (a === 'remove') confirmAction('Remove this member?', 'They lose access to this business immediately. Their past work stays.', () => adminRemoveMember(id), { okLabel: 'Remove' });
+      else if (a === 'install' || a === 'uninstall') { try { if (a === 'install') installApp(id); else uninstallApp(id); } catch (err) { toast(err.message || 'Could not change app'); } adminRender(); }
+    });
+    root.addEventListener('change', e => {
+      const t = e.target; if (!t) return;
+      if (!can('team.manage')) { toast(roleGateMessage('team.manage')); adminRender(); return; }
+      if (t.matches && t.matches('[data-ad-role]')) adminSetRole(t.getAttribute('data-ad-role'), t.value);
+      else if (t.matches && t.matches('[data-aa-app]')) adminSetAccess(t.getAttribute('data-aa-app'), t.getAttribute('data-aa-role'), t.checked);
+      else if (t.matches && t.matches('[data-ad-limit]')) adminSetLimit(t.getAttribute('data-ad-limit'), t.value);
+    });
+  }
+  adminRender();
+  if (_adminTab === 'team') { await adminLoadTeam(); adminRender(); }
+}
+
+/* ===== Ageing analysis (AR & AP): as-at any date, by customer / supplier, due-date or document-date basis ===== */
+const AGE_DUE_LABELS = ['Current', '1–30', '31–60', '61–90', '90+'];
+const AGE_DATE_LABELS = ['0–30', '31–60', '61–90', '91–120', '120+'];
+const AGE_COLORS = ['#16a34a', '#84cc16', '#f59e0b', '#f97316', '#dc2626'];
+let _ageState = { kind: 'ar', asAt: '', basis: 'due', search: '', overdueOnly: false }, _ageOpen = new Set(), _ageWired = false;
+function ageDaysBetween(from, to) { return Math.round((Date.parse(to + 'T12:00:00Z') - Date.parse(from + 'T12:00:00Z')) / 86400000); }
+function ageBucketIndex(days, basis) {
+  if (basis === 'date') return days <= 30 ? 0 : days <= 60 ? 1 : days <= 90 ? 2 : days <= 120 ? 3 : 4;
+  return days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;
+}
+function ageArItems(asAt) {
+  const rep = (db.profile && db.profile.reporting) || 'NGN', out = [];
+  (db.invoices || []).forEach(inv => {
+    if (!inv || inv.voided) return;
+    if (['draft', 'void', 'cancelled', 'canceled'].includes(String(inv.status || '').toLowerCase())) return;
+    const issue = String(inv.issue || inv.date || '').slice(0, 10);
+    if (!issue || issue > asAt) return;
+    const paid = dedupePayments(inv).filter(p => String(p.date || issue).slice(0, 10) <= asAt).reduce((n, p) => n + (Number(p.amount) || 0), 0);
+    const bal = Math.max(0, total(inv) - paid);
+    if (bal < 0.005) return;
+    const c = client(inv.client), cur = inv.currency || rep;
+    out.push({ partyId: String(inv.client || ''), party: (c && c.name) || inv.clientName || '—', doc: inv.number || '', date: issue, due: String(inv.due || issue).slice(0, 10), bal, currency: cur, balRep: toRep(bal, cur) });
+  });
+  return out;
+}
+function ageApItems(asAt) {
+  const rep = (db.profile && db.profile.reporting) || 'NGN', out = [];
+  (db.bills || []).forEach(b => {
+    if (!b) return;
+    const st = String(b.status || '');
+    if (['pending_review', 'pending_approval', 'rejected', 'draft', 'void', 'cancelled'].includes(st)) return;
+    const date = String(b.date || '').slice(0, 10);
+    if (!date || date > asAt) return;
+    if (st === 'paid' && (!b.paidAt || String(b.paidAt).slice(0, 10) <= asAt)) return; // settled by the as-at date
+    const amt = Number(b.amount) || 0; if (amt < 0.005) return;
+    const s = (db.suppliers || []).find(x => x && x.id === b.supplier), cur = b.currency || rep;
+    out.push({ partyId: String(b.supplier || ''), party: (s && s.name) || b.supplier || '—', doc: b.number || b.ref || b.note || '', date, due: String(b.due || date).slice(0, 10), bal: amt, currency: cur, balRep: toRep(amt, cur) });
+  });
+  return out;
+}
+function computeAgeing(kind, asAt, basis) {
+  basis = basis === 'date' ? 'date' : 'due';
+  const items = (kind === 'ap' ? ageApItems(asAt) : ageArItems(asAt)).map(it => {
+    const days = ageDaysBetween(basis === 'date' ? it.date : it.due, asAt);
+    return Object.assign(it, { days, bucket: ageBucketIndex(days, basis), overdueDays: Math.max(0, ageDaysBetween(it.due, asAt)) });
+  });
+  const map = new Map();
+  items.forEach(it => {
+    const k = it.partyId || it.party; let p = map.get(k);
+    if (!p) { p = { key: k, name: it.party, vals: [0, 0, 0, 0, 0], total: 0, overdue: 0, items: [] }; map.set(k, p); }
+    p.vals[it.bucket] += it.balRep; p.total += it.balRep; if (it.overdueDays > 0) p.overdue += it.balRep; p.items.push(it);
+  });
+  const parties = Array.from(map.values()).sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name)));
+  parties.forEach(p => p.items.sort((a, b) => b.days - a.days));
+  const totals = [0, 0, 0, 0, 0]; let tot = 0, overdue = 0, wsum = 0;
+  items.forEach(it => { totals[it.bucket] += it.balRep; tot += it.balRep; if (it.overdueDays > 0) { overdue += it.balRep; wsum += it.balRep * it.overdueDays; } });
+  let ctl = '', led = 0;
+  try { ctl = kind === 'ap' ? getApControlId() : getArControlId(); } catch (_) {}
+  (db.journals || []).forEach(j => {
+    const d = String(j.date || '').slice(0, 10); if (!d || d > asAt) return;
+    (j.lines || []).forEach(l => { if (String(l.accountId) === String(ctl)) led += kind === 'ap' ? ((+l.credit || 0) - (+l.debit || 0)) : ((+l.debit || 0) - (+l.credit || 0)); });
+  });
+  return { kind, asAt, basis, labels: basis === 'date' ? AGE_DATE_LABELS : AGE_DUE_LABELS, parties, totals, total: tot, overdue, pctOverdue: tot > 0 ? overdue / tot : 0, wtdDays: overdue > 0 ? wsum / overdue : 0, count: items.length, largest: parties[0] || null, ledger: { control: ctl, balance: led, diff: tot - led } };
+}
+function ageReadControls() {
+  const q = id => document.getElementById(id), t = (typeof today !== 'undefined' && today) ? today : new Date().toISOString().slice(0, 10);
+  if (q('ageAsAt') && !q('ageAsAt').value) q('ageAsAt').value = _ageState.asAt || t;
+  _ageState = {
+    kind: q('ageKind') ? q('ageKind').value : _ageState.kind, asAt: q('ageAsAt') ? q('ageAsAt').value : t,
+    basis: q('ageBasis') ? q('ageBasis').value : 'due', search: q('ageSearch') ? q('ageSearch').value.trim().toLowerCase() : '',
+    overdueOnly: q('ageOverdueOnly') ? q('ageOverdueOnly').checked : false
+  };
+  return _ageState;
+}
+function ageCsv(st, detail) {
+  const r = computeAgeing(st.kind, st.asAt, st.basis), esc = v => { const s = String(v == null ? '' : v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const n2 = v => (Math.round(v * 100) / 100).toFixed(2), kindName = st.kind === 'ap' ? 'Payables (suppliers)' : 'Receivables (customers)';
+  const out = [['Report', 'Ageing analysis · ' + kindName], ['As at', st.asAt], ['Basis', st.basis === 'date' ? 'Document date' : 'Due date'], ['Currency', (db.profile && db.profile.reporting) || ''], []];
+  const pf = (st.search || st.overdueOnly) ? r.parties.filter(p => (!st.search || String(p.name).toLowerCase().includes(st.search)) && (!st.overdueOnly || p.overdue > 0.005)) : r.parties;
+  if (detail) {
+    out.push(['Party', 'Document', 'Document date', 'Due date', 'Days (basis)', 'Days overdue', 'Bucket', 'Balance (original)', 'Currency', 'Balance (reporting)']);
+    pf.forEach(p => p.items.forEach(i => out.push([p.name, i.doc, i.date, i.due, i.days, i.overdueDays, r.labels[i.bucket], n2(i.bal), i.currency, n2(i.balRep)])));
+  } else {
+    out.push([st.kind === 'ap' ? 'Supplier' : 'Customer'].concat(r.labels, ['Total', '% of total']));
+    pf.forEach(p => out.push([p.name].concat(p.vals.map(n2), [n2(p.total), r.total > 0 ? (p.total / r.total * 100).toFixed(1) + '%' : ''])));
+    out.push(['Total'].concat(r.totals.map(n2), [n2(r.total), '100%']));
+    out.push([]); out.push(['Overdue', n2(r.overdue), (r.pctOverdue * 100).toFixed(1) + '% of total', 'Avg days overdue', r.wtdDays.toFixed(1)]);
+    out.push(['Ledger control balance', n2(r.ledger.balance), 'Difference vs ageing', n2(r.ledger.diff)]);
+  }
+  return '\ufeff' + out.map(row => row.map(esc).join(',')).join('\n');
+}
+function ageDownload(detail) {
+  const st = ageReadControls();
+  const blob = new Blob([ageCsv(st, detail)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = (st.kind === 'ap' ? 'ap' : 'ar') + '-ageing-' + (detail ? 'detail-' : 'summary-') + st.asAt + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { try { URL.revokeObjectURL(a.href); a.remove(); } catch (_) {} }, 500);
+  toast((st.kind === 'ap' ? 'AP' : 'AR') + ' ageing ' + (detail ? 'detail' : 'summary') + ' CSV downloaded');
+}
+function renderAgeingReport() {
+  const host = document.getElementById('booksAgeing'); if (!host) return;
+  if (!_ageWired) {
+    _ageWired = true;
+    const ctl = document.getElementById('ageControls');
+    if (ctl) { ctl.addEventListener('change', () => renderAgeingReport()); ctl.addEventListener('input', e => { if (e.target && (e.target.id === 'ageSearch' || e.target.type === 'date')) renderAgeingReport(); }); }
+    const bind = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', e => { e.preventDefault(); try { fn(); } catch (err) { toast(err.message || 'Failed'); } }); };
+    bind('btnAgeSummary', () => ageDownload(false)); bind('btnAgeDetail', () => ageDownload(true));
+    bind('btnAgePreview', () => openReportPreview({ title: 'Ageing analysis · ' + (_ageState.kind === 'ap' ? 'Payables' : 'Receivables'), sub: 'As at ' + _ageState.asAt, html: host.innerHTML, onCsv: () => ageDownload(false) }));
+    host.addEventListener('click', e => { const b = e.target.closest('[data-age-party]'); if (!b) return; const k = b.getAttribute('data-age-party'); if (_ageOpen.has(k)) _ageOpen.delete(k); else _ageOpen.add(k); renderAgeingReport(); });
+  }
+  const st = ageReadControls(), esc = fleetEsc, fm = n => money(n);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(st.asAt)) { host.innerHTML = '<p class="section-sub">Pick a valid “as at” date.</p>'; return; }
+  const r = computeAgeing(st.kind, st.asAt, st.basis), isAp = st.kind === 'ap', who = isAp ? 'Supplier' : 'Customer';
+  const cell = v => '<td class="right" style="font-variant-numeric:tabular-nums">' + (Math.abs(v) < 0.005 ? '' : fm(v)) + '</td>';
+  const card = (l, v, s) => '<div style="border:1px solid var(--line);border-radius:12px;padding:12px"><div style="font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:700">' + l + '</div><div style="font-size:20px;font-weight:800;margin-top:4px">' + v + '</div>' + (s ? '<div style="font-size:12px;color:var(--muted);margin-top:2px">' + s + '</div>' : '') + '</div>';
+  let h = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px">' +
+    card(isAp ? 'Total payable' : 'Total receivable', fm(r.total), r.count + ' open item(s)') +
+    card('Overdue', fm(r.overdue), (r.pctOverdue * 100).toFixed(1) + '% of total') +
+    card('Avg days overdue', r.overdue > 0 ? r.wtdDays.toFixed(0) + ' days' : '—', 'weighted by balance') +
+    card('Largest ' + who.toLowerCase(), r.largest ? esc(r.largest.name) : '—', r.largest && r.total > 0 ? fm(r.largest.total) + ' · ' + (r.largest.total / r.total * 100).toFixed(0) + '%' : '') + '</div>';
+  if (r.total > 0) {
+    h += '<div style="display:flex;height:14px;border-radius:99px;overflow:hidden;border:1px solid var(--line);margin-bottom:6px">' + r.totals.map((v, i) => v > 0.005 ? '<div title="' + esc(r.labels[i]) + '" style="width:' + (v / r.total * 100) + '%;background:' + AGE_COLORS[i] + '"></div>' : '').join('') + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;margin-bottom:12px">' + r.totals.map((v, i) => '<span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + AGE_COLORS[i] + ';margin-right:5px"></span>' + esc(r.labels[i]) + ' · ' + fm(v) + ' (' + (v / r.total * 100).toFixed(0) + '%)</span>').join('') + '</div>';
+  }
+  const pf = r.parties.filter(p => (!st.search || String(p.name).toLowerCase().includes(st.search)) && (!st.overdueOnly || p.overdue > 0.005));
+  if (!pf.length) h += '<p class="section-sub" style="margin:8px 0">' + (r.parties.length ? 'No ' + who.toLowerCase() + 's match the filters.' : 'Nothing outstanding as at ' + esc(st.asAt) + '.') + '</p>';
+  else {
+    h += '<div style="overflow-x:auto;max-width:100%"><table class="table"><thead><tr><th style="min-width:180px">' + who + '</th>' + r.labels.map(l => '<th class="right">' + esc(l) + '</th>').join('') + '<th class="right">Total</th><th class="right">% of total</th></tr></thead><tbody>';
+    pf.forEach(p => {
+      const open = _ageOpen.has(String(p.key));
+      h += '<tr><td><button type="button" data-age-party="' + esc(p.key) + '" style="padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:left">' + (open ? '▾ ' : '▸ ') + '<b>' + esc(p.name) + '</b></button>' + (p.overdue > 0.005 ? ' ' + adminBadge('overdue', 'warn') : '') + '</td>' + p.vals.map(cell).join('') + '<td class="right"><b>' + fm(p.total) + '</b></td><td class="right">' + (r.total > 0 ? (p.total / r.total * 100).toFixed(1) + '%' : '') + '</td></tr>';
+      if (open) h += '<tr><td colspan="8" style="background:var(--panel-2);padding:6px 10px"><table class="table" style="margin:0"><thead><tr><th>Document</th><th>Date</th><th>Due</th><th class="right">Days</th><th>Bucket</th><th class="right">Balance</th></tr></thead><tbody>' + p.items.map(i => '<tr><td>' + esc(i.doc || '—') + '</td><td>' + esc(i.date) + '</td><td>' + esc(i.due) + '</td><td class="right">' + i.days + '</td><td>' + esc(r.labels[i.bucket]) + '</td><td class="right">' + fm(i.bal) + (i.currency !== ((db.profile && db.profile.reporting) || '') ? ' <span style="font-size:11px;color:var(--muted)">' + esc(i.currency) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></td></tr>';
+    });
+    h += '<tr style="font-weight:800;border-top:2px solid var(--line)"><td>Total</td>' + r.totals.map(cell).join('') + '<td class="right">' + fm(r.total) + '</td><td class="right">100%</td></tr></tbody></table></div>';
+  }
+  const dif = r.ledger.diff, near = Math.abs(dif) < 0.5;
+  h += '<div style="margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px;' + (near ? '' : 'background:#fffbeb') + '"><b>Ledger check</b> · control account ' + esc(String(r.ledger.control || '—')) + ' at ' + esc(st.asAt) + ': <b>' + fm(r.ledger.balance) + '</b> · ageing total <b>' + fm(r.total) + '</b> · difference <b>' + fm(dif) + '</b>' + (near ? ' ✓' : '<div style="font-size:12px;color:var(--muted);margin-top:4px">' + (isAp ? 'Differences usually come from bills not yet posted to the ledger, tax treatment, or manual journals to the control account.' : 'Differences usually come from unapplied receipts or credit notes, invoices not yet posted, FX rounding, or manual journals to the control account.') + '</div>') + '</div>';
+  h += '<p class="section-sub" style="margin-top:8px">' + (st.basis === 'date' ? 'Aged from the document date.' : 'Aged from the due date; “Current” means not yet due.') + ' Balances reflect payments dated on or before the as-at date and are shown in reporting currency.</p>';
+  host.innerHTML = h;
 }
 
 function renderBooksTrial() {
@@ -34722,7 +35146,7 @@ function booksView() {
 
   // Reports: prefer catalog when tab is stale / not a reports tab
   if (booksPage === 'reports') {
-    const reportTabs = ['catalog', 'sales', 'pnl', 'balance', 'cashflow', 'vat', 'trial', 'bytype', 'ledger'];
+    const reportTabs = ['catalog', 'sales', 'pnl', 'balance', 'cashflow', 'vat', 'trial', 'bytype', 'ageing', 'ledger'];
     if (!reportTabs.includes(booksTab)) booksTab = 'catalog';
   }
   setBooksPage(booksPage, booksTab);
@@ -44654,6 +45078,7 @@ async function loadTeamPanel() {
     const payload = typeof data === 'string' ? JSON.parse(data) : data;
     const members = payload?.members || [];
     const invites = payload?.invites || [];
+    try { db.teamInvitesPending = invites.length; } catch (_) {}
     // Cache for named-approver picker + pyramid reports_to
     try {
       const rt = (db.profile && db.profile.memberReportsTo) || {};
@@ -44878,6 +45303,7 @@ async function loadTeamPanel() {
 }
 
 document.getElementById('teamInviteBtn')?.addEventListener('click', async () => {
+      { const _cap = orgMembersCapMessage(); if (_cap) { toast(_cap); return; } }
   const email = (document.getElementById('teamInviteEmail')?.value || '').trim();
   const role = document.getElementById('teamInviteRole')?.value || 'member';
   if (!email || !email.includes('@')) {
