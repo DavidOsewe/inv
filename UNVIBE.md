@@ -10,6 +10,10 @@ InvoiceDey should feel like a dependable financial workspace: calm, precise, leg
 - Customers receiving invoices: understand amounts, due dates and next steps.
 - Founder/admin: understand acquisition and product activity.
 
+## Current PR scope
+- This PR establishes the marketing homepage, canonical authentication experience, shared type assets and design tokens.
+- Existing product modules are being moved to the self-hosted body typeface without blanket component overrides. Remaining module-specific visual refinements and browser QA are follow-on work; do not treat this foundation pass as a completed redesign of every screen.
+
 ## Visual direction
 - Cool neutral surfaces, deep navy text, restrained blue actions and measured green for positive financial states.
 - Newsreader display typography paired with self-hosted Public Sans body typography. Both fonts are stored in the repository and loaded with font-display: swap.
