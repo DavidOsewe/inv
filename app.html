@@ -600,6 +600,32 @@ input:focus:not(:focus-visible) {
   padding-left: 16px;
   padding-right: 16px;
 }
+#dashboard .dash-hero-actions .button.primary {
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+#dashboard .dash-hero-actions .button:not(.primary) {
+  background: var(--panel);
+}
+#dashboard .eco-home-bar {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#dashboard .manage-apps-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#dashboard .manage-apps-link:hover {
+  text-decoration: underline;
+}
 
 .eco-home {
   margin: 0 0 8px;
@@ -4885,7 +4911,7 @@ body:has(.modalback.show) .notif-panel {
           <p class="dash-sub" id="dashSub">Your workspace, with everything you need close at hand.</p>
         </div>
         <div class="dash-hero-actions">
-          <button class="button" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
+          <button class="button primary" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
           <button class="button" type="button" onclick="switchTo('clients')">Clients</button>
         </div>
       </div>
@@ -12771,7 +12797,7 @@ function renderEcosystemHome() {
       bar.innerHTML =
         '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' installed</p>' +
         (canManage
-          ? '<button type="button" class="button small" id="btnManageApps">Manage apps</button>'
+          ? '<button type="button" class="manage-apps-link" id="btnManageApps">Manage apps <span aria-hidden="true">→</span></button>'
           : '');
       const oldLabel = home && home.querySelector(':scope > .eco-home-label');
       if (oldLabel && oldLabel.parentElement === home) oldLabel.remove();
