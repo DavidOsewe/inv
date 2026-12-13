@@ -4600,12 +4600,194 @@ body:has(.modalback.show) .notif-panel {
   .button { padding: 8px 14px; min-height: 36px; font-size: 13px; }
 }
 
+
+/* =========================================================
+   APP HOME + SIDEBAR REFINEMENT
+   Scoped to the application shell; business views remain untouched.
+   ========================================================= */
+.side:not(.compact) {
+  width: 248px;
+  min-width: 248px;
+  padding: 26px 16px 18px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.side:not(.compact) .logo {
+  padding: 0 10px;
+  margin: 0 0 30px;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+.side:not(.compact) .nav {
+  gap: 18px;
+  margin-top: 0;
+}
+.side:not(.compact) .nav-group {
+  gap: 4px;
+}
+.side:not(.compact) .nav-group::before {
+  content: attr(aria-label);
+  display: block;
+  padding: 0 12px 5px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+.side:not(.compact) .nav-divider { display: none; }
+.side:not(.compact) .nav button,
+.side:not(.compact) .nav a.nav-link-pos {
+  min-height: 43px;
+  padding: 10px 12px;
+  gap: 12px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.side:not(.compact) .nav button:hover,
+.side:not(.compact) .nav a.nav-link-pos:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.side:not(.compact) .nav button.active {
+  color: var(--blue);
+  background: var(--blue-soft);
+  font-weight: 700;
+}
+.side:not(.compact) .nav button.active::before { display: none; }
+.side:not(.compact) .nav button > span:first-child,
+.side:not(.compact) .nav a.nav-link-pos > span:first-child {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 7px;
+  color: currentColor;
+  font-size: 17px;
+  line-height: 1;
+}
+.side:not(.compact) .nav-label { display: inline; }
+.side:not(.compact) .side-footer {
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.side:not(.compact) .side-note {
+  margin: 0;
+  padding: 0 10px 8px;
+  border: 0;
+  font-size: 11px;
+}
+.side:not(.compact) .theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  text-align: left;
+}
+.side:not(.compact) .account-card {
+  min-height: 54px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+}
+.side:not(.compact) .account-card:hover { background: var(--panel-2); }
+#dashboard.view.active::before { display: none; }
+#dashboard .dash-hero {
+  align-items: flex-start;
+  margin: 0 0 34px;
+  padding: 10px 0 26px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+#dashboard .dash-hero-text { max-width: 680px; }
+#dashboard .dash-greeting {
+  margin: 0 0 9px;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#dashboard .dash-title {
+  max-width: none;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: clamp(34px, 4vw, 46px);
+  line-height: 1.08;
+  font-weight: 550;
+  letter-spacing: -.035em;
+}
+#dashboard .dash-sub {
+  max-width: 54ch;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+#dashboard .dash-hero-actions { padding-top: 8px; }
+#dashboard .eco-home-bar { margin-bottom: 14px; }
+#dashboard .eco-home-label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-transform: none;
+}
+#dashboard .eco-tile {
+  align-items: flex-start;
+  text-align: left;
+  min-height: 132px;
+  padding: 17px;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: none;
+}
+#dashboard .eco-tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
+  box-shadow: 0 8px 22px rgba(20,45,78,.07);
+}
+#dashboard .eco-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 3px;
+  border-radius: 10px;
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+#dashboard .eco-tile-name { font-size: 14px; font-weight: 700; }
+#dashboard .eco-tile-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+@media (max-width: 900px) {
+  .side:not(.compact) { width: 220px; min-width: 220px; }
+}
+@media (max-width: 640px) {
+  .side:not(.compact) { display: none; }
+  #dashboard .dash-hero { margin-bottom: 24px; padding-bottom: 20px; }
+  #dashboard .dash-title { font-size: 34px; }
+  #dashboard .dash-hero-actions { width: 100%; }
+}
+
 </style>
 <link rel="stylesheet" href="/assets/css/brand-system.css">
 </head>
 <body>
 <div class="app">
-  <aside class="side compact" id="appSide" title="Invoicedey">
+  <aside class="side" id="appSide" title="Invoicedey">
     <div class="logo" title="Invoicedey">invoice<em>dey</em></div>
     <nav class="nav" aria-label="Primary">
       <div class="nav-group" role="group" aria-label="Home">
@@ -4670,13 +4852,9 @@ body:has(.modalback.show) .notif-panel {
     <section class="view active" id="dashboard">
       <div class="dash-hero" id="dashHero">
         <div class="dash-hero-text">
-          <div class="brand-mark" aria-label="invoicedey">
-            <span class="brand-chip" aria-hidden="true">id</span>
-            <span>invoice<em>dey</em></span>
-          </div>
           <div class="dash-greeting" id="dashGreeting">Welcome back</div>
-          <h1 class="dash-title" id="dashTitle">Your business OS</h1>
-          <p class="dash-sub" id="dashSub">invoicedey · invoices, books, shops, and team — open what you need.</p>
+          <h1 class="dash-title" id="dashTitle">What would you like to work on?</h1>
+          <p class="dash-sub" id="dashSub">Your workspace, with everything you need close at hand.</p>
         </div>
         <div class="dash-hero-actions">
           <button class="button" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
@@ -12557,17 +12735,15 @@ function renderEcosystemHome() {
     const greet = document.getElementById('dashGreeting');
     const title = document.getElementById('dashTitle');
     const sub = document.getElementById('dashSub');
-    const name = (db && db.profile && db.profile.name) || '';
+    const rawName = (db && db.profile && db.profile.name) || '';
+    const firstName = String(rawName).trim().split(/\\s+/)[0] || '';
     if (greet) {
       const hour = new Date().getHours();
       const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-      greet.textContent = part + (name ? ' · ' + name : '');
+      greet.textContent = firstName ? part + ', ' + firstName : part;
     }
-    if (title) title.textContent = 'Your business OS';
-    if (sub) {
-      const roleLabel = role === 'owner' ? 'Owner' : role === 'manager' ? 'Manager' : 'Team member';
-      sub.textContent = roleLabel + ' access · install the apps your industry needs.';
-    }
+    if (title) title.textContent = 'What would you like to work on?';
+    if (sub) sub.textContent = 'Your workspace, with everything you need close at hand.';
   } catch (_) {}
 }
 
