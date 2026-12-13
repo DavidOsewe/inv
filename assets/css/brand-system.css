@@ -1,0 +1,27 @@
+/* InvoiceDey design system — cool, legible, finance-first */
+:root{
+  color-scheme:light;
+  --id-ink:#142D4E;--id-blue:#2459C6;--id-blue-hover:#1949AC;
+  --id-blue-soft:#EAF0FA;--id-green:#16745B;--id-green-soft:#E8F4EF;
+  --id-text:#172B45;--id-muted:#53677F;--id-line:#DCE3EB;
+  --id-ground:#F4F6F9;--id-paper:#FFFFFF;--id-panel:#F8FAFC;
+  --id-radius:10px;--id-radius-sm:7px;
+  --id-ease:220ms cubic-bezier(.2,.7,.2,1);
+}
+html{scroll-behavior:smooth}
+body{font-family:"Trebuchet MS",Arial,sans-serif;color:var(--id-text)}
+h1,h2,h3,h4,.display-type{font-family:Georgia,"Times New Roman",serif;letter-spacing:-.035em}
+button,a,input,select,textarea{font:inherit}
+:focus-visible{outline:2px solid var(--id-blue)!important;outline-offset:3px}
+button,a,[role=button]{transition:background-color var(--id-ease),border-color var(--id-ease),color var(--id-ease),opacity var(--id-ease),transform var(--id-ease)}
+/* Shared app surfaces */
+body{background:var(--id-ground);color:var(--id-text)}
+.card,.panel,.modal,.dialog,.section-card,.table-wrap{border-radius:var(--id-radius);box-shadow:none}
+button.primary,.button.primary,.btn.primary,.btn-primary{background:var(--id-blue);border-color:var(--id-blue);color:#fff;box-shadow:none;border-radius:8px}
+button.primary:hover,.button.primary:hover,.btn.primary:hover,.btn-primary:hover{background:var(--id-blue-hover);border-color:var(--id-blue-hover)}
+button:not(.primary),.button:not(.primary),.btn:not(.primary){border-radius:8px}
+input,select,textarea,.input{border-radius:7px}
+input:focus,select:focus,textarea:focus,.input:focus{border-color:var(--id-blue);box-shadow:0 0 0 3px var(--id-blue-soft)}
+table{font-variant-numeric:tabular-nums}
+th{font-weight:700}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
