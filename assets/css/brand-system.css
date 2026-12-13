@@ -1,0 +1,4 @@
+/* InvoiceDey shared design tokens and self-hosted typefaces. Keep page styling scoped. */
+@font-face{font-family:"Public Sans";src:url("/assets/fonts/public-sans-variable.ttf") format("truetype");font-style:normal;font-weight:100 900;font-display:swap}
+@font-face{font-family:"Newsreader";src:url("/assets/fonts/newsreader-variable.ttf") format("truetype");font-style:normal;font-weight:300 800;font-display:swap}
+:root{color-scheme:light;--id-ink:#142D4E;--id-blue:#2459C6;--id-blue-hover:#1949AC;--id-blue-soft:#EAF0FA;--id-green:#16745B;--id-green-soft:#E8F4EF;--id-text:#172B45;--id-muted:#53677F;--id-line:#DCE3EB;--id-ground:#F4F6F9;--id-paper:#FFFFFF;--id-panel:#F8FAFC;--id-radius:10px;--id-radius-sm:7px;--id-ease:220ms cubic-bezier(.2,.7,.2,1)}

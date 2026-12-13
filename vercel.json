@@ -2,6 +2,14 @@
   "version": 2,
   "routes": [
     {
+      "src": "/login.html",
+      "dest": "/login.html"
+    },
+    {
+      "src": "/signup.html",
+      "dest": "/signup.html"
+    },
+    {
       "src": "/payment-success.html",
       "dest": "/payment-success.html"
     },

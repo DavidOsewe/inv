@@ -2,207 +2,38 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>invoicedey — Sign in</title>
+<meta name="theme-color" content="#F4F6F9">
+<title>InvoiceDey — Run the numbers. Run your business.</title>
+<meta name="description" content="Create professional invoices and keep customers, stock, sales and business records together with InvoiceDey.">
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+<link rel="preload" href="/assets/fonts/newsreader-variable.ttf" as="font" type="font/ttf" crossorigin>
 <style>
-:root{--blue:#2467E3;--text:#071a38;--muted:#5f7698;--line:#dce4ef;--bg:#f7f9fc}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.wrap{min-height:100vh;display:grid;grid-template-columns:1fr 1fr}.left{padding:12vh 9vw;display:flex;flex-direction:column;justify-content:center}.brand{font-weight:900;font-size:28px;letter-spacing:-1.5px}.brand span{color:var(--blue)}h1{font-size:48px;line-height:1.05;letter-spacing:-2px;max-width:600px;margin:34px 0 18px}.sub{color:var(--muted);font-size:18px;line-height:1.6;max-width:560px}.points{margin-top:34px;display:grid;gap:14px;color:#173052}.points div:before{content:'✓';display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#E8F0FE;color:var(--blue);font-weight:800;margin-right:10px}.right{background:white;border-left:1px solid var(--line);display:flex;align-items:center;justify-content:center;padding:50px}.card{width:min(430px,100%)}h2{font-size:28px;margin:0 0 8px}.hint{color:var(--muted);margin:0 0 28px}.label{display:block;font-size:12px;font-weight:800;color:#587091;margin:16px 0 8px;letter-spacing:.05em}.input{width:100%;height:54px;border:1px solid var(--line);border-radius:10px;padding:0 15px;font-size:16px;outline:none}.input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #E8F0FE}.btn{width:100%;height:54px;border:0;border-radius:28px;background:var(--blue);color:#fff;font-size:15px;font-weight:800;cursor:pointer;margin-top:22px}.btn:disabled{opacity:.6;cursor:wait}.btn.secondary{background:#fff;color:var(--blue);border:1px solid var(--line);margin-top:10px}.status{margin-top:16px;padding:13px 15px;border-radius:10px;background:#f1f6ff;color:#274e86;line-height:1.5;display:none}.back{display:block;text-align:center;margin-top:18px;color:var(--muted);font-size:13px;text-decoration:none}.fine{font-size:12px;color:var(--muted);line-height:1.5;margin-top:20px;text-align:center}.otp-box{display:none;margin-top:8px}.otp-box.show{display:block}@media(max-width:800px){.wrap{grid-template-columns:1fr}.left{padding:50px 28px}.right{border-left:0;border-top:1px solid var(--line);padding:45px 28px}h1{font-size:38px}}
-</style>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-</head><body>
-<div class="wrap">
-  <section class="left">
-    <div class="brand">invoice<span>dey</span></div>
-    <h1>Simple invoicing for independent businesses</h1>
-    <p class="sub">Create clean invoices, track what’s paid, and keep your data private. Sign in when you’re ready to sync with the cloud.</p>
-    <div class="points">
-      <div>Free account — no subscription required</div>
-      <div>Cloud sync when signed in</div>
-      <div>Professional invoice sharing</div>
-    </div>
-  </section>
-  <section class="right">
-    <div class="card">
-      <h2>Sign in</h2>
-      <p class="hint">We’ll email a one-time code (and a magic link). Prefer the <b>code</b> if the link fails after clearing browser data.</p>
-      <form id="signupForm">
-        <label class="label" for="email">EMAIL</label>
-        <input class="input" id="email" type="email" placeholder="you@company.com" autocomplete="email" required>
-        <label class="label" for="name">YOUR NAME (OPTIONAL)</label>
-        <input class="input" id="name" type="text" placeholder="Ada Lovelace" autocomplete="name">
-        <button class="btn" id="submitBtn" type="submit">Send sign-in code</button>
-      </form>
-      <div class="otp-box" id="otpBox">
-        <label class="label" for="otp">CODE FROM EMAIL</label>
-        <input class="input" id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" maxlength="12">
-        <button class="btn" id="verifyBtn" type="button">Verify &amp; open app</button>
-        <button class="btn secondary" id="resendBtn" type="button">Resend code</button>
-      </div>
-      <div class="status" id="status"></div>
-      <a class="back" href="app.html">Back to invoicedey</a>
-      <p class="fine">By continuing you agree to use invoicedey for legitimate invoicing.</p>
-    </div>
-  </section>
-</div>
-<script>
-const SUPABASE_URL = 'https://spzrnnqeshejdmnocvut.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_cI6BHYTzGjADHJIjm8r6ng_2Q8_tlhQ';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-    flowType: 'pkce',
-    storage: window.localStorage
-  }
-});
-const qs = new URLSearchParams(location.search);
-const statusEl = document.getElementById('status');
-const btn = document.getElementById('submitBtn');
-const otpBox = document.getElementById('otpBox');
-const otpInput = document.getElementById('otp');
-const verifyBtn = document.getElementById('verifyBtn');
-const resendBtn = document.getElementById('resendBtn');
-
-function setStatus(msg, ok = true) {
-  statusEl.textContent = msg;
-  statusEl.style.display = 'block';
-  statusEl.style.background = ok ? '#f1f6ff' : '#fff1f1';
-  statusEl.style.color = ok ? '#274e86' : '#b42318';
-}
-
-function appRedirectUrl() {
-  const redirect = new URL('app.html', location.href);
-  qs.forEach((v, k) => {
-    if (['ref', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'invite'].includes(k)) {
-      redirect.searchParams.set(k, v);
-    }
-  });
-  try {
-    const inv = qs.get('invite') || localStorage.getItem('invoicedey-pending-invite');
-    if (inv) redirect.searchParams.set('invite', inv);
-  } catch (_) {}
-  return redirect;
-}
-
-function captureAttribution() {
-  const ref = qs.get('ref') || '';
-  const src = qs.get('utm_source') || '';
-  const med = qs.get('utm_medium') || '';
-  const camp = qs.get('utm_campaign') || '';
-  let old = {};
-  try { old = JSON.parse(localStorage.getItem('invoicedey-attribution-v3') || '{}'); } catch (_) {}
-  const a = { ...old };
-  if (ref) a.referral_code = ref;
-  if (src) a.source = src;
-  if (med) a.medium = med;
-  if (camp) a.campaign = camp;
-  if (Object.keys(a).length) {
-    a.landing_page = '/signup.html';
-    a.last_touch = true;
-    a.touched_at = new Date().toISOString();
-    localStorage.setItem('invoicedey-attribution-v3', JSON.stringify(a));
-  }
-}
-
-(function () {
-  const inv = qs.get('invite');
-  if (inv) {
-    try { localStorage.setItem('invoicedey-pending-invite', inv); } catch (_) {}
-  }
-})();
-
-(async function () {
-  try {
-    const inv = qs.get('invite') || localStorage.getItem('invoicedey-pending-invite');
-    const { data: { session } } = await sb.auth.getSession();
-    if (session?.user) {
-      location.replace(inv ? ('app.html?invite=' + encodeURIComponent(inv)) : 'app.html');
-      return;
-    }
-  } catch (_) {}
-})();
-
-captureAttribution();
-try {
-  const em = qs.get('email');
-  if (em) {
-    const el = document.getElementById('email');
-    if (el) el.value = em;
-  }
-} catch (_) {}
-
-async function sendOtp() {
-  const email = document.getElementById('email').value.trim();
-  const name = document.getElementById('name').value.trim();
-  if (!email) return false;
-  const redirect = appRedirectUrl();
-  const { error } = await sb.auth.signInWithOtp({
-    email,
-    options: {
-      emailRedirectTo: redirect.toString(),
-      data: name ? { full_name: name } : undefined,
-      shouldCreateUser: true
-    }
-  });
-  if (error) throw error;
-  try { localStorage.setItem('invoicedey-pending-email', email); } catch (_) {}
-  return true;
-}
-
-document.getElementById('signupForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  btn.disabled = true;
-  btn.textContent = 'Sending…';
-  try {
-    await sendOtp();
-    otpBox.classList.add('show');
-    setStatus('Code sent. Check your email for a 6-digit code (or use the magic link). Enter the code below — more reliable after clearing browser data.');
-    btn.textContent = 'Code sent';
-    otpInput.focus();
-  } catch (err) {
-    setStatus(err.message || 'Could not send code', false);
-    btn.disabled = false;
-    btn.textContent = 'Send sign-in code';
-  }
-});
-
-resendBtn.addEventListener('click', async () => {
-  resendBtn.disabled = true;
-  try {
-    await sendOtp();
-    setStatus('New code sent. Check your email.');
-  } catch (err) {
-    setStatus(err.message || 'Resend failed', false);
-  }
-  resendBtn.disabled = false;
-});
-
-verifyBtn.addEventListener('click', async () => {
-  const email = (document.getElementById('email').value.trim()
-    || localStorage.getItem('invoicedey-pending-email') || '').trim();
-  const token = (otpInput.value || '').replace(/\s+/g, '');
-  if (!email) { setStatus('Enter your email first', false); return; }
-  if (!token || token.length < 6) { setStatus('Enter the code from your email', false); return; }
-  verifyBtn.disabled = true;
-  verifyBtn.textContent = 'Verifying…';
-  try {
-    // Email OTP codes use type 'email'; some projects use 'magiclink'
-    let result = await sb.auth.verifyOtp({ email, token, type: 'email' });
-    if (result.error) {
-      result = await sb.auth.verifyOtp({ email, token, type: 'magiclink' });
-    }
-    if (result.error) throw result.error;
-    if (!result.data?.session) throw new Error('No session returned — try the magic link instead');
-    setStatus('Signed in. Opening app…');
-    const inv = qs.get('invite') || localStorage.getItem('invoicedey-pending-invite');
-    location.replace(inv ? ('app.html?invite=' + encodeURIComponent(inv)) : 'app.html');
-  } catch (err) {
-    setStatus(err.message || 'Invalid or expired code', false);
-    verifyBtn.disabled = false;
-    verifyBtn.textContent = 'Verify & open app';
-  }
-});
-</script>
-</body>
-</html>
+:root{--ink:#142D4E;--blue:#2459C6;--blue2:#1949AC;--muted:#53677F;--line:#DCE3EB;--ground:#F4F6F9;--green:#16745B}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font-family:"Public Sans",Arial,sans-serif;-webkit-font-smoothing:antialiased}a{color:inherit;text-decoration:none}.wrap{width:min(1160px,calc(100% - 48px));margin:auto}
+header{height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}.logo{font-size:24px;font-weight:900;letter-spacing:-1.3px}.logo span{color:var(--blue)}nav,.actions{display:flex;align-items:center;gap:28px;font-size:14px;color:#40556F}.actions{gap:18px;font-weight:700}.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 19px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-weight:700;transition:background-color 220ms,border-color 220ms,transform 220ms}.btn:hover{border-color:#9BAFC8;transform:translateY(-1px)}.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn.primary:hover{background:var(--blue2)}
+.hero{padding:76px 0 84px;display:grid;grid-template-columns:1.02fr .98fr;gap:64px;align-items:center}.hero h1{font:normal clamp(44px,5.5vw,68px)/1.02 "Newsreader",Georgia,serif;letter-spacing:-2.8px;margin:0 0 22px;max-width:630px}.hero h1 em{font-style:normal;color:var(--blue);text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:8px;text-decoration-color:#9CB7E7}.copy{font-size:18px;line-height:1.65;color:var(--muted);max-width:540px;margin:0 0 30px}.hero-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.note{font-size:12px;color:#596C82;margin-top:15px}
+.preview{background:#fff;border:1px solid #D8E0E9;border-radius:13px;padding:18px;box-shadow:0 18px 48px rgba(20,45,78,.09);transform:rotate(.5deg)}.preview-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.preview-brand{font-size:14px;font-weight:900}.paid{font-size:11px;font-weight:700;color:#17684F;background:#E8F4EF;padding:6px 9px;border-radius:5px}.preview h2{font:normal 25px Georgia,serif;margin:0 0 4px}.muted{font-size:11px;color:#5E7186}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}.metric{padding:13px;background:#F5F7FA;border-radius:7px}.metric small{display:block;color:#64758A;font-size:10px;margin-bottom:6px}.metric strong{font-size:22px}.invoice{width:100%;border-collapse:collapse;font-size:11px}.invoice th{text-align:left;color:#63758A;font-size:9px;padding:10px 8px;border-bottom:1px solid var(--line)}.invoice td{padding:12px 8px;border-bottom:1px solid #E9EDF2}.invoice td:last-child,.invoice th:last-child{text-align:right}.total{display:flex;justify-content:space-between;align-items:center;padding:15px 8px 2px;font-size:12px}.total strong{font-size:20px}
+.trust{padding:22px 0 26px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap;color:#53677F;font-size:13px}.trust strong{color:var(--ink)}
+section.content{padding:88px 0}.intro{max-width:660px;margin-bottom:38px}.intro h2,.band h2,.cta h2{font:normal clamp(34px,4vw,48px)/1.08 Georgia,serif;letter-spacing:-1.6px;margin:0 0 14px}.intro p,.band p{font-size:16px;line-height:1.7;color:var(--muted);margin:0}.features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.feature{background:#fff;border:1px solid var(--line);border-radius:10px;padding:25px;min-height:210px}.symbol{width:38px;height:38px;border-radius:8px;background:#EAF0FA;color:var(--blue);display:grid;place-items:center;margin-bottom:25px;font-size:18px;font-weight:800}.feature h3,.steps h3{font:normal 22px Georgia,serif;margin:0 0 9px}.feature p,.steps p{font-size:14px;line-height:1.65;color:var(--muted);margin:0}
+.band{background:#142D4E;color:#fff;padding:82px 0}.band .intro p{color:#D1DCE9}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:34px}.steps p{color:#D1DCE9}.steps h3{color:#fff}.business{display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center}.checks{padding:0;margin:22px 0 0;list-style:none;display:grid;gap:13px}.checks li{display:flex;gap:12px;font-size:14px;line-height:1.5}.tick{color:var(--green);font-weight:900}.records{background:#fff;border:1px solid var(--line);border-radius:11px;padding:20px}.record{display:flex;justify-content:space-between;gap:14px;padding:15px 4px;border-bottom:1px solid #E9EDF2;font-size:13px}.record:last-child{border:0}.record span{color:var(--muted)}
+.cta{padding:68px 0;background:#EAF0FA}.cta-inner{display:flex;justify-content:space-between;align-items:center;gap:30px}.cta h2{margin-bottom:10px}.cta p{color:var(--muted);margin:0;line-height:1.6}footer{padding:34px 0;color:#62758B;font-size:12px}.foot{display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;align-items:center}.links{display:flex;gap:22px;flex-wrap:wrap}
+@media(max-width:850px){nav{display:none}.hero{grid-template-columns:1fr;gap:42px;padding:55px 0 65px}.preview{max-width:620px}.features{grid-template-columns:repeat(2,1fr)}.business{grid-template-columns:1fr;gap:28px}.steps{gap:20px}}
+@media(max-width:600px){.wrap{width:calc(100% - 32px)}header{height:68px}.actions{gap:12px}.actions>a:first-child{display:none}.hero{padding:45px 0 52px}.hero h1{font-size:45px}.copy{font-size:16px}.preview{padding:13px}.features,.steps{grid-template-columns:1fr}.content{padding:64px 0!important}.trust{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cta-inner{align-items:flex-start;flex-direction:column}.invoice{font-size:10px}.invoice th,.invoice td{padding:9px 5px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important}}
+</style></head><body>
+<header class="wrap"><a class="logo" href="/">invoice<span>dey</span></a><nav aria-label="Main navigation"><a href="#capabilities">What it does</a><a href="#workflow">How it works</a><a href="#business">Who it helps</a></nav><div class="actions"><a href="/signup.html">Sign in</a><a class="btn primary" href="/signup.html">Create free account</a></div></header>
+<main>
+<section class="wrap hero"><div><h1>Run the numbers. <em>Run your business.</em></h1><p class="copy">InvoiceDey brings invoicing, customer records, stock, sales and everyday business operations into one clear workspace. Spend less time chasing paperwork and more time moving work forward.</p><div class="hero-actions"><a class="btn primary" href="/signup.html">Create your free account</a><a class="btn" href="#capabilities">Explore the workspace</a></div><p class="note">Start with invoicing. Add more of your business as you grow.</p></div>
+<div class="preview" aria-label="Illustrative business workspace preview"><div class="preview-top"><div class="preview-brand">invoice<span style="color:#2459C6">dey</span></div><div class="paid">Paid</div></div><h2>Business at a glance</h2><div class="muted">An illustrative view of work and money moving through your business.</div><div class="metrics"><div class="metric"><small>Outstanding invoices</small><strong>₦845,000</strong></div><div class="metric"><small>Collected this month</small><strong>₦2.4m</strong></div></div><table class="invoice"><thead><tr><th>INVOICE</th><th>CLIENT</th><th>STATUS</th><th>AMOUNT</th></tr></thead><tbody><tr><td>INV-024</td><td>Northstar Studio</td><td style="color:#16745B">Paid</td><td>₦420,000</td></tr><tr><td>INV-023</td><td>Field &amp; Form</td><td style="color:#9A6417">Due</td><td>₦285,000</td></tr><tr><td>INV-022</td><td>Meridian Works</td><td style="color:#16745B">Paid</td><td>₦175,000</td></tr></tbody></table><div class="total"><span>Illustrative workspace preview</span><strong>₦880,000</strong></div></div></section>
+<div class="wrap trust"><strong>One workspace for the work behind the sale.</strong><span>Invoicing and collections</span><span>Customers and suppliers</span><span>Stock and sales</span><span>Books and approvals</span></div>
+<section class="wrap content" id="capabilities"><div class="intro"><h2>Everything around an invoice matters, too.</h2><p>Start with the document your customer needs. Keep the records, activity and decisions that support it connected as your business gets busier.</p></div><div class="features">
+<article class="feature"><div class="symbol">↗</div><h3>Invoices that move work forward</h3><p>Create, save, share and track professional invoices, with customer-facing pages designed to make the next step clear.</p></article>
+<article class="feature"><div class="symbol">◎</div><h3>Customers and suppliers</h3><p>Keep the people and businesses you trade with organised, with records that support everyday transactions.</p></article>
+<article class="feature"><div class="symbol">▦</div><h3>Stock and purchasing</h3><p>Manage products, stock movements, replenishment, purchases and supplier activity from one workspace.</p></article>
+<article class="feature"><div class="symbol">▤</div><h3>Sales at the counter</h3><p>Use the point-of-sale workspace to record sales and keep day-to-day trading activity connected.</p></article>
+<article class="feature"><div class="symbol">≡</div><h3>Books and cash visibility</h3><p>Bring journals, ledgers, bank activity and business records into a more coherent operating picture.</p></article>
+<article class="feature"><div class="symbol">✓</div><h3>Teams and approvals</h3><p>Give people access to the work they need and keep important requests and decisions in view.</p></article></div></section>
+<section class="band" id="workflow"><div class="wrap"><div class="intro"><h2>Start simple. Build a better operating rhythm.</h2><p>InvoiceDey is designed to be useful on day one and still make sense as more people, products and processes enter the picture.</p></div><div class="steps"><article><h3>Make the work visible</h3><p>Create invoices, record customers and keep the details of each transaction together.</p></article><article><h3>Keep operations connected</h3><p>Bring sales, stock, purchases and supplier activity into the same working environment.</p></article><article><h3>Stay on top of decisions</h3><p>Use records, reporting and approvals to understand what is happening and what needs attention.</p></article></div></div></section>
+<section class="wrap content business" id="business"><div><div class="intro"><h2>Clarity for the people doing the work.</h2><p>Whether you work independently or coordinate a growing team, the goal is the same: fewer disconnected records and a clearer view of the business.</p></div><ul class="checks"><li><span class="tick">✓</span><span>Keep customer-facing invoices separate from your internal workspace.</span></li><li><span class="tick">✓</span><span>Move between sales, stock, suppliers and financial records without juggling unrelated tools.</span></li><li><span class="tick">✓</span><span>Bring team activity and approvals into your operating routine.</span></li></ul></div><div class="records" aria-label="Illustrative activity list"><div class="record"><strong>Invoice sent</strong><span>Customer record updated</span></div><div class="record"><strong>Stock received</strong><span>Inventory adjusted</span></div><div class="record"><strong>Sale recorded</strong><span>Sales activity captured</span></div><div class="record"><strong>Request submitted</strong><span>Ready for review</span></div></div></section>
+<section class="cta"><div class="wrap cta-inner"><div><h2>Bring your business records together.</h2><p>Create an account and start with the tools you need today.</p></div><a class="btn primary" href="/signup.html">Get started with InvoiceDey</a></div></section>
+</main><footer><div class="wrap foot"><a class="logo" href="/">invoice<span>dey</span></a><div class="links"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="mailto:hello@invoicedey.com">Contact</a><a href="/signup.html">Sign in</a></div><span>© <span id="year"></span> InvoiceDey</span></div></footer><script>document.getElementById('year').textContent=new Date().getFullYear()</script></body></html>

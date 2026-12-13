@@ -3,323 +3,133 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>invoicedey — Sign in · Invoice, get paid, keep books intuitive</title>
-<meta name="description" content="invoicedey helps African SMEs and diaspora freelancers invoice clients, collect with local rails, and keep intuitive books — with team approvals when you grow.">
-<style>
-:root{
-  --blue:#1B4FD8;
-  --blue-deep:#0B2A6B;
-  --blue-soft:#E8F0FE;
-  --green:#0F9F6E;
-  --green-soft:#E6F7F0;
-  --text:#071A38;
-  --muted:#5A7194;
-  --line:#D7E0EE;
-  --bg:#F4F7FC;
-  --card:#FFFFFF;
-  --shadow:0 18px 50px rgba(11,42,107,.08);
-}
-*{box-sizing:border-box}
-html,body{margin:0;min-height:100%}
-body{
-  background:var(--bg);
-  color:var(--text);
-  font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  -webkit-font-smoothing:antialiased;
-}
-.wrap{
-  min-height:100vh;
-  display:grid;
-  grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);
-}
-/* ---- Brand panel ---- */
-.left{
-  position:relative;
-  padding:10vh 8vw 8vh;
-  display:flex;
-  flex-direction:column;
-  justify-content:center;
-  background:
-    radial-gradient(ellipse 80% 60% at 10% 0%, rgba(27,79,216,.18), transparent 55%),
-    radial-gradient(ellipse 50% 40% at 90% 100%, rgba(15,159,110,.12), transparent 50%),
-    linear-gradient(165deg, #F8FAFF 0%, #EEF3FB 45%, #E8F0FE 100%);
-  overflow:hidden;
-}
-.left::before{
-  content:'';
-  position:absolute;
-  inset:auto -20% -30% 40%;
-  height:70%;
-  background:radial-gradient(circle, rgba(27,79,216,.06), transparent 65%);
-  pointer-events:none;
-}
-.brand-row{display:flex;align-items:center;gap:12px;position:relative;z-index:1}
-.brand-mark{
-  width:36px;height:36px;border-radius:10px;
-  background:linear-gradient(145deg,var(--blue) 0%,var(--blue-deep) 100%);
-  display:grid;place-items:center;
-  box-shadow:0 8px 20px rgba(27,79,216,.28);
-}
-.brand-mark svg{width:18px;height:18px}
-.brand{font-weight:900;font-size:26px;letter-spacing:-1.4px;line-height:1}
-.brand span{color:var(--blue)}
-.eyebrow{
-  position:relative;z-index:1;
-  display:inline-flex;align-items:center;gap:8px;
-  margin-top:36px;
-  padding:6px 12px 6px 8px;
-  border-radius:999px;
-  background:rgba(255,255,255,.72);
-  border:1px solid rgba(27,79,216,.12);
-  font-size:12px;font-weight:700;color:var(--blue-deep);
-  letter-spacing:.02em;
-}
-.eyebrow-dot{
-  width:8px;height:8px;border-radius:50%;
-  background:var(--green);
-  box-shadow:0 0 0 3px var(--green-soft);
-}
-h1{
-  position:relative;z-index:1;
-  font-size:clamp(32px,4.2vw,48px);
-  line-height:1.08;
-  letter-spacing:-1.8px;
-  max-width:540px;
-  margin:18px 0 16px;
-  font-weight:850;
-}
-h1 em{
-  font-style:normal;
-  background:linear-gradient(120deg,var(--blue) 0%,#3B7AE8 50%,var(--green) 100%);
-  -webkit-background-clip:text;
-  background-clip:text;
-  color:transparent;
-}
-.sub{
-  position:relative;z-index:1;
-  color:var(--muted);
-  font-size:17px;
-  line-height:1.65;
-  max-width:480px;
-  margin:0;
-}
-.points{
-  position:relative;z-index:1;
-  margin-top:32px;
-  display:grid;
-  gap:12px;
-  max-width:480px;
-}
-.point{
-  display:grid;
-  grid-template-columns:40px 1fr;
-  gap:12px;
-  align-items:start;
-  padding:14px 16px;
-  background:rgba(255,255,255,.75);
-  border:1px solid rgba(220,228,239,.9);
-  border-radius:14px;
-  backdrop-filter:blur(6px);
-}
-.point-icon{
-  width:40px;height:40px;border-radius:12px;
-  display:grid;place-items:center;
-  font-size:18px;
-  background:var(--blue-soft);
-  color:var(--blue);
-}
-.point.green .point-icon{background:var(--green-soft);color:var(--green)}
-.point strong{display:block;font-size:14px;font-weight:800;color:var(--text);margin-bottom:2px}
-.point span{font-size:13px;line-height:1.45;color:var(--muted)}
-.trust{
-  position:relative;z-index:1;
-  margin-top:28px;
-  display:flex;flex-wrap:wrap;gap:10px 18px;
-  font-size:12px;font-weight:650;color:var(--muted);
-}
-.trust span{display:inline-flex;align-items:center;gap:6px}
-.trust span::before{content:'✓';color:var(--green);font-weight:900}
-/* ---- Auth panel ---- */
-.right{
-  background:var(--card);
-  border-left:1px solid var(--line);
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:48px 40px;
-}
-.card{width:min(420px,100%)}
-.card-head{margin-bottom:6px}
-h2{font-size:26px;margin:0 0 6px;letter-spacing:-.6px;font-weight:850}
-.hint{color:var(--muted);margin:0 0 18px;font-size:14px;line-height:1.55}
-.tabs{
-  display:flex;gap:4px;margin-bottom:6px;
-  padding:4px;background:#F1F5F9;border-radius:12px;
-}
-.tab{
-  flex:1;border:0;background:transparent;
-  padding:11px 8px;border-radius:10px;
-  font-size:13px;font-weight:750;color:var(--muted);cursor:pointer;
-  transition:background .15s,color .15s,box-shadow .15s;
-}
-.tab.active{
-  background:#fff;color:var(--text);
-  box-shadow:0 1px 3px rgba(15,23,42,.08);
-}
-.panel{display:none}
-.panel.active{display:block}
-.label{
-  display:block;font-size:11px;font-weight:800;
-  color:#5C7596;margin:16px 0 7px;letter-spacing:.06em;
-}
-.input{
-  width:100%;height:52px;
-  border:1px solid var(--line);border-radius:12px;
-  padding:0 15px;font-size:15px;outline:none;
-  background:#fff;color:var(--text);
-  transition:border-color .15s,box-shadow .15s;
-}
-.input:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
-.input::placeholder{color:#9AADC4}
-.btn{
-  width:100%;height:52px;border:0;border-radius:26px;
-  background:linear-gradient(180deg,#2A6AE8 0%,var(--blue) 100%);
-  color:#fff;font-size:15px;font-weight:800;cursor:pointer;
-  margin-top:20px;
-  box-shadow:0 10px 24px rgba(27,79,216,.28);
-  transition:transform .12s,box-shadow .12s,opacity .12s;
-}
-.btn:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 14px 28px rgba(27,79,216,.32)}
-.btn:disabled{opacity:.6;cursor:wait;transform:none;box-shadow:none}
-.btn.secondary{
-  background:#fff;color:var(--blue);
-  border:1px solid var(--line);margin-top:10px;
-  box-shadow:none;
-}
-.btn.secondary:hover:not(:disabled){background:#F8FAFF;box-shadow:none}
-.status{
-  margin-top:16px;padding:13px 15px;border-radius:12px;
-  background:var(--blue-soft);color:#274E86;
-  line-height:1.5;display:none;font-size:14px;
-}
-.otp-box{display:none;margin-top:4px}
-.otp-box.show{display:block}
-.pw-hint{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.45}
-.back{
-  display:block;text-align:center;margin-top:20px;
-  color:var(--muted);font-size:13px;text-decoration:none;font-weight:600;
-}
-.back:hover{color:var(--blue)}
-.fine{
-  font-size:12px;color:var(--muted);line-height:1.5;
-  margin-top:18px;text-align:center;
-}
-.fine a{color:var(--blue);text-decoration:none;font-weight:650}
-.fine a:hover{text-decoration:underline}
-@media(max-width:880px){
-  .wrap{grid-template-columns:1fr}
-  .left{padding:40px 28px 32px}
-  .right{border-left:0;border-top:1px solid var(--line);padding:36px 28px 48px}
-  h1{font-size:34px;letter-spacing:-1.2px}
-  .point{padding:12px 14px}
-}
-</style>
+<meta name="theme-color" content="#F4F6F9">
+<title>Continue to your InvoiceDey workspace</title>
+<meta name="description" content="Create your InvoiceDey account or sign in to bring invoices, customers, stock and everyday business records into one clear workspace.">
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+<link rel="preload" href="/assets/fonts/newsreader-variable.ttf" as="font" type="font/ttf" crossorigin>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--ink:#142D4E;--blue:#2459C6;--blue-hover:#1949AC;--blue-soft:#EAF0FA;--muted:#53677F;--line:#DCE3EB;--ground:#F4F6F9;--green:#16745B}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--ground);color:var(--ink)}
+body{font-family:"Public Sans",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button,input{font:inherit}
+.page{width:min(1160px,calc(100% - 48px));margin:0 auto}
+.site-header{height:78px;display:flex;align-items:center;justify-content:space-between;gap:24px}
+.logo{font-size:24px;font-weight:900;letter-spacing:-1.3px}
+.logo span{color:var(--blue)}
+.header-link{font-size:14px;font-weight:650;color:#40556F}
+.header-link:hover{color:var(--blue)}
+.main{min-height:calc(100vh - 150px);display:grid;grid-template-columns:1.02fr .98fr;gap:72px;align-items:center;padding:52px 0 76px}
+.story{max-width:550px}
+h1{font:normal clamp(44px,5.1vw,64px)/1.04 "Newsreader",Georgia,serif;letter-spacing:-2.2px;margin:0 0 22px;color:var(--ink)}
+h1 em{font-style:normal;color:var(--blue);text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:8px;text-decoration-color:#9CB7E7}
+.lead{font-size:17px;line-height:1.7;color:var(--muted);max-width:520px;margin:0}
+.note{font-size:12px;line-height:1.6;color:#596C82;margin:18px 0 0}
+.workspace{margin-top:34px;background:#fff;border:1px solid #D8E0E9;border-radius:12px;padding:19px 20px;box-shadow:0 14px 38px rgba(20,45,78,.07)}
+.workspace-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:14px;border-bottom:1px solid #E9EDF2}
+.workspace-title{font:normal 21px "Newsreader",Georgia,serif}
+.workspace-caption{font-size:11px;color:#596C82}
+.work-items{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.work-item{min-height:72px;padding:12px;background:#F5F7FA;border-radius:7px}
+.work-item strong{display:block;font-size:13px;font-weight:700;margin-bottom:5px}
+.work-item span{font-size:11px;line-height:1.45;color:var(--muted)}
+.work-item.primary{background:#EAF0FA}
+.work-item.primary strong{color:#1C4F9D}
+.card{width:100%;max-width:460px;justify-self:end;background:#fff;border:1px solid #D8E0E9;border-radius:12px;padding:34px 36px;box-shadow:0 18px 48px rgba(20,45,78,.08)}
+.card-head{margin-bottom:27px}
+h2{font:normal 34px/1.08 "Newsreader",Georgia,serif;letter-spacing:-.7px;margin:0 0 10px}
+.hint{font-size:14px;line-height:1.65;color:var(--muted);margin:0}
+.tabs{display:flex;gap:22px;margin:0 0 24px;padding:0;border-bottom:1px solid var(--line)}
+.tab{position:relative;flex:1;padding:0 0 13px;border:0;background:transparent;color:var(--muted);font-size:14px;font-weight:650;cursor:pointer}
+.tab.active{color:var(--blue)}
+.tab.active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--blue)}
+.panel{display:none}.panel.active{display:block}
+.label{display:block;margin:18px 0 7px;color:#40556F;font-size:13px;font-weight:650;letter-spacing:0;text-transform:none}
+.input{width:100%;height:49px;border:1px solid #C7D2DF;border-radius:7px;padding:0 13px;background:#fff;color:var(--ink);font-size:14px;outline:none}
+.input::placeholder{color:#65778B}
+.input:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.btn{width:100%;min-height:49px;margin-top:18px;padding:0 18px;border:1px solid var(--blue);border-radius:7px;background:var(--blue);color:#fff;font-size:14px;font-weight:700;cursor:pointer;box-shadow:none}
+.btn:hover:not(:disabled){background:var(--blue-hover);border-color:var(--blue-hover)}
+.btn:disabled{opacity:.58;cursor:wait}
+.btn.secondary{margin-top:10px;background:#fff;color:var(--blue);border-color:var(--line)}
+.btn.secondary:hover:not(:disabled){background:#F8FAFC;border-color:#AAB9CA}
+.status{display:none;margin-top:16px;padding:13px 14px;border-radius:7px;background:var(--blue-soft);color:#274E86;font-size:13px;line-height:1.55}
+.otp-box{display:none;margin-top:4px}.otp-box.show{display:block}
+.pw-hint{margin:10px 0 0;color:var(--muted);font-size:12px;line-height:1.55}
+.back{display:block;margin-top:22px;text-align:center;color:var(--muted);font-size:13px}
+.back:hover,.fine a:hover{color:var(--blue)}
+.fine{margin-top:18px;text-align:center;color:var(--muted);font-size:11px;line-height:1.6}
+.fine a{color:var(--blue);font-weight:650}
+.site-footer{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:20px 0 28px;border-top:1px solid var(--line);color:#596C82;font-size:12px}
+.footer-links{display:flex;gap:20px;flex-wrap:wrap}
+.footer-links a:hover{color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+@media(max-width:900px){.main{grid-template-columns:1fr;gap:34px;padding:38px 0 54px}.story{max-width:680px}.card{justify-self:start;max-width:560px}.workspace{max-width:560px}}
+@media(max-width:600px){.page{width:calc(100% - 32px)}.site-header{height:68px}.main{padding:32px 0 44px;gap:28px}h1{font-size:44px;letter-spacing:-1.6px}.lead{font-size:15px}.workspace{margin-top:24px;padding:15px}.work-items{grid-template-columns:1fr 1fr}.card{padding:26px 21px}.site-footer{padding-top:17px}.footer-links{gap:14px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+</style>
 </head>
 <body>
-<div class="wrap">
-  <section class="left" aria-label="Why invoicedey">
-    <div class="brand-row">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M6 7.5h12M6 12h8M6 16.5h10" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
-          <rect x="3.5" y="3.5" width="17" height="17" rx="4" stroke="#fff" stroke-width="1.6" opacity=".5"/>
-        </svg>
+<div class="page">
+<header class="site-header">
+  <a class="logo" href="/">invoice<span>dey</span></a>
+  <a class="header-link" href="/">Back to overview</a>
+</header>
+<main class="main">
+  <section class="story" aria-label="Your InvoiceDey workspace">
+    <h1>Run the numbers. <em>Run your business.</em></h1>
+    <p class="lead">Bring invoices, customers, stock, sales and everyday business records into one clear workspace. Start with the work in front of you, then add more as your business grows.</p>
+    <p class="note">A clearer way to keep the work around every sale connected.</p>
+    <div class="workspace" aria-label="Illustration of connected business activity">
+      <div class="workspace-head"><span class="workspace-title">One workspace. Connected work.</span><span class="workspace-caption">InvoiceDey</span></div>
+      <div class="work-items">
+        <div class="work-item primary"><strong>Invoicing</strong><span>Create, share and keep track of customer invoices.</span></div>
+        <div class="work-item"><strong>Customers &amp; suppliers</strong><span>Keep the people you trade with organised.</span></div>
+        <div class="work-item"><strong>Stock &amp; sales</strong><span>Bring purchases and counter sales into view.</span></div>
+        <div class="work-item"><strong>Books &amp; approvals</strong><span>Keep records and team decisions connected.</span></div>
       </div>
-      <div class="brand">invoice<span>dey</span></div>
-    </div>
-
-    <div class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Built for African SMEs &amp; diaspora teams</div>
-
-    <h1>Invoice. Get paid.<br><em>Keep books intuitive.</em></h1>
-    <p class="sub">
-      Professional invoices, local collection, and intuitive books —
-      with approvals and team controls when your business grows.
-    </p>
-
-    <div class="points">
-      <div class="point">
-        <div class="point-icon" aria-hidden="true">📄</div>
-        <div>
-          <strong>Share a link, get paid</strong>
-          <span>Clear invoices clients can open and pay — bank details or Paystack on the public page.</span>
-        </div>
-      </div>
-      <div class="point green">
-        <div class="point-icon" aria-hidden="true">💱</div>
-        <div>
-          <strong>Dual currency when you need it</strong>
-          <span>Think in one currency, invoice in another — built for diaspora teams and multi-market work.</span>
-        </div>
-      </div>
-      <div class="point">
-        <div class="point-icon" aria-hidden="true">✓</div>
-        <div>
-          <strong>Approvals &amp; intuitive books</strong>
-          <span>Expense ladders, supporting docs in the cloud, and a cash ledger without heavy accounting software.</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="trust">
-      <span>Free to start</span>
-      <span>Cloud sync when signed in</span>
-      <span>Invite your team with one link</span>
     </div>
   </section>
-
-  <section class="right">
-    <div class="card">
-      <div class="card-head">
-        <h2>Sign in</h2>
-        <p class="hint" id="modeHint">Use a one-time code from your inbox, or sign in with a password.</p>
-      </div>
-
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab active" data-mode="otp" role="tab" aria-selected="true">Email code</button>
-        <button type="button" class="tab" data-mode="password" role="tab" aria-selected="false">Password</button>
-      </div>
-
-      <label class="label" for="email">EMAIL</label>
-      <input class="input" id="email" type="email" placeholder="you@company.com" autocomplete="email" required>
-
-      <label class="label" for="name">YOUR NAME (OPTIONAL)</label>
-      <input class="input" id="name" type="text" placeholder="Ada Lovelace" autocomplete="name">
-
-      <div class="panel active" id="panelOtp">
-        <button class="btn" id="sendCodeBtn" type="button">Send sign-in code</button>
-        <div class="otp-box" id="otpBox">
-          <label class="label" for="otp">CODE FROM EMAIL</label>
-          <input class="input" id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" maxlength="12">
-          <button class="btn" id="verifyBtn" type="button">Verify &amp; open app</button>
-          <button class="btn secondary" id="resendBtn" type="button">Resend code</button>
-        </div>
-      </div>
-
-      <div class="panel" id="panelPassword">
-        <label class="label" for="password">PASSWORD</label>
-        <input class="input" id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" minlength="6">
-        <p class="pw-hint">New here? We’ll create your account with this password. Already registered? Sign in with the same email + password.</p>
-        <button class="btn" id="passwordBtn" type="button">Sign in with password</button>
-        <button class="btn secondary" id="forgotBtn" type="button">Email me a reset link</button>
-      </div>
-
-      <div class="status" id="status"></div>
-      <a class="back" href="app.html">← Back to invoicedey</a>
-      <p class="fine">By continuing you agree to our <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy</a>. For legitimate business use.</p>
+  <section class="card" aria-label="Sign in or create an account">
+    <div class="card-head">
+      <h2>Your workspace starts here.</h2>
+      <p class="hint" id="modeHint">Enter your email to continue. New to InvoiceDey? You can create your account as you go.</p>
     </div>
+    <div class="tabs" role="tablist" aria-label="Choose how to continue">
+      <button type="button" class="tab active" data-mode="otp" role="tab" aria-selected="true">Email code</button>
+      <button type="button" class="tab" data-mode="password" role="tab" aria-selected="false">Password</button>
+    </div>
+    <label class="label" for="email">Email address</label>
+    <input class="input" id="email" type="email" placeholder="you@company.com" autocomplete="email" required>
+    <label class="label" for="name">Your name (optional)</label>
+    <input class="input" id="name" type="text" placeholder="Ada Lovelace" autocomplete="name">
+    <div class="panel active" id="panelOtp">
+      <button class="btn" id="sendCodeBtn" type="button">Continue with email</button>
+      <div class="otp-box" id="otpBox">
+        <label class="label" for="otp">Code from your email</label>
+        <input class="input" id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" maxlength="12">
+        <button class="btn" id="verifyBtn" type="button">Verify and open workspace</button>
+        <button class="btn secondary" id="resendBtn" type="button">Resend code</button>
+      </div>
+    </div>
+    <div class="panel" id="panelPassword">
+      <label class="label" for="password">Password</label>
+      <input class="input" id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters" minlength="6">
+      <p class="pw-hint">New to InvoiceDey? We’ll create your account. Already registered? Use your existing password.</p>
+      <button class="btn" id="passwordBtn" type="button">Continue with password</button>
+      <button class="btn secondary" id="forgotBtn" type="button">Send password reset link</button>
+    </div>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <a class="back" href="/">← Back to InvoiceDey</a>
+    <p class="fine">By continuing, you agree to our <a href="terms.html">Terms</a> and <a href="privacy.html">Privacy Policy</a>.</p>
   </section>
+</main>
+<footer class="site-footer"><a class="logo" href="/">invoice<span>dey</span></a><div class="footer-links"><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="mailto:hello@invoicedey.com">Contact</a></div><span>© <span id="year"></span> InvoiceDey</span></footer>
 </div>
+<script>document.getElementById('year').textContent=new Date().getFullYear()</script>
 <script>
 const SUPABASE_URL = 'https://spzrnnqeshejdmnocvut.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_cI6BHYTzGjADHJIjm8r6ng_2Q8_tlhQ';
