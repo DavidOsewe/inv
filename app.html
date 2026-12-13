@@ -200,6 +200,33 @@ input:focus:not(:focus-visible) {
   color: var(--blue);
   font-style: normal;
 }
+.side-toggle {
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 8px 2px 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--ease), color var(--ease), transform var(--ease);
+}
+.side-toggle:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.side.compact .side-toggle {
+  align-self: center;
+  margin: 8px auto 12px;
+  width: 40px;
+  height: 40px;
+}
+.side.compact .side-toggle span { transform: rotate(180deg); }
 .nav {
   display: grid;
   gap: 2px;
@@ -4789,6 +4816,7 @@ body:has(.modalback.show) .notif-panel {
 <div class="app">
   <aside class="side" id="appSide" title="Invoicedey">
     <div class="logo" title="Invoicedey">invoice<em>dey</em></div>
+    <button class="side-toggle" id="sideToggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><span aria-hidden="true">‹</span></button>
     <nav class="nav" aria-label="Primary">
       <div class="nav-group" role="group" aria-label="Home">
         <button class="active" data-view="dashboard" title="Home"><span aria-hidden="true">⌂</span><span class="nav-label">Home</span></button>
@@ -8086,6 +8114,25 @@ body:has(.modalback.show) .notif-panel {
 
 <script>
 const $ = s => document.querySelector(s);
+
+// Sidebar preference is remembered on this device.
+(function initSidebarToggle() {
+  const side = document.getElementById('appSide');
+  const toggle = document.getElementById('sideToggle');
+  if (!side || !toggle) return;
+  const setCollapsed = (collapsed) => {
+    side.classList.toggle('compact', collapsed);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    toggle.querySelector('span').textContent = collapsed ? '›' : '‹';
+    try { localStorage.setItem('invoicedey-sidebar-collapsed', collapsed ? '1' : '0'); } catch (_) {}
+  };
+  let collapsed = false;
+  try { collapsed = localStorage.getItem('invoicedey-sidebar-collapsed') === '1'; } catch (_) {}
+  setCollapsed(collapsed);
+  toggle.addEventListener('click', () => setCollapsed(!side.classList.contains('compact')));
+})();
 
 function showModal(id) {
   const m = document.getElementById(id);
