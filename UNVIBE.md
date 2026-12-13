@@ -12,7 +12,7 @@ InvoiceDey should feel like a dependable financial workspace: calm, precise, leg
 
 ## Visual direction
 - Cool neutral surfaces, deep navy text, restrained blue actions and measured green for positive financial states.
-- Georgia display typography paired with Trebuchet MS body typography for a distinct, readable direction.
+- Newsreader display typography paired with self-hosted Public Sans body typography. Both fonts are stored in the repository and loaded with font-display: swap.
 - Flat surfaces, modest radii, quiet tables and clear hierarchy.
 - No gradients, glow effects, decorative section numbering, eyebrow labels, badge rows joined by middots, or decorative thick left borders.
 - Use spacing and background changes instead of unnecessary dividers.
