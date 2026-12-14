@@ -9082,6 +9082,9 @@ async function pushCloudState() {
         organization_id: organizationId,
         client_id: client(invoice.client)?.cloudId,
         invoice_number: invoice.number,
+        title: invoice.title || null,
+        note: invoice.note || null,
+        terms: invoice.terms || null,
         status: cloudStatus(invoice),
         currency,
         issue_date: invoice.issue || today,
@@ -9711,7 +9714,9 @@ async function hydrateFromCloud() {
     publicShareEnabled: !!invoice.public_share_enabled,
     currency: invoice.currency, issue: invoice.issue_date, due: invoice.due_date, tax: Number(invoice.tax_rate || 0), taxLabel: invoice.tax_label || db.profile.taxLabel || 'Tax', taxId: invoice.tax_registration_number || db.profile.taxId || '',
     status: invoice.status === 'paid' ? 'Paid' : invoice.status === 'sent' ? 'Sent' : 'Draft',
-    title: '', note: 'Thank you for your business.', terms: db.profile.paymentDetails || '',
+    title: invoice.title || '',
+    note: invoice.note || 'Thank you for your business.',
+    terms: invoice.terms || db.profile.paymentDetails || '',
     lines: (invoice.invoice_line_items || []).sort((a, b) => a.position - b.position).map(line => ({
       desc: line.description, qty: Number(line.quantity), unit: '', rate: fromMinor(line.unit_amount_minor, invoice.currency)
     })),
