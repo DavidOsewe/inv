@@ -1979,8 +1979,19 @@ async function showPosRecovery(){
   }catch(e){out.textContent=e.message||String(e)}
 }
 
+// Stage 3: keep local IDs intact; translate only at the cloud boundary.
+async function resolveCloudSaleLocation(org, localId, name) {
+  if (!localId && !name) return null;
+  if (!localId) throw new Error('Original outlet ID missing; manual reconciliation required');
+  const {data,error} = await sb.from('locations').select('id,local_id,name').eq('organization_id',org);
+  if(error) throw error;
+  const matches = (data || []).filter(l => l.id === localId || l.local_id === localId);
+  if(matches.length !== 1) throw new Error('Original outlet not uniquely mapped: '+localId+' ('+(name||'unknown')+')');
+  return matches[0];
+}
+
 async function pushSale(sale) {
-  if (!organizationId) return;
+  if (!organizationId) throw new Error('No active organization');
   if (!isOnline()) throw new Error('offline');
   // Idempotent: if already has cloudId, skip
   const org = organizationId;
@@ -2010,33 +2021,19 @@ async function pushSale(sale) {
     on_account: !!(sale.on_account || sale.payment_method === "account"),
     lines: sale.lines
   };
-  // Prefer full payload (location + cost); fall back if columns not migrated yet
-  const attempts = [
-    Object.assign({}, base, {
-      cost_total: sale.cost_total != null ? sale.cost_total : null,
-      location_id: sale.location_id || null,
-      location_name: sale.location_name || null
-    }),
-    Object.assign({}, base, {
-      cost_total: sale.cost_total != null ? sale.cost_total : null
-    }),
-    base,
-    Object.fromEntries(Object.entries(base).filter(([k])=>!["client_id","client_name","on_account"].includes(k)))
-  ];
-  let lastErr = null;
-  for (const payload of attempts) {
-    const { data, error } = await sb.from('pos_sales').insert(payload).select('id').single();
-    if (!error && data) {
-      sale.cloudId = data.id;
-      return;
-    }
-    lastErr = error;
-    if (error && (error.code === '23505' || /duplicate|unique/i.test(String(error.message || '')))) { if(await verify()) return; throw new Error('Receipt number conflict: '+sale.sale_number+'; original sale retained'); }
-    // Column missing → try leaner payload
-    if (error && /column|schema|does not exist/i.test(String(error.message || ''))) continue;
+  // Resolve the original outlet against the current organization's cloud records.
+  const location = await resolveCloudSaleLocation(org, sale.location_id, sale.location_name);
+  if (organizationId !== org) throw new Error('Organization changed');
+  const payload = {...base, cost_total: sale.cost_total ?? null,
+    location_id: location?.id ?? null, location_name: sale.location_name || location?.name || null};
+  const {data,error} = await sb.from('pos_sales').insert(payload).select('id').single();
+  if(error) {
+    if(error.code === '23505') { if(await verify()) return; throw new Error('Receipt number conflict: '+sale.sale_number+'; original sale retained'); }
     throw error;
   }
-  if (lastErr) throw lastErr;
+  if(!data?.id) throw new Error('Sale insert not confirmed');
+  if(!await verify()) throw new Error('Cloud sale verification failed');
+
 }
 
 function saleCostTotal(lines) {
