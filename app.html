@@ -152,7 +152,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.5 Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 14px/1.5 "Public Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   transition: background var(--ease), color var(--ease);
 }
@@ -200,6 +200,33 @@ input:focus:not(:focus-visible) {
   color: var(--blue);
   font-style: normal;
 }
+.side-toggle {
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 8px 2px 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--ease), color var(--ease), transform var(--ease);
+}
+.side-toggle:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.side.compact .side-toggle {
+  align-self: center;
+  margin: 8px auto 12px;
+  width: 40px;
+  height: 40px;
+}
+.side.compact .side-toggle span { transform: rotate(180deg); }
 .nav {
   display: grid;
   gap: 2px;
@@ -572,6 +599,32 @@ input:focus:not(:focus-visible) {
   border-radius: 999px;
   padding-left: 16px;
   padding-right: 16px;
+}
+#dashboard .dash-hero-actions .button.primary {
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+#dashboard .dash-hero-actions .button:not(.primary) {
+  background: var(--panel);
+}
+#dashboard .eco-home-bar {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#dashboard .manage-apps-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+#dashboard .manage-apps-link:hover {
+  text-decoration: underline;
 }
 
 .eco-home {
@@ -4600,12 +4653,461 @@ body:has(.modalback.show) .notif-panel {
   .button { padding: 8px 14px; min-height: 36px; font-size: 13px; }
 }
 
+
+/* =========================================================
+   APP HOME + SIDEBAR REFINEMENT
+   Scoped to the application shell; business views remain untouched.
+   ========================================================= */
+.side:not(.compact) {
+  width: 248px;
+  min-width: 248px;
+  padding: 26px 16px 18px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.side:not(.compact) .logo {
+  padding: 0 10px;
+  margin: 0 0 30px;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: -1px;
+}
+.side:not(.compact) .nav {
+  gap: 18px;
+  margin-top: 0;
+}
+.side:not(.compact) .nav-group {
+  gap: 4px;
+}
+.side:not(.compact) .nav-group::before {
+  content: attr(aria-label);
+  display: block;
+  padding: 0 12px 5px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+.side:not(.compact) .nav-divider { display: none; }
+.side:not(.compact) .nav button,
+.side:not(.compact) .nav a.nav-link-pos {
+  min-height: 43px;
+  padding: 10px 12px;
+  gap: 12px;
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.side:not(.compact) .nav button:hover,
+.side:not(.compact) .nav a.nav-link-pos:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.side:not(.compact) .nav button.active {
+  color: var(--blue);
+  background: var(--blue-soft);
+  font-weight: 700;
+}
+.side:not(.compact) .nav button.active::before { display: none; }
+.side:not(.compact) .nav button > span:first-child,
+.side:not(.compact) .nav a.nav-link-pos > span:first-child {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 7px;
+  color: currentColor;
+  font-size: 17px;
+  line-height: 1;
+}
+.side:not(.compact) .nav-label { display: inline; }
+.side:not(.compact) .side-footer {
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.side:not(.compact) .side-note {
+  margin: 0;
+  padding: 0 10px 8px;
+  border: 0;
+  font-size: 11px;
+}
+.side:not(.compact) .theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 9px;
+  text-align: left;
+}
+.side:not(.compact) .account-card {
+  min-height: 54px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+}
+.side:not(.compact) .account-card:hover { background: var(--panel-2); }
+#dashboard.view.active::before { display: none; }
+#dashboard .dash-hero {
+  align-items: flex-start;
+  margin: 0 0 34px;
+  padding: 10px 0 26px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+#dashboard .dash-hero-text { max-width: 680px; }
+#dashboard .dash-greeting {
+  margin: 0 0 9px;
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#dashboard .dash-title {
+  max-width: none;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: clamp(34px, 4vw, 46px);
+  line-height: 1.08;
+  font-weight: 550;
+  letter-spacing: -.035em;
+}
+#dashboard .dash-sub {
+  max-width: 54ch;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+#dashboard .dash-hero-actions { padding-top: 8px; }
+#dashboard .eco-home-bar { margin-bottom: 14px; }
+#dashboard .eco-home-label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  text-transform: none;
+}
+#dashboard .eco-tile {
+  align-items: flex-start;
+  text-align: left;
+  min-height: 132px;
+  padding: 17px;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: none;
+}
+#dashboard .eco-tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--blue) 42%, var(--line));
+  box-shadow: 0 8px 22px rgba(20,45,78,.07);
+}
+#dashboard .eco-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 3px;
+  border-radius: 10px;
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+#dashboard .eco-tile-name { font-size: 14px; font-weight: 700; }
+#dashboard .eco-tile-desc {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+@media (max-width: 900px) {
+  .side:not(.compact) { width: 220px; min-width: 220px; }
+}
+@media (max-width: 640px) {
+  .side:not(.compact) { display: none; }
+  #dashboard .dash-hero { margin-bottom: 24px; padding-bottom: 20px; }
+  #dashboard .dash-title { font-size: 34px; }
+  #dashboard .dash-hero-actions { width: 100%; }
+}
+
+
+/* Invoice editor refinement — visual layer only */
+#editor .editor-toolbar {
+  padding: 2px 0 12px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+#editor .editor-back {
+  color: var(--muted);
+  font-weight: 650;
+  text-decoration: none;
+}
+#editor .editor-back:hover { color: var(--text); }
+#editor .form-layout {
+  grid-template-columns: minmax(0, 1.08fr) minmax(360px, .92fr);
+  gap: 22px;
+}
+#editor .form {
+  max-width: none;
+  padding: 26px;
+  border-radius: 15px;
+  box-shadow: 0 2px 10px rgba(15,23,42,.025);
+}
+#editor .editor-form-intro { margin: 0 0 22px; }
+#editor .editor-eyebrow {
+  display: block;
+  margin: 0 0 7px;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .1em;
+}
+#editor .form h2 {
+  margin: 0;
+  font-size: 25px;
+  letter-spacing: -.7px;
+}
+#editor .editor-intro-copy {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+#editor .editor-section-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin: 22px 0 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+#editor .editor-section-head:first-of-type { margin-top: 0; }
+#editor .editor-section-spaced { margin-top: 26px; }
+#editor .editor-section-number {
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 800;
+}
+#editor .editor-section-head h3 {
+  margin: 1px 0 3px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -.15px;
+}
+#editor .editor-section-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+#editor .field { margin-bottom: 13px; }
+#editor .field label {
+  font-size: 10px;
+  letter-spacing: .055em;
+}
+#editor .field input,
+#editor .field textarea,
+#editor .field select {
+  min-height: 42px;
+  border-radius: 9px;
+  background: var(--panel-2);
+}
+#editor .field textarea { min-height: 72px; }
+#editor .three { gap: 10px; }
+#editor .line-header {
+  margin-top: 12px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--line);
+  grid-template-columns: minmax(110px, 1.7fr) 54px 62px 76px 86px 26px;
+}
+#editor .line {
+  grid-template-columns: minmax(110px, 1.7fr) 54px 62px 76px 86px 26px;
+  gap: 7px;
+  align-items: center;
+  padding: 7px 0;
+  margin: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+#editor .line input { min-height: 40px; padding: 9px 8px; border-radius: 8px; }
+#editor .line .amount-display { padding-top: 12px; font-size: 12px; }
+#editor .add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 9px 12px;
+  border: 1px dashed color-mix(in srgb, var(--blue) 48%, var(--line));
+  border-radius: 9px;
+  background: var(--blue-soft);
+  text-decoration: none;
+}
+#editor .add:hover { border-style: solid; }
+#editor .payments-box {
+  margin-top: 0;
+  padding: 17px;
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+#editor .payments-box h4 { font-size: 14px; }
+#editor .pay-summary { gap: 8px; }
+#editor .pay-summary span { border-radius: 9px; }
+#editor .editor-action-panel {
+  margin-top: 24px;
+  padding: 17px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+#editor .editor-action-copy b,
+#editor .editor-action-copy span { display: block; }
+#editor .editor-action-copy b { font-size: 13px; }
+#editor .editor-action-copy span {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+#editor .editor-primary-actions {
+  display: flex;
+  gap: 9px;
+  margin: 14px 0 0;
+}
+#editor .editor-primary-actions .button { flex: 1 1 0; min-height: 44px; }
+#editor .editor-secondary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 10px;
+}
+#editor .editor-secondary-actions span { color: var(--muted); font-size: 10px; }
+#editor .preview-rail { padding-bottom: 18px; }
+#editor .preview-rail-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 0 10px;
+  padding: 0 2px;
+}
+#editor .preview-rail-heading .editor-eyebrow { margin: 0 0 3px; font-size: 9px; }
+#editor .preview-rail-heading b { display: block; font-size: 13px; }
+#editor .preview-live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green-text);
+  font-size: 10px;
+  font-weight: 700;
+}
+#editor .preview-live-dot::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+#editor .preview {
+  border-color: #e2e8f0;
+  border-radius: 5px;
+  padding: clamp(20px, 2.2vw, 30px);
+  box-shadow: 0 10px 30px rgba(15,23,42,.08);
+}
+@media (max-width: 1100px) {
+  #editor .form-layout { grid-template-columns: 1fr; }
+  #editor .form { max-width: none; }
+  #editor .preview-rail { position: static; max-height: none; }
+}
+@media (max-width: 640px) {
+  #editor .form { padding: 17px 15px; }
+  #editor .form h2 { font-size: 22px; }
+  #editor .editor-section-head { margin-top: 19px; padding-top: 15px; }
+  #editor .line-header,
+  #editor .line {
+    grid-template-columns: minmax(0, 1fr) 52px 28px;
+    gap: 6px;
+  }
+  #editor .line-header span:nth-child(3),
+  #editor .line-header span:nth-child(4),
+  #editor .line-header span:nth-child(5),
+  #editor .line input[data-f="unit"],
+  #editor .line input[data-f="rate"] { display: none; }
+  #editor .line .amount-display {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    text-align: left;
+    padding: 0 0 3px;
+  }
+  #editor .line .remove {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: center;
+    padding-top: 4px;
+  }
+  #editor .editor-primary-actions { flex-direction: column; }
+  #editor .editor-primary-actions .button { width: 100%; }
+  #editor .editor-secondary-actions { align-items: flex-start; }
+  #editor .preview-rail-heading { margin-top: 4px; }
+}
+
+</style>
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+
+<style id="invoicedey-ux-upgrade">
+/* UX upgrade — presentation only; original behavior remains intact. */
+@media screen {
+:root {--radius:10px;--radius-sm:7px;--shadow:0 1px 2px rgba(15,23,42,.04);--main-pad-x:clamp(18px,3vw,44px)}
+:root:not([data-theme="dark"]) {--bg:#f5f7fa;--panel-2:#f0f3f7;--line:#dfe5ed;--text:#172438;--muted:#52647a;--blue:#245ac5;--blue-hover:#1949a8;--blue-soft:#e9effc}
+body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+.app .side {border-right:1px solid var(--line);box-shadow:none;}
+.side .nav-group {gap:3px;}
+.side .nav button,.side .nav a {border-radius:7px;font-weight:550;}
+.side .nav button.active {background:var(--blue-soft);color:var(--blue-soft-text);}
+.main .top {border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:24px;}
+#heading {font-size:clamp(21px,2vw,28px);letter-spacing:-.035em;line-height:1.2;}
+#subheading {font-size:13px;color:var(--muted);}
+.main .dash-hero {background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:12px;box-shadow:none;padding:24px;}
+.main .dash-hero .dash-title {color:var(--text);font-size:clamp(22px,2.4vw,32px);letter-spacing:-.045em;line-height:1.15;}
+.main .dash-hero .dash-greeting,.main .dash-hero .dash-sub {color:var(--muted);}
+#dashboard .dash-hero {border-left:4px solid var(--blue);}
+#dashboard .eco-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;}
+#dashboard .eco-tile {text-align:left;align-items:flex-start;justify-content:flex-start;min-height:124px;padding:16px 18px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:none;}
+#dashboard .eco-tile:not(:disabled):hover {border-color:var(--blue);background:var(--blue-soft);transform:none;}
+#dashboard .eco-tile-icon {width:34px;height:34px;border-radius:8px;font-size:19px;}
+#dashboard .eco-tile-name {font-size:15px;font-weight:650;color:var(--text);}
+#dashboard .eco-tile-desc {font-size:12px;color:var(--muted);}
+#dashboard .eco-home-label {font-size:15px;font-weight:650;letter-spacing:0;text-transform:none;color:var(--text);}
+.main .card,.main .books-metric {box-shadow:none;border-radius:10px;}
+.main .card b,.main .books-metric b {font-variant-numeric:tabular-nums;letter-spacing:-.035em;}
+.main .books-nav {background:var(--panel);border-radius:9px;padding:5px;gap:4px;}
+.main .books-nav [data-books-page] {min-height:38px;}
+.main .books-toolbar {gap:10px;}
+.main table th {font-size:12px;letter-spacing:.01em;color:var(--muted);}
+.main table td {font-variant-numeric:tabular-nums;}
+.main .button,.modal .button {border-radius:7px;}
+.main .button:focus-visible,.eco-tile:focus-visible {outline:2px solid var(--blue);outline-offset:3px;}
+@media(max-width:640px){.main .dash-hero {padding:16px;}#dashboard .eco-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}#dashboard .eco-tile{padding:12px;min-height:112px;} .main .top{margin-bottom:16px;}}
+@media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
+}
 </style>
 </head>
 <body>
 <div class="app">
-  <aside class="side compact" id="appSide" title="Invoicedey">
+  <aside class="side" id="appSide" title="Invoicedey">
     <div class="logo" title="Invoicedey">invoice<em>dey</em></div>
+    <button class="side-toggle" id="sideToggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><span aria-hidden="true">‹</span></button>
     <nav class="nav" aria-label="Primary">
       <div class="nav-group" role="group" aria-label="Home">
         <button class="active" data-view="dashboard" title="Home"><span aria-hidden="true">⌂</span><span class="nav-label">Home</span></button>
@@ -4669,21 +5171,17 @@ body:has(.modalback.show) .notif-panel {
     <section class="view active" id="dashboard">
       <div class="dash-hero" id="dashHero">
         <div class="dash-hero-text">
-          <div class="brand-mark" aria-label="invoicedey">
-            <span class="brand-chip" aria-hidden="true">id</span>
-            <span>invoice<em>dey</em></span>
-          </div>
           <div class="dash-greeting" id="dashGreeting">Welcome back</div>
-          <h1 class="dash-title" id="dashTitle">Your business OS</h1>
-          <p class="dash-sub" id="dashSub">invoicedey · invoices, books, shops, and team — open what you need.</p>
+          <h1 class="dash-title" id="dashTitle">Workspace</h1>
+          <p class="dash-sub" id="dashSub">Manage your business apps and daily operations.</p>
         </div>
         <div class="dash-hero-actions">
-          <button class="button" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
+          <button class="button primary" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
           <button class="button" type="button" onclick="switchTo('clients')">Clients</button>
         </div>
       </div>
       <div class="eco-home" id="ecoHome" aria-label="Invoicedey apps">
-        <div class="eco-home-bar">
+        <div class="eco-home-bar" id="ecoHomeBar">
           <p class="eco-home-label">Your apps</p>
         </div>
         <div class="eco-grid" id="ecoGrid"></div>
@@ -4718,9 +5216,9 @@ body:has(.modalback.show) .notif-panel {
     <section class="view" id="pulse">
       <div class="dash-hero">
         <div class="dash-hero-text">
-          <div class="dash-greeting" id="dashGreeting">Dashboard</div>
-          <h1 class="dash-title" id="dashTitle">Business pulse</h1>
-          <p class="dash-sub" id="dashSub">Live cash, receivables, payables, and profitability from your books.</p>
+          <div class="dash-greeting">Dashboard</div>
+          <h1 class="dash-title">Business pulse</h1>
+          <p class="dash-sub">Live cash, receivables, payables, and profitability from your books.</p>
         </div>
         <div class="dash-hero-actions">
           <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
@@ -6639,8 +7137,18 @@ body:has(.modalback.show) .notif-panel {
       </div>
       <div class="form-layout" id="editorLayout">
         <div class="form">
-          <h2 id="editorHeading">Create invoice</h2>
+          <div class="editor-form-intro">
+            <div>
+              <p class="editor-eyebrow">SALES · INVOICING</p>
+              <h2 id="editorHeading">Create invoice</h2>
+              <p class="editor-intro-copy">Add the details below. Your invoice preview updates as you work.</p>
+            </div>
+          </div>
           <div class="form-error-banner" id="editorErrors"></div>
+          <div class="editor-section-head">
+            <span class="editor-section-number">01</span>
+            <div><h3>Invoice details</h3><p>Set the reference, currency, tax and dates.</p></div>
+          </div>
           <div class="three">
             <div class="field"><label>Invoice no.</label><input id="number"></div>
             <div class="field">
@@ -6688,11 +7196,17 @@ body:has(.modalback.show) .notif-panel {
             <div class="field"><label>Issue date</label><input id="issue" type="date"></div>
             <div class="field"><label>Due date</label><input id="due" type="date"></div>
           </div>
+          <div class="editor-section-head">
+            <span class="editor-section-number">02</span>
+            <div><h3>Bill to</h3><p>Choose the customer receiving this invoice.</p></div>
+          </div>
           <div class="field"><label>Client</label><select id="client"></select></div>
           <div class="field"><label>Invoice title</label><input id="title" placeholder="Website design — final payment"></div>
-          <div class="field"><label>Note</label><textarea id="note" rows="2" placeholder="Thank you for your business."></textarea></div>
 
-          <label style="display:block;color:var(--muted);font-size:11px;text-transform:uppercase;font-weight:700;letter-spacing:0.4px;margin-bottom:6px">Line items</label>
+          <div class="editor-section-head editor-section-spaced">
+            <span class="editor-section-number">03</span>
+            <div><h3>Items and services</h3><p>Describe what you’re charging for.</p></div>
+          </div>
           <div class="line-header">
             <span>Description</span>
             <span>Qty</span>
@@ -6704,9 +7218,19 @@ body:has(.modalback.show) .notif-panel {
           <div id="lines"></div>
           <button class="add" id="addLine">+ Add line item</button>
 
+          <div class="editor-section-head editor-section-spaced">
+            <span class="editor-section-number">04</span>
+            <div><h3>Additional information</h3><p>Add a note or instructions for your customer.</p></div>
+          </div>
+          <div class="field"><label>Customer note</label><textarea id="note" rows="2" placeholder="Thank you for your business."></textarea></div>
           <div class="field"><label>Payment instructions</label><textarea id="terms" rows="2"></textarea></div>
+
+          <div class="editor-section-head editor-section-spaced">
+            <span class="editor-section-number">05</span>
+            <div><h3>Payment records</h3><p>Record money received against this invoice.</p></div>
+          </div>
           <div class="payments-box" id="paymentsBox">
-            <h4>Payments</h4>
+            <h4>Payments received</h4>
             <div class="pay-summary">
               <span>Total <b id="payTotal">—</b></span>
               <span>Paid <b id="payPaid">—</b></span>
@@ -6752,17 +7276,21 @@ body:has(.modalback.show) .notif-panel {
             </div>
             <ul class="pay-list" id="payList"></ul>
           </div>
-          <div class="buttons" style="margin-top:18px;flex-wrap:wrap">
-            <button class="button" id="save">Save draft</button>
-            <button class="button primary" id="send">Mark as sent</button>
-            <button class="button" type="button" id="makeRecurringBtn">Make recurring</button>
+          <div class="editor-action-panel">
+            <div class="editor-action-copy"><b>Ready to finish?</b><span>Save this invoice as a draft or mark it as sent.</span></div>
+            <div class="buttons editor-primary-actions">
+              <button class="button" id="save">Save draft</button>
+              <button class="button primary" id="send">Mark as sent</button>
+            </div>
+            <div class="editor-secondary-actions">
+              <button class="button" type="button" id="makeRecurringBtn">Make recurring</button>
+              <span>Pro feature · Create a schedule from this invoice</span>
+            </div>
           </div>
-          <p style="margin-top:14px;font-size:12px;color:var(--muted)">
-            Record partial or full payments. Each payment can generate a receipt. Pro can turn this invoice into a recurring schedule.
-          </p>
         </div>
 
         <aside class="preview-rail" id="previewRail" aria-label="Invoice preview">
+        <div class="preview-rail-heading"><div><span class="editor-eyebrow">DOCUMENT</span><b>Live preview</b></div><span class="preview-live-dot">Live</span></div>
         <article class="preview" id="previewPanel">
           <div class="phead">
             <div style="display:flex;gap:12px;align-items:flex-start">
@@ -7907,6 +8435,25 @@ body:has(.modalback.show) .notif-panel {
 
 <script>
 const $ = s => document.querySelector(s);
+
+// Sidebar preference is remembered on this device.
+(function initSidebarToggle() {
+  const side = document.getElementById('appSide');
+  const toggle = document.getElementById('sideToggle');
+  if (!side || !toggle) return;
+  const setCollapsed = (collapsed) => {
+    side.classList.toggle('compact', collapsed);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+    toggle.querySelector('span').textContent = collapsed ? '›' : '‹';
+    try { localStorage.setItem('invoicedey-sidebar-collapsed', collapsed ? '1' : '0'); } catch (_) {}
+  };
+  let collapsed = false;
+  try { collapsed = localStorage.getItem('invoicedey-sidebar-collapsed') === '1'; } catch (_) {}
+  setCollapsed(collapsed);
+  toggle.addEventListener('click', () => setCollapsed(!side.classList.contains('compact')));
+})();
 
 function showModal(id) {
   const m = document.getElementById(id);
@@ -12512,7 +13059,7 @@ function renderEcosystemHome() {
     const tone = t.tone || 'blue';
     return '<button type="button" class="eco-tile' + (t.locked ? ' eco-tile-locked' : '') +
       '" data-eco-id="' + t.id + '" data-tone="' + tone + '"' +
-      (t.locked ? ' disabled title="Requires a higher role"' : ' title="' + String(t.name || '').replace(/"/g, '') + '"') + '>' +
+      (t.locked ? ' disabled aria-description="Requires a higher role"' : '') + '>' +
       (badge ? '<span class="' + badgeCls + '">' + String(badge).replace(/</g, '') + '</span>' : '') +
       '<span class="eco-tile-icon" aria-hidden="true">' + (t.icon || '·') + '</span>' +
       '<span class="eco-tile-name">' + String(t.name || '').replace(/</g, '') + '</span>' +
@@ -12545,7 +13092,7 @@ function renderEcosystemHome() {
       bar.innerHTML =
         '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' installed</p>' +
         (canManage
-          ? '<button type="button" class="button small" id="btnManageApps">Manage apps</button>'
+          ? '<button type="button" class="manage-apps-link" id="btnManageApps">Manage apps <span aria-hidden="true">→</span></button>'
           : '');
       const oldLabel = home && home.querySelector(':scope > .eco-home-label');
       if (oldLabel && oldLabel.parentElement === home) oldLabel.remove();
@@ -12556,17 +13103,15 @@ function renderEcosystemHome() {
     const greet = document.getElementById('dashGreeting');
     const title = document.getElementById('dashTitle');
     const sub = document.getElementById('dashSub');
-    const name = (db && db.profile && db.profile.name) || '';
+    const rawName = (db && db.profile && db.profile.name) || '';
+    const firstName = String(rawName).trim().split(/\s+/)[0] || '';
     if (greet) {
       const hour = new Date().getHours();
       const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-      greet.textContent = part + (name ? ' · ' + name : '');
+      greet.textContent = part;
     }
-    if (title) title.textContent = 'Your business OS';
-    if (sub) {
-      const roleLabel = role === 'owner' ? 'Owner' : role === 'manager' ? 'Manager' : 'Team member';
-      sub.textContent = roleLabel + ' access · install the apps your industry needs.';
-    }
+    if (title) title.textContent = 'Workspace';
+    if (sub) sub.textContent = 'Manage your business apps and daily operations.';
   } catch (_) {}
 }
 
@@ -13317,14 +13862,15 @@ function renderInvoiceSummary() {
     }
   });
   el.innerHTML =
-    '<div class="inv-summary-pill" data-tone="blue"><small>Total</small><b>' + all.length + '</b></div>' +
+    '<div class="inv-summary-pill" data-tone="neutral"><small>Total invoices</small><b>' + all.length + '</b></div>' +
     '<div class="inv-summary-pill" data-tone="amber"><small>Unpaid</small><b>' + unpaid +
-      (unpaid ? '<span class="mini" style="display:block;margin-top:4px;font-size:12px;font-weight:600;color:var(--muted)">' + money(unpaidAmt) + '</span>' : '') +
+      (unpaid ? '<span class="mini">' + money(unpaidAmt) + ' outstanding</span>' : '') +
       '</b></div>' +
     '<div class="inv-summary-pill" data-tone="rose"><small>Overdue</small><b>' + overdue +
-      (overdue ? '<span class="mini" style="display:block;margin-top:4px;font-size:12px;font-weight:600;color:var(--muted)">' + money(overdueAmt) + '</span>' : '') +
+      (overdue ? '<span class="mini">' + money(overdueAmt) + ' past due</span>' : '') +
       '</b></div>' +
-    '<div class="inv-summary-pill" data-tone="green"><small>Paid · Drafts</small><b>' + paid + ' · ' + drafts + '</b></div>';
+    '<div class="inv-summary-pill" data-tone="green"><small>Paid</small><b>' + paid + '</b></div>' +
+    '<div class="inv-summary-pill" data-tone="neutral"><small>Drafts</small><b>' + drafts + '</b></div>';
 }
 
 function invoices() {
@@ -44444,6 +44990,353 @@ function buildReceiptDocument(inv, payment) {
     font-size: 12px;
     color: #64748b;
   }
+
+/* =========================================================
+   INVOICED EY — PRODUCT HOME / APP SHELL
+   Scoped visual pass. Keep existing workflows and data hooks.
+   ========================================================= */
+:root {
+  --blue: #2459C6;
+  --blue-hover: #1949AC;
+  --blue-soft: #EAF0FA;
+  --blue-soft-text: #1949AC;
+  --bg: #F4F6F9;
+  --panel: #FFFFFF;
+  --panel-2: #F8FAFC;
+  --line: #DCE3EB;
+  --line-strong: #B9C7D8;
+  --text: #172B45;
+  --text-secondary: #344B66;
+  --muted: #53677F;
+  --muted-2: #71839A;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --ease: 180ms ease;
+  --ease-out: 220ms ease;
+}
+[data-theme="dark"] {
+  --blue: #7DA6F7;
+  --blue-hover: #9AB9FA;
+  --blue-soft: #1C2D49;
+  --blue-soft-text: #BBD0FF;
+  --bg: #101925;
+  --panel: #172333;
+  --panel-2: #1D2C3E;
+  --line: #2A3A4E;
+  --line-strong: #40546C;
+  --text: #EDF3FA;
+  --text-secondary: #D5E0EC;
+  --muted: #A7B8CA;
+  --muted-2: #8195AB;
+}
+body {
+  font-family: "Public Sans", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+.app { background: var(--bg); }
+.side {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding-top: 24px;
+  padding-bottom: 18px;
+}
+.logo {
+  color: var(--text);
+  font-size: 20px;
+  letter-spacing: -1px;
+  font-weight: 750;
+}
+.logo em, .brand-mark em { color: var(--blue); }
+.nav { gap: 4px; margin-top: 18px; }
+.nav-group { gap: 3px; }
+.nav button, .nav a.nav-link-pos {
+  min-height: 42px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-weight: 600;
+  transition: color 180ms ease, background-color 180ms ease;
+}
+.nav button:hover, .nav a.nav-link-pos:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+.nav button.active {
+  color: var(--blue-soft-text);
+  background: var(--blue-soft);
+}
+.nav button.active::before { display: none; }
+.nav-section { letter-spacing: 0; text-transform: none; font-size: 12px; font-weight: 650; }
+.side-note { border-top: 0; padding: 10px 12px; }
+.theme-toggle { min-height: 40px; border-radius: 8px; }
+.account-card { border-radius: 9px; }
+.main {
+  padding: clamp(20px, 3vw, 40px);
+  padding-bottom: 48px;
+  max-width: none;
+}
+.top {
+  min-height: 52px;
+  margin-bottom: 24px;
+  align-items: center;
+}
+.top h1 {
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 25px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.top p { color: var(--muted); font-size: 13px; }
+.button {
+  min-height: 40px;
+  padding: 9px 15px;
+  border-radius: 8px;
+  border-color: var(--line);
+  box-shadow: none;
+  font-weight: 650;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+.button:hover { background: var(--panel-2); border-color: var(--line-strong); }
+.button.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+  box-shadow: none;
+}
+.button.primary:hover { background: var(--blue-hover); border-color: var(--blue-hover); }
+.button.small { min-height: 34px; padding: 7px 11px; border-radius: 7px; }
+#dashboard.view.active::before { display: none; }
+#dashboard.view.active > * { position: relative; z-index: auto; }
+#dashboard .dash-hero {
+  max-width: 1120px;
+  margin: 0 0 34px;
+  padding: 4px 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 24px;
+}
+#dashboard .dash-hero-text { max-width: 680px; }
+#dashboard .brand-mark {
+  margin-bottom: 18px;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.45px;
+}
+#dashboard .brand-mark .brand-chip {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--blue-soft);
+  color: var(--blue-soft-text);
+  box-shadow: none;
+}
+#dashboard .dash-greeting {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+#dashboard .dash-title {
+  max-width: 15ch;
+  color: var(--text);
+  font-family: "Newsreader", Georgia, serif;
+  font-size: clamp(34px, 4vw, 48px);
+  line-height: 1.02;
+  font-weight: 550;
+  letter-spacing: -0.035em;
+}
+#dashboard .dash-sub {
+  max-width: 54ch;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+#dashboard .dash-hero-actions { gap: 8px; }
+#dashboard .eco-home {
+  max-width: 1120px;
+  margin: 0;
+  padding: 0;
+}
+#dashboard .eco-home-bar {
+  margin: 0 0 14px;
+  padding: 0;
+  align-items: center;
+}
+#dashboard .eco-home-label {
+  margin: 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  text-align: left;
+}
+#dashboard .eco-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+#dashboard .eco-tile {
+  min-height: 154px;
+  padding: 18px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 9px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: none;
+  animation: none;
+  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+}
+#dashboard .eco-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  background: var(--panel);
+  box-shadow: none;
+}
+#dashboard .eco-tile:active { transform: translateY(0); }
+#dashboard .eco-tile-icon {
+  width: 38px;
+  height: 38px;
+  margin-bottom: 5px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text-secondary);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 21px;
+  transition: none;
+}
+#dashboard .eco-tile:hover .eco-tile-icon { transform: none; }
+#dashboard .eco-tile-name {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+#dashboard .eco-tile-desc {
+  max-width: 28ch;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+#dashboard .eco-tile-badge {
+  top: 12px;
+  right: 12px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0;
+}
+#dashboard .eco-tile-badge.eco-badge-new {
+  background: var(--blue-soft);
+  color: var(--blue-soft-text);
+}
+#dashboard .eco-tile[disabled],
+#dashboard .eco-tile.eco-tile-locked {
+  opacity: .58;
+  filter: none;
+}
+@media (max-width: 1100px) {
+  #dashboard .eco-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .main { padding: 20px 18px calc(28px + var(--bottom-nav-height)); }
+  .top { align-items: flex-start; margin-bottom: 20px; }
+  .top h1 { font-size: 22px; }
+  #dashboard .dash-hero { align-items: flex-start; flex-direction: column; margin-bottom: 26px; gap: 18px; }
+  #dashboard .dash-title { font-size: clamp(34px, 9vw, 42px); }
+  #dashboard .dash-sub { font-size: 14px; }
+  #dashboard .eco-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  #dashboard .eco-tile { min-height: 142px; padding: 14px; }
+}
+@media (max-width: 380px) {
+  #dashboard .eco-grid { grid-template-columns: 1fr; }
+  #dashboard .eco-tile { min-height: 120px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #dashboard .eco-tile, #dashboard .eco-tile:hover { transition: none; transform: none; }
+}
+
+
+/* Invoice workspace refinement — visual-only layer */
+#invoices.view.active::before { display: none; }
+#invoices .inv-hero { padding: 4px 0 18px; margin-bottom: 8px; }
+#invoices .inv-hero .dash-title { font-size: clamp(25px, 2.2vw, 30px); letter-spacing: -.045em; }
+#invoices .inv-hero .dash-sub { max-width: 560px; line-height: 1.55; }
+#invoices .inv-hero .dash-hero-actions { gap: 10px; }
+#invoices .inv-hero .dash-hero-actions .button:not(.primary) {
+  background: transparent; border-color: var(--line); color: var(--text);
+}
+#invoices .inv-hero .dash-hero-actions .button.primary { box-shadow: none; }
+#invoices .inv-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px; margin-bottom: 22px;
+}
+#invoices .inv-summary-pill {
+  min-width: 0; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); box-shadow: none; padding: 13px 15px;
+}
+#invoices .inv-summary-pill[data-tone] { border-color: var(--line); }
+#invoices .inv-summary-pill small {
+  text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600;
+}
+#invoices .inv-summary-pill b { margin-top: 7px; font-size: 23px; line-height: 1.1; }
+#invoices .inv-summary-pill .mini {
+  display: block; margin-top: 6px; color: var(--muted);
+  font-size: 11px; font-weight: 500; line-height: 1.3;
+}
+@media (min-width: 680px) {
+  #invoices .inv-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+#invoices .inv-toolbar {
+  align-items: stretch; gap: 14px; padding: 14px 0 16px;
+  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+}
+#invoices .inv-search { max-width: 100%; min-width: 220px; }
+#invoices .inv-search input { min-height: 42px; }
+#invoices .inv-filters { align-items: center; gap: 6px; }
+#invoices .inv-filter {
+  padding: 8px 12px; border-radius: 8px; font-size: 12px;
+  font-weight: 600; background: transparent;
+}
+#invoices .inv-filter.primary, #invoices .inv-filter[aria-pressed="true"] {
+  box-shadow: none; background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+#invoices #invoiceList .table {
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: none;
+}
+#invoices #invoiceList .table th { white-space: nowrap; }
+#invoices #invoiceList .table td { vertical-align: middle; }
+#invoices #invoiceList .mobile-card {
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: none;
+}
+#invoices .empty {
+  border: 1px dashed var(--line); border-radius: 14px;
+  background: var(--panel); padding: 44px 24px;
+}
+@media (max-width: 520px) {
+  #invoices .inv-hero { align-items: flex-start; }
+  #invoices .inv-hero .dash-hero-actions { width: 100%; }
+  #invoices .inv-hero .dash-hero-actions .button { flex: 1; }
+  #invoices .inv-summary { gap: 8px; }
+  #invoices .inv-summary-pill { padding: 12px; }
+  #invoices .inv-summary-pill b { font-size: 20px; }
+  #invoices .inv-toolbar { padding: 12px 0; }
+  #invoices .inv-filters { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  #invoices .inv-filter { flex: 0 0 auto; }
+}
+
 </style>
 </head>
 <body>
@@ -46748,5 +47641,49 @@ try {
 }
 
 </script>
+<style id="workspace-header-refinement">
+#dashboard #dashHero.dash-hero{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap;gap:16px!important;background:transparent!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:12px 0 20px!important;margin:0 0 22px!important;min-height:0!important;}
+#dashboard #dashHero .dash-hero-text{flex:1 1 260px;min-width:0;}
+#dashboard #dashGreeting{font:500 12px/1.4 system-ui,sans-serif!important;color:var(--muted)!important;margin:0 0 5px!important;letter-spacing:0!important;text-transform:none!important;}
+#dashboard #dashTitle{font:650 27px/1.2 system-ui,sans-serif!important;letter-spacing:-.035em!important;color:var(--text)!important;margin:0 0 6px!important;}
+#dashboard #dashSub{font:400 13px/1.5 system-ui,sans-serif!important;color:var(--muted)!important;margin:0!important;}
+#dashboard #dashHero .dash-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px!important;padding:0!important;margin:0!important;width:auto!important;}
+#dashboard #dashHero .button{border-radius:7px!important;min-height:38px!important;padding:8px 13px!important;font:600 13px/1.3 system-ui,sans-serif!important;box-shadow:none!important;}
+@media(max-width:600px){#dashboard #dashHero.dash-hero{gap:12px!important;padding-bottom:16px!important;}#dashboard #dashTitle{font-size:24px!important;}}
+</style>
+
+<style id="module-icon-upgrade">
+#dashboard .eco-tile-icon {position:relative;width:54px;height:54px;flex:0 0 54px;border-radius:13px;background:transparent;box-shadow:none;margin-bottom:8px;}
+#dashboard .eco-tile[data-eco-id="pulse"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="invoices"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="books"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="inventory"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="pos"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="clients"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="suppliers"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="approvals"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="receipts"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="chat"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="supply_chain"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="fleet"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="practice"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="recurring"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="ecommerce"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="hospitality"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="admin"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="profile"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="plan"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="logistics"] .eco-tile-icon{font-size:0!important;}
+#dashboard .eco-tile-icon::after {content:"";position:absolute;inset:0;background:var(--module-icon) center/contain no-repeat;transition:transform .18s ease;}
+#dashboard .eco-tile:not(:disabled):hover .eco-tile-icon::after {transform:translateY(-2px);}
+@media(prefers-reduced-motion:reduce){#dashboard .eco-tile-icon::after{transition:none;}}
+#dashboard .eco-tile[data-eco-id="pulse"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0ODY2YjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg2NmI1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg2NmI1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0ODY2YjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xNSA0MFYxOE0xNSA0MEg0MyIvPjxwYXRoIGQ9Ik0yMiAzNFYyN00zMCAzNFYyME0zOCAzNFYxNCIgc3Ryb2tlLXdpZHRoPSI1Ii8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="invoices"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyODU5YmIiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg1OWJiIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg1OWJiIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyODU5YmIiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjE3IiB5PSIxMCIgd2lkdGg9IjI1IiBoZWlnaHQ9IjM0IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjMgMTlIMzZNMjMgMjZIMzZNMjMgMzNIMzEiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="books"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM2MjQ2YjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNjI0NmI1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNjI0NmI1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM2MjQ2YjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjEzIiB5PSIxMCIgd2lkdGg9IjMwIiBoZWlnaHQ9IjM1IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMTkgMTFWNDRNMjUgMjBIMzZNMjUgMjdIMzZNMjUgMzRIMzMiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="inventory"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMxNjdiNjkiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY3YjY5IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY3YjY5IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMxNjdiNjkiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCAyMEwyOCAxMCA0NiAyMCAyOCAzMFoiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTEwIDIwVjM4TDI4IDQ4VjMwWiIgZmlsbD0iY3VycmVudENvbG9yIiBvcGFjaXR5PSIuNDUiLz48cGF0aCBkPSJNMjggMzBMNDYgMjBWMzhMMjggNDhaIiBmaWxsPSJjdXJyZW50Q29sb3IiLz48cGF0aCBkPSJNMTkgMTVMMzcgMjUiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="pos"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMzOTgwNDQiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMzk4MDQ0IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMzk4MDQ0IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMzOTgwNDQiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjEwIiB5PSIxMiIgd2lkdGg9IjM2IiBoZWlnaHQ9IjI2IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjggMzhWNDVNMTkgNDVIMzdNMTggMjBIMzhNMTggMjdIMzAiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="clients"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyMzc3YWMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjM3N2FjIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjM3N2FjIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyMzc3YWMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxjaXJjbGUgY3g9IjM1IiBjeT0iMTkiIHI9IjgiIGZpbGw9IndoaXRlIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIxNyIgcj0iOCIgZmlsbD0iY3VycmVudENvbG9yIi8+PHBhdGggZD0iTTI1IDQyVjM1UTM1IDI0IDQ1IDM1VjQyWiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNOCA0M1YzNFEyMCAyMiAzMiAzNFY0M1oiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="suppliers"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE1IiB3aWR0aD0iMjUiIGhlaWdodD0iMjQiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0zNCAyM0g0Mkw0OCAzMVYzOUgzNFoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="approvals"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNiNzZhMzUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYjc2YTM1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYjc2YTM1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNiNzZhMzUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjE1IiB5PSIxMyIgd2lkdGg9IjI3IiBoZWlnaHQ9IjMzIiByeD0iNCIgZmlsbD0id2hpdGUiLz48cmVjdCB4PSIyMiIgeT0iOSIgd2lkdGg9IjEzIiBoZWlnaHQ9IjgiIHJ4PSIzIiBmaWxsPSJjdXJyZW50Q29sb3IiLz48cGF0aCBkPSJNMjEgMzBMMjcgMzYgMzcgMjQiIHN0cm9rZS13aWR0aD0iNCIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="receipts"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0NTYxN2YiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDU2MTdmIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDU2MTdmIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0NTYxN2YiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xNiAxMEg0MFY0NkwzNCA0MiAyOCA0NiAyMiA0MiAxNiA0NloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTIyIDIwSDM0TTIyIDI3SDM0TTIyIDM0SDMwIi8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="chat"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhZDQ5NzgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhZDQ5NzgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yMyAyNEg0NlY0MkgzNUwyOSA0N1Y0MkgyM1oiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTkgMTJIMzhWMzJIMjJMMTQgMzlWMzJIOVoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxwYXRoIGQ9Ik0xNiAyMkgzMSIgc3Ryb2tlPSJ3aGl0ZSIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="supply_chain"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyNDdlODAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjQ3ZTgwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjQ3ZTgwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyNDdlODAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCAxOFYyOU0xMyAzOFYyOUg0M1YzOCIvPjxyZWN0IHg9IjIwIiB5PSI4IiB3aWR0aD0iMTYiIGhlaWdodD0iMTMiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxyZWN0IHg9IjUiIHk9IjM1IiB3aWR0aD0iMTYiIGhlaWdodD0iMTMiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjE2IiBoZWlnaHQ9IjEzIiByeD0iMyIgZmlsbD0id2hpdGUiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="fleet"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0ODViYTkiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg1YmE5IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg1YmE5IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0ODViYTkiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCAzMkwxNSAxOUg0MUw0NiAzMlY0MkgxMFoiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTE1IDMxSDQxTTE4IDQyVjQ2TTM4IDQyVjQ2Ii8+PGNpcmNsZSBjeD0iMTgiIGN5PSIzNiIgcj0iMiIgZmlsbD0iY3VycmVudENvbG9yIi8+PGNpcmNsZSBjeD0iMzgiIGN5PSIzNiIgcj0iMiIgZmlsbD0iY3VycmVudENvbG9yIi8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="practice"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE5IiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0yMSAxOVYxMkgzNVYxOU05IDMwSDQ3TTI1IDI4SDMxVjM0SDI1WiIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="recurring"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMxNjg1OTgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY4NTk4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY4NTk4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMxNjg1OTgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik00MyAyNEExNiAxNiAwIDAgMCAxNSAxN0wxMCAyM00xMCAxM1YyM0gyME0xMyAzMkExNiAxNiAwIDAgMCA0MSAzOUw0NiAzM00zNiAzM0g0NlY0MyIgc3Ryb2tlLXdpZHRoPSI0Ii8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="ecommerce"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyODdiNjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg3YjY1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg3YjY1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyODdiNjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMiAyMEg0NEw0MCA0NkgxNloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTIxIDIyVjE2QTcgNyAwIDAgMSAzNSAxNlYyMiIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="hospitality"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCA0MEg0Nk0xNCAzNkExNCAxNCAwIDAgMSA0MiAzNloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTI4IDE5VjE1Ii8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="admin"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCA5TDQ0IDE2VjI5UTQ0IDQwIDI4IDQ4UTEyIDQwIDEyIDI5VjE2WiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjAgMjhMMjYgMzQgMzcgMjIiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="profile"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxjaXJjbGUgY3g9IjI4IiBjeT0iMjgiIHI9IjE3IiBmaWxsPSJ3aGl0ZSIvPjxjaXJjbGUgY3g9IjI4IiBjeT0iMjgiIHI9IjciLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="plan"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhZDQ5NzgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhZDQ5NzgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCA5TDQ2IDI4IDI4IDQ3IDEwIDI4WiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjAgMjhIMzYiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="logistics"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE1IiB3aWR0aD0iMjUiIGhlaWdodD0iMjQiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0zNCAyM0g0Mkw0OCAzMVYzOUgzNFoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
+</style>
+<style id="launcher-hover-fix">
+#dashboard .eco-tile .eco-tile-icon,
+#dashboard .eco-tile:hover .eco-tile-icon,
+#dashboard .eco-tile:focus-visible .eco-tile-icon { font-size:0 !important; color:transparent !important; text-shadow:none !important; }
+#dashboard .eco-tile .eco-tile-icon::after { pointer-events:none; }
+</style>
 </body>
 </html>
