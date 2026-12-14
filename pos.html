@@ -366,6 +366,28 @@ button { cursor: pointer; }
 
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style id="invoicedey-ux-upgrade">
+/* UX upgrade — preserve checkout and payment logic. */
+@media screen {
+body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}
+.topbar{border-bottom:1px solid var(--line,#dfe5ed);box-shadow:none;gap:8px;}
+.topbar .title{font-size:19px;letter-spacing:-.035em;font-weight:700;}
+.products-pane .search{border-radius:9px;min-height:48px;}
+.grid{gap:12px;}
+.grid .product-card{border-radius:10px;box-shadow:none;text-align:left;}
+.grid .product-card:not(.out):hover{border-color:var(--blue);}
+.cart-panel{border-radius:0;box-shadow:none;}
+.cart-handle{font-weight:650;letter-spacing:-.02em;}
+.cart-footer{border-top:1px solid var(--line,#dfe5ed);padding:18px;}
+.totals .grand{font-size:25px;letter-spacing:-.04em;font-variant-numeric:tabular-nums;}
+.pay-row{gap:8px;}
+.pay-row .btn{border-radius:8px;min-height:48px;font-weight:650;}
+.modal{border-radius:12px;}
+.btn:focus-visible,.product-card:focus-visible,.search:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
+@media(max-width:860px){.cart-footer{padding:12px;}.topbar .title{font-size:16px;}.grid{gap:8px;}}
+}
+</style>
 </head>
 <body>
 
@@ -1943,6 +1965,9 @@ async function pushSale(sale) {
     amount_tendered: sale.amount_tendered,
     change_given: sale.change_given,
     payment_note: sale.payment_note,
+    client_id: sale.client_id || null,
+    client_name: sale.client_name || null,
+    on_account: !!(sale.on_account || sale.payment_method === "account"),
     lines: sale.lines
   };
   // Prefer full payload (location + cost); fall back if columns not migrated yet
@@ -1955,7 +1980,8 @@ async function pushSale(sale) {
     Object.assign({}, base, {
       cost_total: sale.cost_total != null ? sale.cost_total : null
     }),
-    base
+    base,
+    Object.fromEntries(Object.entries(base).filter(([k])=>!["client_id","client_name","on_account"].includes(k)))
   ];
   let lastErr = null;
   for (const payload of attempts) {
@@ -2489,114 +2515,24 @@ function postReturnBooks(ret, sale) {
 
 async function processPosReturn() {
   const sale = _returnSale;
-  if (!sale) { toast('Look up a receipt first'); return; }
+  if (!sale || !organizationId || !isOnline()) { toast('Online receipt validation required'); return; }
   const lines = collectReturnLines();
-  if (!lines.length) { toast('Enter a quantity to return'); return; }
-  // Re-check ceilings (anti double-submit race)
+  if (!lines.length) { toast('Select quantities'); return; }
+  const payload = [];
   for (const l of lines) {
-    const left = returnableLines(sale).find(x => String(x.product_id) === String(l.product_id));
-    const max = left ? left.returnable_qty : 0;
-    if (l.qty > max + 0.0001) {
-      toast('Qty exceeds returnable for ' + (l.name || l.product_id));
-      return;
-    }
+    const matches = sale.lines.map((x,i)=>String(x.product_id)===String(l.product_id)?i:-1).filter(i=>i>=0);
+    if(matches.length!==1) { toast('Repeated product lines require manual review'); return; }
+    payload.push({line_index:matches[0],qty:l.qty});
   }
-  const total = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100;
-  const reason = document.getElementById('returnReason')?.value || 'other';
-  const note = (document.getElementById('returnNote')?.value || '').trim();
-  const retId = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const priorCount = (db.posReturns || []).filter(r => r.source_sale_id === sale.id).length;
-  const ret = {
-    id: retId,
-    return_number: (sale.sale_number || 'POS') + '-R' + (priorCount + 1),
-    source_sale_id: sale.id,
-    source_sale_number: sale.sale_number || null,
-    returned_at: now,
-    total,
-    currency: sale.currency || currency(),
-    reason,
-    note: note || null,
-    payment_method: sale.payment_method,
-    on_account: !!(sale.on_account || sale.payment_method === 'account'),
-    client_id: sale.client_id || null,
-    client_name: sale.client_name || null,
-    location_id: sale.location_id || null,
-    location_name: sale.location_name || null,
-    lines,
-    synced: false
-  };
-  // Restock
-  for (const line of lines) {
-    const p = (db.products || []).find(x => x.id === line.product_id);
-    if (!p || p.track_stock === false) continue;
-    const unitCost = Number(line.cost) || Number(p.cost) || 0;
-    const locId = sale.location_id;
-    if (locId && typeof adjustLocationStockLocal === 'function') {
-      const r = adjustLocationStockLocal(p.id, locId, line.qty, {
-        reason: 'return',
-        reference: ret.return_number,
-        unit_cost: unitCost,
-        source_type: 'pos_return',
-        source_id: retId
-      });
-      try {
-        enqueueSync({
-          type: 'stock',
-          product_id: p.id,
-          product_cloud_id: p.cloudId || null,
-          location_id: locId,
-          movement: r && r.mov
-        });
-      } catch (_) {}
-    } else {
-      const prev = Number(p.stock_qty) || 0;
-      p.stock_qty = prev + line.qty;
-      p.updated_at = now;
-      if (!Array.isArray(db.stockMovements)) db.stockMovements = [];
-      db.stockMovements.push({
-        id: crypto.randomUUID(),
-        product_id: p.id,
-        qty_change: line.qty,
-        qty_before: prev,
-        qty_after: p.stock_qty,
-        unit_cost: unitCost,
-        value: Math.round(line.qty * unitCost * 100) / 100,
-        reason: 'return',
-        reference: ret.return_number,
-        source_type: 'pos_return',
-        source_id: retId,
-        created_at: now,
-        gl_posted: false
-      });
-    }
-  }
-  if (!Array.isArray(db.posReturns)) db.posReturns = [];
-  db.posReturns.push(ret);
-  postReturnBooks(ret, sale);
-  // Credit note path: reduce AR via books already; optional invoice credit later
-  try { persistDb(); } catch (_) {}
-  try { writePosBridge(); } catch (_) {}
-  try { if (typeof pushRecentBooksJournals === 'function') { /* sale-shaped optional */ } } catch (_) {}
-  closeModal('returnModal');
-  _returnSale = null;
-  try { renderProducts(); } catch (_) {}
-  const payNote = (sale.payment_method === 'account' || sale.on_account)
-    ? 'AR reduced (credit sale)'
-    : ('Refund via ' + (sale.payment_method || 'cash'));
-  toast('Return ' + ret.return_number + ' · ' + money(total) + ' · ' + payNote);
-  // Show success-style brief in alert modal if available
+  const btn=document.getElementById('returnConfirm'); if(btn) btn.disabled=true;
   try {
-    lastCompletedSale = null;
-    const body = document.getElementById('successBody');
-    if (body) {
-      body.innerHTML = '<div><b>Return ' + String(ret.return_number).replace(/</g, '') + '</b></div>' +
-        '<div style="margin-top:8px">Refund <b>' + money(total) + '</b></div>' +
-        '<div>Original receipt: ' + String(sale.sale_number || '').replace(/</g, '') + '</div>' +
-        '<div>' + payNote + '</div>';
-      openModal('successModal');
-    }
-  } catch (_) {}
+    const {data,error}=await sb.rpc('preview_pos_return',{p_organization_id:organizationId,p_sale_local_id:String(sale.id),p_lines:payload});
+    if(error) throw error;
+    toast('Validated estimate: '+data.currency+' '+data.estimated_total+' — posting not enabled');
+    const meta=document.getElementById('returnSaleMeta');
+    if(meta) meta.textContent='Cloud validation passed. Estimated return: '+data.currency+' '+data.estimated_total+'. No stock, journal or refund posted.';
+  } catch(e) { toast('Validation failed: '+(e.message||String(e))); }
+  finally { if(btn) btn.disabled=false; }
 }
 
 async function completeSale({ payment_method, amount_tendered, change_given, payment_note, client_id, client_name }) {
@@ -3099,5 +3035,5 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
-</body>
+<style>#returnModal .return-qty-input{font-size:18px;padding:10px;border-radius:8px} #returnModal #returnSaleMeta{padding:14px;background:#eef4fa;border-radius:10px} #returnModal #returnLines .field{padding:14px!important} #returnModal #returnConfirm{min-height:44px}</style><script>document.getElementById('returnConfirm').textContent='Validate return (no posting)';</script></body>
 </html>
