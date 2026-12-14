@@ -294,9 +294,26 @@ async function fetchPublicInvoice(token) {
       // Some RPC versions return a JSON string
       const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
       if (data && (data.invoice || data.id)) {
-        if (data.invoice) return data;
-        // Flat invoice row → normalize
-        return { invoice: data, lines: data.lines || [], issuer: data.issuer || {}, client: data.client || {} };
+        const normalized = data.invoice
+          ? data
+          : { invoice: data, lines: data.lines || [], issuer: data.issuer || {}, client: data.client || {} };
+        // RPC versions differ: if one omits payment history, try a narrowly scoped
+        // read of confirmed payments. RLS may deny this; the invoice still renders.
+        if (!Array.isArray(normalized.payments) && normalized.invoice?.id) {
+          try {
+            const { data: paymentRows, error: paymentError } = await client
+              .from('payments')
+              .select('id, amount_minor, paid_at, status, note')
+              .eq('invoice_id', normalized.invoice.id)
+              .eq('status', 'succeeded')
+              .order('paid_at', { ascending: true });
+            if (paymentError) throw paymentError;
+            normalized.payments = paymentRows || [];
+          } catch (paymentError) {
+            console.info('public RPC payment history unavailable', paymentError?.message || paymentError);
+          }
+        }
+        return normalized;
       }
     }
     if (res.error) console.warn('get_public_invoice', res.error.message || res.error);
