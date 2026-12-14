@@ -316,7 +316,7 @@ async function fetchPublicInvoice(token) {
     let lines = [];
     try {
       const { data: lineRows } = await client
-        .from('invoice_lines')
+        .from('invoice_line_items')
         .select('*')
         .eq('invoice_id', inv.id)
         .order('position', { ascending: true });
@@ -324,7 +324,7 @@ async function fetchPublicInvoice(token) {
     } catch (_) {
       try {
         const { data: lineRows } = await client
-          .from('invoice_lines')
+          .from('invoice_line_items')
           .select('*')
           .eq('invoice_id', inv.id);
         lines = lineRows || [];
@@ -352,9 +352,25 @@ async function fetchPublicInvoice(token) {
         if (c) clientRow = c;
       }
     } catch (_) {}
+    let payments = [];
+    try {
+      // Only expose confirmed payments, and only the fields needed for the public receipt history.
+      const { data: paymentRows, error: paymentError } = await client
+        .from('payments')
+        .select('id, amount_minor, paid_at, status, note')
+        .eq('invoice_id', inv.id)
+        .eq('status', 'succeeded')
+        .order('paid_at', { ascending: true });
+      if (paymentError) throw paymentError;
+      payments = paymentRows || [];
+    } catch (paymentError) {
+      // Payment history is optional; a restrictive RLS policy must not block the invoice itself.
+      console.info('public payment history unavailable', paymentError?.message || paymentError);
+    }
     return {
       invoice: inv,
       lines: lines,
+      payments,
       issuer: {
         name: org.name || inv.issuer_name || '',
         email: org.email || '',
