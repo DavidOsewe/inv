@@ -2281,27 +2281,25 @@ function createInvoiceFromPosSale(sale, client) {
  * ------------------------------------------------------------------ */
 let _returnSale = null; // parent sale loaded for return modal
 
-function findPosSaleByReceipt(raw) {
-  const q = String(raw || '').trim().toLowerCase();
+// Cloud receipt lookup is authoritative for validation-only returns.
+let returnLookupVersion = 0;
+async function findPosSaleByReceipt(raw, org) {
+  const q = String(raw || '').trim();
   if (!q) return null;
-  const sales = db.posSales || [];
-  // exact sale_number first
-  let hit = sales.find(s => String(s.sale_number || '').toLowerCase() === q);
-  if (hit) return hit;
-  // id prefix
-  hit = sales.find(s => String(s.id || '').toLowerCase() === q || String(s.id || '').toLowerCase().startsWith(q));
-  if (hit) return hit;
-  // suffix match on sale_number (user types 42 for POS-00042)
-  const candidates = sales.filter(s => {
-    const n = String(s.sale_number || '').toLowerCase();
-    return n.endsWith(q) || n.replace(/^pos-0*/, '') === q.replace(/^0+/, '');
-  });
-  if (candidates.length === 1) return candidates[0];
-  if (candidates.length > 1) {
-    // prefer most recent
-    return candidates.slice().sort((a, b) => String(b.sold_at || '').localeCompare(String(a.sold_at || '')))[0];
-  }
-  return null;
+  if (!org || !isOnline() || !sb) throw new Error('Connect to Supabase to find a receipt');
+  const numeric = /^(?:POS-)?(\d+)$/i.exec(q);
+  const receipt = numeric ? 'POS-' + numeric[1].replace(/^0+(?=\d)/,'').padStart(4,'0') : q;
+  // Exact case-insensitive match; escape SQL LIKE wildcard characters.
+  const pattern = receipt.replace(/[\\%_]/g, c => '\\' + c);
+  const {data,error} = await sb.from('pos_sales').select('*').eq('organization_id',org).ilike('sale_number',pattern).limit(2);
+  if (error) throw error;
+  if ((data || []).length > 1) throw new Error('Ambiguous receipt number');
+  const row = data?.[0];
+  if (!row) return null;
+  if (!row.local_id) throw new Error('Receipt has no original transaction ID');
+  const {data:returns,error:retError} = await sb.from('pos_returns').select('lines').eq('organization_id',org).eq('source_sale_local_id',row.local_id);
+  if (retError) throw retError;
+  return {...row, id:row.local_id, cloudId:row.id, _cloudReturns:returns || []};
 }
 
 function qtyAlreadyReturned(saleId, productId) {
@@ -2317,9 +2315,9 @@ function qtyAlreadyReturned(saleId, productId) {
 
 function returnableLines(sale) {
   if (!sale || !Array.isArray(sale.lines)) return [];
-  return sale.lines.map(l => {
+  return sale.lines.map((l, index) => {
     const sold = Number(l.qty) || 0;
-    const done = qtyAlreadyReturned(sale.id, l.product_id);
+    const done = (sale._cloudReturns || []).reduce((sum,r) => sum + (r.lines || []).reduce((n,x) => n + (x.line_index != null ? Number(x.line_index) === index : String(x.product_id) === String(l.product_id)) * (Number(x.qty) || 0),0),0);
     const left = Math.max(0, Math.round((sold - done) * 1000) / 1000);
     return {
       product_id: l.product_id,
@@ -2334,6 +2332,7 @@ function returnableLines(sale) {
 }
 
 function openReturnModal() {
+  returnLookupVersion++;
   _returnSale = null;
   const inp = document.getElementById('returnReceiptInput');
   if (inp) inp.value = '';
@@ -2351,17 +2350,27 @@ function openReturnModal() {
   setTimeout(() => { try { inp?.focus(); } catch (_) {} }, 50);
 }
 
-function lookupReturnReceipt() {
+async function lookupReturnReceipt() {
   const raw = document.getElementById('returnReceiptInput')?.value || '';
-  const sale = findPosSaleByReceipt(raw);
+  const org = organizationId;
+  const version = ++returnLookupVersion;
+  _returnSale = null;
   const meta = document.getElementById('returnSaleMeta');
   const linesEl = document.getElementById('returnLines');
   const btn = document.getElementById('returnConfirm');
+  if (btn) btn.disabled = true;
+  if (linesEl) linesEl.innerHTML = '';
+  ['returnReasonWrap','returnNoteWrap','returnTotalRow'].forEach(id => { const el=document.getElementById(id); if(el) el.style.display='none'; });
+  if (meta) { meta.style.display='block'; meta.style.color=''; meta.textContent='Searching cloud receipts…'; }
+  let sale;
+  try { sale = await findPosSaleByReceipt(raw, org); }
+  catch(e) { if(version===returnLookupVersion && meta) { meta.style.color='var(--red,#b91c1c)'; meta.textContent='Receipt lookup failed: '+(e.message || String(e)); } return; }
+  if(version!==returnLookupVersion || org!==organizationId) return;
   if (!sale) {
     _returnSale = null;
     if (meta) {
       meta.style.display = 'block';
-      meta.textContent = 'No sale found for that receipt. Check the number on the POS receipt.';
+      meta.textContent = 'No cloud sale found in this organization. Check the receipt or synchronize the original sale.';
       meta.style.color = 'var(--red, #b91c1c)';
     }
     if (linesEl) linesEl.innerHTML = '';
@@ -2552,7 +2561,7 @@ function postReturnBooks(ret, sale) {
 
 async function processPosReturn() {
   const sale = _returnSale;
-  if (!sale || !organizationId || !isOnline()) { toast('Online receipt validation required'); return; }
+  if (!sale || !organizationId || sale.organization_id !== organizationId || !isOnline()) { toast('Online receipt validation required'); return; }
   const lines = collectReturnLines();
   if (!lines.length) { toast('Select quantities'); return; }
   const payload = [];
