@@ -855,7 +855,7 @@ function enqueueSync(job) {
   if (job.type === 'sale' && job.sale && job.sale.id) {
     if (queue.some(j => j.type === 'sale' && j.sale && j.sale.id === job.sale.id)) return;
   }
-  queue.push(Object.assign({ id: crypto.randomUUID(), createdAt: Date.now(), attempts: 0 }, job));
+  queue.push(Object.assign({ id: crypto.randomUUID(), createdAt: Date.now(), attempts: 0, organization_id: organizationId }, job));
   saveSyncQueue(queue);
 }
 
@@ -1051,6 +1051,7 @@ async function flushSyncQueue() {
   const remaining = [];
   for (const job of queue) {
     try {
+      if (job.organization_id !== organizationId) { remaining.push(job); continue; }
       if (job.type === 'sale') {
         await pushSale(job.sale);
         // mark local sale synced
@@ -1072,10 +1073,11 @@ async function flushSyncQueue() {
       job.attempts = (job.attempts || 0) + 1;
       job.lastError = String(e.message || e);
       // Keep retrying; drop only after many failures (avoid infinite poison)
-      if (job.attempts < 20) remaining.push(job);
+      remaining.push(job);
     }
   }
-  saveSyncQueue(remaining);
+  const processedIds = new Set(queue.map(j => j.id));
+  saveSyncQueue([...remaining, ...loadSyncQueue().filter(j => !processedIds.has(j.id))]);
   persistDb();
   syncInFlight = false;
   updatePendingBadge();
@@ -1922,7 +1924,7 @@ async function nextSaleNumber() {
   }
   const n = db.posNextSaleNumber || 1;
   db.posNextSaleNumber = n + 1;
-  return 'POS-' + String(n).padStart(4, '0');
+  return 'POS-OFF-' + crypto.randomUUID().slice(0,12).toUpperCase();
 }
 
 async function pushProduct(p) {
@@ -1949,11 +1951,49 @@ async function pushMovement(mov, productCloudId) {
   if (error) throw error;
 }
 
+
+async function posRecoveryScan() {
+  if(!organizationId || !activeUserId || !isOnline()) throw new Error('Connect and sign in first');
+  const org=organizationId, user=activeUserId;
+  const candidates=new Map();
+  const add = rows => (rows||[]).forEach(s=>{if(s?.id && Array.isArray(s.lines) && s.lines.length && (!s.organization_id || s.organization_id===org)) candidates.set(s.id,s);});
+  for(const key of [scopedDbKey(user),posBridgeKey(user)]) {try{add(JSON.parse(localStorage.getItem(key)||'{}').posSales)}catch(e){console.warn(e)}}
+  add(db.posSales);
+  await new Promise(resolve=>{try{const r=indexedDB.open('invoicedey-idb-v1',2);r.onerror=resolve;r.onupgradeneeded=()=>{r.transaction.abort();};r.onsuccess=()=>{const d=r.result;try{const q=d.transaction('userDb').objectStore('userDb').get(user);q.onsuccess=()=>{add(q.result?.posSales);d.close();resolve()};q.onerror=()=>{d.close();resolve()}}catch(e){d.close();resolve()}}}catch(e){resolve()}});
+  const results=[];
+  for(const s of candidates.values()) {
+    if(org!==organizationId || user!==activeUserId) throw new Error('Session changed');
+    const {data:j,error:je}=await sb.from('books_journals').select('currency,lines').eq('organization_id',org).eq('source_key','j:pos:'+s.id).maybeSingle();if(je)throw je;
+    if(!j)continue;
+    const {data:c,error:ce}=await sb.from('pos_sales').select('id').eq('organization_id',org).eq('local_id',s.id).maybeSingle();if(ce)throw ce;if(c)continue;
+    const debit=(j.lines||[]).reduce((a,l)=>a+Number(l.debit||0),0);
+    const valid=j.currency===s.currency && Math.abs(debit-Number(s.total))<0.005;
+    results.push({sale:s,valid});
+  }
+  return {org,user,results};
+}
+async function showPosRecovery(){
+  const panel=document.getElementById('posRecoveryPanel');panel.showModal();const out=document.getElementById('posRecoveryOutput');out.textContent='Scanning original local receipts…';
+  try{const scan=await posRecoveryScan();out.replaceChildren();const summary=document.createElement('p');summary.textContent=scan.results.length+' missing local receipts matched to Books journals. Review each before recovery.';out.append(summary);
+  for(const item of scan.results){const row=document.createElement('div');row.style.cssText='padding:12px 0;border-top:1px solid #ddd;display:flex;gap:12px;align-items:center';const label=document.createElement('span');label.style.flex='1';label.textContent=item.sale.sale_number+' · '+item.sale.currency+' '+item.sale.total+' · '+item.sale.sold_at+' · '+item.sale.payment_method;row.append(label);const b=document.createElement('button');b.textContent=item.valid?'Recover receipt':'Amount/currency mismatch';b.disabled=!item.valid;b.onclick=async()=>{if(scan.org!==organizationId||scan.user!==activeUserId)return;if(!confirm('Restore sale record only? No stock or ledger posting.'))return;b.disabled=true;try{await pushSale({...item.sale,organization_id:scan.org});b.textContent='Recovered'}catch(e){b.textContent='Failed: '+(e.message||e);b.disabled=false}};row.append(b);out.append(row)}
+  }catch(e){out.textContent=e.message||String(e)}
+}
+
 async function pushSale(sale) {
   if (!organizationId) return;
   if (!isOnline()) throw new Error('offline');
   // Idempotent: if already has cloudId, skip
-  if (sale.cloudId) return;
+  const org = organizationId;
+  if (sale.organization_id && sale.organization_id !== org) throw new Error('Wrong organization');
+  const verify = async () => {
+    const {data,error} = await sb.from('pos_sales').select('id, total, currency, payment_method').eq('organization_id',org).eq('local_id',sale.id).maybeSingle();
+    if(error) throw error;
+    if(data && (Math.abs(Number(data.total)-Number(sale.total))>0.005 || data.currency!==sale.currency || data.payment_method!==sale.payment_method)) throw new Error('Cloud sale differs from local sale');
+    if(data) sale.cloudId=data.id;
+    return data;
+  };
+  if(await verify()) return;
+  if(organizationId!==org) throw new Error('Organization changed');
   const base = {
     organization_id: organizationId,
     local_id: sale.id,
@@ -1991,7 +2031,7 @@ async function pushSale(sale) {
       return;
     }
     lastErr = error;
-    if (error && /duplicate|unique/i.test(String(error.message || ''))) return;
+    if (error && (error.code === '23505' || /duplicate|unique/i.test(String(error.message || '')))) { if(await verify()) return; throw new Error('Receipt number conflict: '+sale.sale_number+'; original sale retained'); }
     // Column missing → try leaner payload
     if (error && /column|schema|does not exist/i.test(String(error.message || ''))) continue;
     throw error;
@@ -2585,6 +2625,7 @@ async function completeSale({ payment_method, amount_tendered, change_given, pay
     };
   }
   const sale = {
+    organization_id: organizationId,
     id: saleId,
     sale_number: saleNumber,
     sold_at: now,
@@ -3035,5 +3076,5 @@ if ('serviceWorker' in navigator) {
   });
 }
 </script>
-<style>#returnModal .return-qty-input{font-size:18px;padding:10px;border-radius:8px} #returnModal #returnSaleMeta{padding:14px;background:#eef4fa;border-radius:10px} #returnModal #returnLines .field{padding:14px!important} #returnModal #returnConfirm{min-height:44px}</style><script>document.getElementById('returnConfirm').textContent='Validate return (no posting)';</script></body>
+<style>#returnModal .return-qty-input{font-size:18px;padding:10px;border-radius:8px} #returnModal #returnSaleMeta{padding:14px;background:#eef4fa;border-radius:10px} #returnModal #returnLines .field{padding:14px!important} #returnModal #returnConfirm{min-height:44px}</style><script>document.getElementById('returnConfirm').textContent='Validate return (no posting)';</script><dialog id="posRecoveryPanel" style="width:min(760px,92vw);max-height:80vh;overflow:auto;border:1px solid #ccc;border-radius:12px;padding:24px"><h2>POS sync & reconciliation</h2><p>Restore original receipt records only. Existing journals and stock remain untouched.</p><button onclick="document.getElementById('posRecoveryPanel').close()">Close</button><div id="posRecoveryOutput" aria-live="polite"></div></dialog><script>const recoveryButton=document.createElement('button');recoveryButton.textContent='Reconcile sales';recoveryButton.onclick=showPosRecovery;document.getElementById('btnSync').after(recoveryButton);</script></body>
 </html>
