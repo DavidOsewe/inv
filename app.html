@@ -5036,17 +5036,25 @@ body:has(.modalback.show) .notif-panel {
   #editor .editor-section-head { margin-top: 19px; padding-top: 15px; }
   #editor .line-header,
   #editor .line {
-    grid-template-columns: minmax(0, 1fr) 48px 66px 24px;
+    grid-template-columns: minmax(0, 1fr) 52px 28px;
     gap: 6px;
   }
   #editor .line-header span:nth-child(3),
-  #editor .line input[data-f="unit"],
   #editor .line-header span:nth-child(4),
+  #editor .line-header span:nth-child(5),
+  #editor .line input[data-f="unit"],
   #editor .line input[data-f="rate"] { display: none; }
   #editor .line .amount-display {
-    grid-column: 1 / 4;
+    grid-column: 1 / 3;
+    grid-row: 2;
     text-align: left;
     padding: 0 0 3px;
+  }
+  #editor .line .remove {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: center;
+    padding-top: 4px;
   }
   #editor .editor-primary-actions { flex-direction: column; }
   #editor .editor-primary-actions .button { width: 100%; }
