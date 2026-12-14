@@ -9207,85 +9207,28 @@ async function pushCloudState() {
         const { error } = await cloud.client.from('invoice_line_items').insert(lines);
         if (error) throw error;
       }
-      // Sync payments: delete removed locals, collapse remote duplicates, insert only truly new rows
+      // Stable identity only. Never infer deletion from a partial local cache.
       try {
-        dedupePayments(invoice);
-        const localPays = ensurePayments(invoice);
-        const localCloudIds = new Set(localPays.map(p => p.cloudId).filter(Boolean));
-
-        const { data: remotePays, error: remotePayErr } = await cloud.client
-          .from('payments')
-          .select('id, amount_minor, paid_at, status')
-          .eq('invoice_id', invoice.cloudId);
-        if (remotePayErr) {
-          console.warn('payments fetch', remotePayErr.message || remotePayErr);
-        } else {
-          const remote = remotePays || [];
-          // Drop remote rows not present locally (user removed them)
-          for (const rp of remote) {
-            if (!localCloudIds.has(rp.id)) {
-              // Keep if a local payment without cloudId matches amount+date (link instead of delete+reinsert)
-              const paidDay = rp.paid_at ? String(rp.paid_at).slice(0, 10) : '';
-              const match = localPays.find(p => !p.cloudId &&
-                toMinor(p.amount, currency) === Number(rp.amount_minor) &&
-                (p.date || '') === paidDay);
-              if (match) {
-                match.cloudId = rp.id;
-                match.id = match.id || rp.id;
-                localCloudIds.add(rp.id);
-                continue;
-              }
-              const { error: delErr } = await cloud.client.from('payments').delete().eq('id', rp.id);
-              if (delErr) console.warn('payment delete', delErr.message || delErr);
-            }
+        const localPays = dedupePayments(invoice);
+        const {data: remote, error: fetchErr} = await cloud.client.from('payments')
+          .select('id,local_payment_id,posting_origin,posting_origin_id,amount_minor,paid_at,status').eq('invoice_id',invoice.cloudId);
+        if(fetchErr) throw fetchErr;
+        for(const payment of localPays) {
+          if(payment.cloudId) continue;
+          if(!payment.id) { payment.id=crypto.randomUUID(); persistDb(); }
+          const existing=(remote||[]).find(r=>r.local_payment_id===payment.id || r.id===payment.id);
+          if(existing) {payment.cloudId=existing.id; continue;}
+          // Legacy rows without identity cannot safely be matched by amount/date.
+          if((remote||[]).some(r=>!r.local_payment_id && Number(r.amount_minor)===toMinor(payment.amount,currency) && String(r.paid_at||'').slice(0,10)===payment.date)) {
+            console.warn('Legacy payment requires reconciliation',payment.id); continue;
           }
-
-          // Collapse duplicate remote rows (same amount_minor + paid day) — keep one
-          const groups = new Map();
-          for (const rp of remote) {
-            const paidDay = rp.paid_at ? String(rp.paid_at).slice(0, 10) : '';
-            const key = Number(rp.amount_minor) + '|' + paidDay;
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(rp);
-          }
-          for (const [, rows] of groups) {
-            if (rows.length < 2) continue;
-            // Prefer a row already linked locally
-            rows.sort((a, b) => {
-              const al = localCloudIds.has(a.id) ? 0 : 1;
-              const bl = localCloudIds.has(b.id) ? 0 : 1;
-              return al - bl;
-            });
-            const keep = rows[0];
-            for (const rp of rows.slice(1)) {
-              const { error: delErr } = await cloud.client.from('payments').delete().eq('id', rp.id);
-              if (delErr) console.warn('payment dupe delete', delErr.message || delErr);
-              for (const p of localPays) {
-                if (p.cloudId === rp.id) {
-                  p.cloudId = keep.id;
-                  p.id = keep.id;
-                }
-              }
-              localCloudIds.delete(rp.id);
-              localCloudIds.add(keep.id);
-            }
-          }
+          const origin=payment.receiptId?'ar_receipt':payment.creditNoteId?'credit_note':payment.writeOffId?'write_off':payment.skipJournal?'non_cash_adjustment':'invoice_payment';
+          const {error}=await cloud.client.from('payments').upsert({invoice_id:invoice.cloudId,local_payment_id:payment.id,posting_origin:origin,posting_origin_id:payment.receiptId||payment.creditNoteId||payment.writeOffId||payment.id,amount_minor:toMinor(payment.amount,currency),currency,status:'succeeded',provider:'manual',paid_at:payment.date?new Date(payment.date).toISOString():new Date().toISOString()},{onConflict:'invoice_id,local_payment_id',ignoreDuplicates:true});
+          if(error) throw error;
+          const {data: confirmed,error: confirmErr}=await cloud.client.from('payments').select('id').eq('invoice_id',invoice.cloudId).eq('local_payment_id',payment.id).single();
+          if(confirmErr) throw confirmErr;
+          payment.cloudId=confirmed.id; persistDb();
         }
-
-        for (const payment of localPays) {
-          if (payment.cloudId) continue;
-          const { data, error } = await cloud.client.from('payments').insert({
-            invoice_id: invoice.cloudId,
-            amount_minor: toMinor(payment.amount, currency),
-            currency,
-            status: 'succeeded',
-            provider: 'manual',
-            paid_at: payment.date ? new Date(payment.date).toISOString() : new Date().toISOString()
-          }).select('id').single();
-          if (error) throw error;
-          payment.cloudId = data.id;
-        }
-        dedupePayments(invoice);
       } catch (paySyncErr) {
         console.warn('payment sync', paySyncErr.message || paySyncErr);
         throw paySyncErr;
@@ -9754,7 +9697,7 @@ async function hydrateFromCloud() {
       desc: line.description, qty: Number(line.quantity), unit: '', rate: fromMinor(line.unit_amount_minor, invoice.currency)
     })),
     payments: (invoice.payments || []).filter(payment => payment.status === 'succeeded').map(payment => ({
-      id: payment.id, cloudId: payment.id, amount: fromMinor(payment.amount_minor, invoice.currency),
+      id: payment.local_payment_id || payment.id, cloudId: payment.id, postingOrigin: payment.posting_origin || 'legacy_unknown', skipJournal: payment.posting_origin !== 'invoice_payment', receiptId: payment.posting_origin === 'ar_receipt' ? payment.posting_origin_id : undefined, amount: fromMinor(payment.amount_minor, invoice.currency),
       date: payment.paid_at?.slice(0, 10) || invoice.issue_date, note: payment.note || 'Payment received'
     })),
     _paymentsMigrated: true,
@@ -11735,17 +11678,7 @@ function dedupePayments(i) {
     seen.add(key);
     out.push(p);
   }
-  // Second pass: collapse identical amount+date even with different ids (sync dupes)
-  const seenAmtDate = new Set();
-  const final = [];
-  for (const p of out) {
-    const amt = Math.round((Number(p.amount) || 0) * 100);
-    const ad = amt + '|' + (p.date || '');
-    if (seenAmtDate.has(ad)) continue;
-    seenAmtDate.add(ad);
-    final.push(p);
-  }
-  i.payments = final;
+  i.payments = out;
   return i.payments;
 }
 
@@ -29258,7 +29191,8 @@ function partyControlAccountForPost(partyType, partyId, partyName) {
 function recordCashFromInvoicePayment(inv, payment) {
   ensureBooksDb();
   // Multi-invoice AR receipt already posted the bank/AR journal — only track allocation on invoice
-  if (payment && payment.receiptId && payment.skipJournal) return;
+  if (!payment || payment.skipJournal || payment.receiptId || payment.creditNoteId || payment.writeOffId || (payment.postingOrigin && payment.postingOrigin !== 'invoice_payment')) return;
+  if (!payment.id) return;
   const key = 'pay:' + (payment.id || (payment.date + ':' + payment.amount));
   if ((db.journals || []).some(j => j && !j.reversed && j.sourceKey === 'j:' + key && j.source === 'invoice_payment')) {
     return;
@@ -29457,7 +29391,7 @@ function syncAllInvoiceAccruals() {
       else accrueInvoiceIfNeeded(inv, { silent: true }); // uses system revenue for pre-picker invoices
     } catch (e) { console.warn('accrue sync', e); }
     ensurePayments(inv);
-    (inv.payments || []).forEach(p => recordCashFromInvoicePayment(inv, p));
+    // Cash journals are posted by explicit payment actions, not historical invoice replay.
   });
 }
 
@@ -45722,6 +45656,7 @@ function addPaymentToEdit(amount, date, note, method) {
     if (dp && edit) {
       e.preventDefault();
       const removed = ensurePayments(edit).find(p => p.id === dp.dataset.delPay);
+      if (removed) { toast('Posted payments require a controlled reversal. Removal disabled.'); return; }
       edit.payments = ensurePayments(edit).filter(p => p.id !== dp.dataset.delPay);
       edit._paymentsMigrated = true; // prevent legacy paid-flag resurrection
       if (!edit.payments.length) {
@@ -47684,6 +47619,16 @@ try {
 #dashboard .eco-tile:hover .eco-tile-icon,
 #dashboard .eco-tile:focus-visible .eco-tile-icon { font-size:0 !important; color:transparent !important; text-shadow:none !important; }
 #dashboard .eco-tile .eco-tile-icon::after { pointer-events:none; }
+</style>
+<style id="sidebar-badge-fix">
+#appSide:not(.compact){position:relative}
+#appSide:not(.compact) .logo{margin-bottom:26px;padding-right:44px}
+#appSide:not(.compact) #sideToggle{position:absolute;top:22px;right:16px;margin:0;width:32px;height:32px}
+#appSide:not(.compact) .nav button,#appSide:not(.compact) .nav a.nav-link-pos{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-width:0}
+#appSide:not(.compact) .nav .nav-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#appSide:not(.compact) .nav .nav-badge{position:static!important;inset:auto!important;transform:none!important;flex:0 0 auto;margin:0 0 0 auto!important;width:auto!important;min-width:18px;height:18px;padding:0 5px;font-size:10px;line-height:1}
+#appSide .nav .nav-badge[hidden]{display:none!important}
+#appSide.compact .nav .nav-badge{position:absolute!important;top:0!important;right:0!important;bottom:auto!important;left:auto!important;transform:none!important;margin:0!important;width:auto!important}
 </style>
 </body>
 </html>
