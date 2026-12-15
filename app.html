@@ -5172,8 +5172,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="dash-hero" id="dashHero">
         <div class="dash-hero-text">
           <div class="dash-greeting" id="dashGreeting">Welcome back</div>
-          <h1 class="dash-title" id="dashTitle">Workspace</h1>
-          <p class="dash-sub" id="dashSub">Manage your business apps and daily operations.</p>
+          <h1 class="dash-title" id="dashTitle">What would you like to work on?</h1>
+          <p class="dash-sub" id="dashSub">Your workspace, with everything you need close at hand.</p>
         </div>
         <div class="dash-hero-actions">
           <button class="button primary" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
@@ -9207,28 +9207,85 @@ async function pushCloudState() {
         const { error } = await cloud.client.from('invoice_line_items').insert(lines);
         if (error) throw error;
       }
-      // Stable identity only. Never infer deletion from a partial local cache.
+      // Sync payments: delete removed locals, collapse remote duplicates, insert only truly new rows
       try {
-        const localPays = dedupePayments(invoice);
-        const {data: remote, error: fetchErr} = await cloud.client.from('payments')
-          .select('id,local_payment_id,posting_origin,posting_origin_id,amount_minor,paid_at,status').eq('invoice_id',invoice.cloudId);
-        if(fetchErr) throw fetchErr;
-        for(const payment of localPays) {
-          if(payment.cloudId) continue;
-          if(!payment.id) { payment.id=crypto.randomUUID(); persistDb(); }
-          const existing=(remote||[]).find(r=>r.local_payment_id===payment.id || r.id===payment.id);
-          if(existing) {payment.cloudId=existing.id; continue;}
-          // Legacy rows without identity cannot safely be matched by amount/date.
-          if((remote||[]).some(r=>!r.local_payment_id && Number(r.amount_minor)===toMinor(payment.amount,currency) && String(r.paid_at||'').slice(0,10)===payment.date)) {
-            console.warn('Legacy payment requires reconciliation',payment.id); continue;
+        dedupePayments(invoice);
+        const localPays = ensurePayments(invoice);
+        const localCloudIds = new Set(localPays.map(p => p.cloudId).filter(Boolean));
+
+        const { data: remotePays, error: remotePayErr } = await cloud.client
+          .from('payments')
+          .select('id, amount_minor, paid_at, status')
+          .eq('invoice_id', invoice.cloudId);
+        if (remotePayErr) {
+          console.warn('payments fetch', remotePayErr.message || remotePayErr);
+        } else {
+          const remote = remotePays || [];
+          // Drop remote rows not present locally (user removed them)
+          for (const rp of remote) {
+            if (!localCloudIds.has(rp.id)) {
+              // Keep if a local payment without cloudId matches amount+date (link instead of delete+reinsert)
+              const paidDay = rp.paid_at ? String(rp.paid_at).slice(0, 10) : '';
+              const match = localPays.find(p => !p.cloudId &&
+                toMinor(p.amount, currency) === Number(rp.amount_minor) &&
+                (p.date || '') === paidDay);
+              if (match) {
+                match.cloudId = rp.id;
+                match.id = match.id || rp.id;
+                localCloudIds.add(rp.id);
+                continue;
+              }
+              const { error: delErr } = await cloud.client.from('payments').delete().eq('id', rp.id);
+              if (delErr) console.warn('payment delete', delErr.message || delErr);
+            }
           }
-          const origin=payment.receiptId?'ar_receipt':payment.creditNoteId?'credit_note':payment.writeOffId?'write_off':payment.skipJournal?'non_cash_adjustment':'invoice_payment';
-          const {error}=await cloud.client.from('payments').upsert({invoice_id:invoice.cloudId,local_payment_id:payment.id,posting_origin:origin,posting_origin_id:payment.receiptId||payment.creditNoteId||payment.writeOffId||payment.id,amount_minor:toMinor(payment.amount,currency),currency,status:'succeeded',provider:'manual',paid_at:payment.date?new Date(payment.date).toISOString():new Date().toISOString()},{onConflict:'invoice_id,local_payment_id',ignoreDuplicates:true});
-          if(error) throw error;
-          const {data: confirmed,error: confirmErr}=await cloud.client.from('payments').select('id').eq('invoice_id',invoice.cloudId).eq('local_payment_id',payment.id).single();
-          if(confirmErr) throw confirmErr;
-          payment.cloudId=confirmed.id; persistDb();
+
+          // Collapse duplicate remote rows (same amount_minor + paid day) — keep one
+          const groups = new Map();
+          for (const rp of remote) {
+            const paidDay = rp.paid_at ? String(rp.paid_at).slice(0, 10) : '';
+            const key = Number(rp.amount_minor) + '|' + paidDay;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(rp);
+          }
+          for (const [, rows] of groups) {
+            if (rows.length < 2) continue;
+            // Prefer a row already linked locally
+            rows.sort((a, b) => {
+              const al = localCloudIds.has(a.id) ? 0 : 1;
+              const bl = localCloudIds.has(b.id) ? 0 : 1;
+              return al - bl;
+            });
+            const keep = rows[0];
+            for (const rp of rows.slice(1)) {
+              const { error: delErr } = await cloud.client.from('payments').delete().eq('id', rp.id);
+              if (delErr) console.warn('payment dupe delete', delErr.message || delErr);
+              for (const p of localPays) {
+                if (p.cloudId === rp.id) {
+                  p.cloudId = keep.id;
+                  p.id = keep.id;
+                }
+              }
+              localCloudIds.delete(rp.id);
+              localCloudIds.add(keep.id);
+            }
+          }
         }
+
+        for (const payment of localPays) {
+          if (payment.cloudId) continue;
+          const { data, error } = await cloud.client.from('payments').insert({
+            invoice_id: invoice.cloudId,
+            amount_minor: toMinor(payment.amount, currency),
+            currency,
+            status: 'succeeded',
+            provider: 'manual',
+            paid_at: payment.date ? new Date(payment.date).toISOString() : new Date().toISOString()
+          }).select('id').single();
+          if (error) throw error;
+          payment.cloudId = data.id;
+        }
+        dedupePayments(invoice);
       } catch (paySyncErr) {
         console.warn('payment sync', paySyncErr.message || paySyncErr);
         throw paySyncErr;
@@ -9697,7 +9754,7 @@ async function hydrateFromCloud() {
       desc: line.description, qty: Number(line.quantity), unit: '', rate: fromMinor(line.unit_amount_minor, invoice.currency)
     })),
     payments: (invoice.payments || []).filter(payment => payment.status === 'succeeded').map(payment => ({
-      id: payment.local_payment_id || payment.id, cloudId: payment.id, postingOrigin: payment.posting_origin || 'legacy_unknown', skipJournal: payment.posting_origin !== 'invoice_payment', receiptId: payment.posting_origin === 'ar_receipt' ? payment.posting_origin_id : undefined, amount: fromMinor(payment.amount_minor, invoice.currency),
+      id: payment.id, cloudId: payment.id, amount: fromMinor(payment.amount_minor, invoice.currency),
       date: payment.paid_at?.slice(0, 10) || invoice.issue_date, note: payment.note || 'Payment received'
     })),
     _paymentsMigrated: true,
@@ -11678,7 +11735,17 @@ function dedupePayments(i) {
     seen.add(key);
     out.push(p);
   }
-  i.payments = out;
+  // Second pass: collapse identical amount+date even with different ids (sync dupes)
+  const seenAmtDate = new Set();
+  const final = [];
+  for (const p of out) {
+    const amt = Math.round((Number(p.amount) || 0) * 100);
+    const ad = amt + '|' + (p.date || '');
+    if (seenAmtDate.has(ad)) continue;
+    seenAmtDate.add(ad);
+    final.push(p);
+  }
+  i.payments = final;
   return i.payments;
 }
 
@@ -12992,7 +13059,7 @@ function renderEcosystemHome() {
     const tone = t.tone || 'blue';
     return '<button type="button" class="eco-tile' + (t.locked ? ' eco-tile-locked' : '') +
       '" data-eco-id="' + t.id + '" data-tone="' + tone + '"' +
-      (t.locked ? ' disabled aria-description="Requires a higher role"' : '') + '>' +
+      (t.locked ? ' disabled title="Requires a higher role"' : ' title="' + String(t.name || '').replace(/"/g, '') + '"') + '>' +
       (badge ? '<span class="' + badgeCls + '">' + String(badge).replace(/</g, '') + '</span>' : '') +
       '<span class="eco-tile-icon" aria-hidden="true">' + (t.icon || '·') + '</span>' +
       '<span class="eco-tile-name">' + String(t.name || '').replace(/</g, '') + '</span>' +
@@ -13041,10 +13108,10 @@ function renderEcosystemHome() {
     if (greet) {
       const hour = new Date().getHours();
       const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-      greet.textContent = part;
+      greet.textContent = firstName ? part + ', ' + firstName : part;
     }
-    if (title) title.textContent = 'Workspace';
-    if (sub) sub.textContent = 'Manage your business apps and daily operations.';
+    if (title) title.textContent = 'What would you like to work on?';
+    if (sub) sub.textContent = 'Your workspace, with everything you need close at hand.';
   } catch (_) {}
 }
 
@@ -29191,8 +29258,7 @@ function partyControlAccountForPost(partyType, partyId, partyName) {
 function recordCashFromInvoicePayment(inv, payment) {
   ensureBooksDb();
   // Multi-invoice AR receipt already posted the bank/AR journal — only track allocation on invoice
-  if (!payment || payment.skipJournal || payment.receiptId || payment.creditNoteId || payment.writeOffId || (payment.postingOrigin && payment.postingOrigin !== 'invoice_payment')) return;
-  if (!payment.id) return;
+  if (payment && payment.receiptId && payment.skipJournal) return;
   const key = 'pay:' + (payment.id || (payment.date + ':' + payment.amount));
   if ((db.journals || []).some(j => j && !j.reversed && j.sourceKey === 'j:' + key && j.source === 'invoice_payment')) {
     return;
@@ -29391,7 +29457,7 @@ function syncAllInvoiceAccruals() {
       else accrueInvoiceIfNeeded(inv, { silent: true }); // uses system revenue for pre-picker invoices
     } catch (e) { console.warn('accrue sync', e); }
     ensurePayments(inv);
-    // Cash journals are posted by explicit payment actions, not historical invoice replay.
+    (inv.payments || []).forEach(p => recordCashFromInvoicePayment(inv, p));
   });
 }
 
@@ -45656,7 +45722,6 @@ function addPaymentToEdit(amount, date, note, method) {
     if (dp && edit) {
       e.preventDefault();
       const removed = ensurePayments(edit).find(p => p.id === dp.dataset.delPay);
-      if (removed) { toast('Posted payments require a controlled reversal. Removal disabled.'); return; }
       edit.payments = ensurePayments(edit).filter(p => p.id !== dp.dataset.delPay);
       edit._paymentsMigrated = true; // prevent legacy paid-flag resurrection
       if (!edit.payments.length) {
@@ -47576,59 +47641,5 @@ try {
 }
 
 </script>
-<style id="workspace-header-refinement">
-#dashboard #dashHero.dash-hero{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap;gap:16px!important;background:transparent!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:12px 0 20px!important;margin:0 0 22px!important;min-height:0!important;}
-#dashboard #dashHero .dash-hero-text{flex:1 1 260px;min-width:0;}
-#dashboard #dashGreeting{font:500 12px/1.4 system-ui,sans-serif!important;color:var(--muted)!important;margin:0 0 5px!important;letter-spacing:0!important;text-transform:none!important;}
-#dashboard #dashTitle{font:650 27px/1.2 system-ui,sans-serif!important;letter-spacing:-.035em!important;color:var(--text)!important;margin:0 0 6px!important;}
-#dashboard #dashSub{font:400 13px/1.5 system-ui,sans-serif!important;color:var(--muted)!important;margin:0!important;}
-#dashboard #dashHero .dash-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px!important;padding:0!important;margin:0!important;width:auto!important;}
-#dashboard #dashHero .button{border-radius:7px!important;min-height:38px!important;padding:8px 13px!important;font:600 13px/1.3 system-ui,sans-serif!important;box-shadow:none!important;}
-@media(max-width:600px){#dashboard #dashHero.dash-hero{gap:12px!important;padding-bottom:16px!important;}#dashboard #dashTitle{font-size:24px!important;}}
-</style>
-
-<style id="module-icon-upgrade">
-#dashboard .eco-tile-icon {position:relative;width:54px;height:54px;flex:0 0 54px;border-radius:13px;background:transparent;box-shadow:none;margin-bottom:8px;}
-#dashboard .eco-tile[data-eco-id="pulse"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="invoices"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="books"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="inventory"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="pos"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="clients"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="suppliers"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="approvals"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="receipts"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="chat"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="supply_chain"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="fleet"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="practice"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="recurring"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="ecommerce"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="hospitality"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="admin"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="profile"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="plan"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="logistics"] .eco-tile-icon{font-size:0!important;}
-#dashboard .eco-tile-icon::after {content:"";position:absolute;inset:0;background:var(--module-icon) center/contain no-repeat;transition:transform .18s ease;}
-#dashboard .eco-tile:not(:disabled):hover .eco-tile-icon::after {transform:translateY(-2px);}
-@media(prefers-reduced-motion:reduce){#dashboard .eco-tile-icon::after{transition:none;}}
-#dashboard .eco-tile[data-eco-id="pulse"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0ODY2YjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg2NmI1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg2NmI1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0ODY2YjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xNSA0MFYxOE0xNSA0MEg0MyIvPjxwYXRoIGQ9Ik0yMiAzNFYyN00zMCAzNFYyME0zOCAzNFYxNCIgc3Ryb2tlLXdpZHRoPSI1Ii8+PC9nPjwvc3ZnPg=="); }
-#dashboard .eco-tile[data-eco-id="invoices"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyODU5YmIiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg1OWJiIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg1OWJiIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyODU5YmIiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjE3IiB5PSIxMCIgd2lkdGg9IjI1IiBoZWlnaHQ9IjM0IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjMgMTlIMzZNMjMgMjZIMzZNMjMgMzNIMzEiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="books"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM2MjQ2YjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNjI0NmI1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNjI0NmI1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM2MjQ2YjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjEzIiB5PSIxMCIgd2lkdGg9IjMwIiBoZWlnaHQ9IjM1IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMTkgMTFWNDRNMjUgMjBIMzZNMjUgMjdIMzZNMjUgMzRIMzMiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="inventory"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMxNjdiNjkiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY3YjY5IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY3YjY5IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMxNjdiNjkiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCAyMEwyOCAxMCA0NiAyMCAyOCAzMFoiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTEwIDIwVjM4TDI4IDQ4VjMwWiIgZmlsbD0iY3VycmVudENvbG9yIiBvcGFjaXR5PSIuNDUiLz48cGF0aCBkPSJNMjggMzBMNDYgMjBWMzhMMjggNDhaIiBmaWxsPSJjdXJyZW50Q29sb3IiLz48cGF0aCBkPSJNMTkgMTVMMzcgMjUiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="pos"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMzOTgwNDQiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMzk4MDQ0IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMzk4MDQ0IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMzOTgwNDQiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjEwIiB5PSIxMiIgd2lkdGg9IjM2IiBoZWlnaHQ9IjI2IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjggMzhWNDVNMTkgNDVIMzdNMTggMjBIMzhNMTggMjdIMzAiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="clients"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyMzc3YWMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjM3N2FjIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjM3N2FjIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyMzc3YWMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxjaXJjbGUgY3g9IjM1IiBjeT0iMTkiIHI9IjgiIGZpbGw9IndoaXRlIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIxNyIgcj0iOCIgZmlsbD0iY3VycmVudENvbG9yIi8+PHBhdGggZD0iTTI1IDQyVjM1UTM1IDI0IDQ1IDM1VjQyWiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNOCA0M1YzNFEyMCAyMiAzMiAzNFY0M1oiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
-#dashboard .eco-tile[data-eco-id="suppliers"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE1IiB3aWR0aD0iMjUiIGhlaWdodD0iMjQiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0zNCAyM0g0Mkw0OCAzMVYzOUgzNFoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
-#dashboard .eco-tile[data-eco-id="approvals"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNiNzZhMzUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYjc2YTM1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYjc2YTM1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNiNzZhMzUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjE1IiB5PSIxMyIgd2lkdGg9IjI3IiBoZWlnaHQ9IjMzIiByeD0iNCIgZmlsbD0id2hpdGUiLz48cmVjdCB4PSIyMiIgeT0iOSIgd2lkdGg9IjEzIiBoZWlnaHQ9IjgiIHJ4PSIzIiBmaWxsPSJjdXJyZW50Q29sb3IiLz48cGF0aCBkPSJNMjEgMzBMMjcgMzYgMzcgMjQiIHN0cm9rZS13aWR0aD0iNCIvPjwvZz48L3N2Zz4="); }
-#dashboard .eco-tile[data-eco-id="receipts"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0NTYxN2YiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDU2MTdmIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDU2MTdmIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0NTYxN2YiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xNiAxMEg0MFY0NkwzNCA0MiAyOCA0NiAyMiA0MiAxNiA0NloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTIyIDIwSDM0TTIyIDI3SDM0TTIyIDM0SDMwIi8+PC9nPjwvc3ZnPg=="); }
-#dashboard .eco-tile[data-eco-id="chat"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhZDQ5NzgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhZDQ5NzgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yMyAyNEg0NlY0MkgzNUwyOSA0N1Y0MkgyM1oiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTkgMTJIMzhWMzJIMjJMMTQgMzlWMzJIOVoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxwYXRoIGQ9Ik0xNiAyMkgzMSIgc3Ryb2tlPSJ3aGl0ZSIvPjwvZz48L3N2Zz4="); }
-#dashboard .eco-tile[data-eco-id="supply_chain"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyNDdlODAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjQ3ZTgwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjQ3ZTgwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyNDdlODAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCAxOFYyOU0xMyAzOFYyOUg0M1YzOCIvPjxyZWN0IHg9IjIwIiB5PSI4IiB3aWR0aD0iMTYiIGhlaWdodD0iMTMiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxyZWN0IHg9IjUiIHk9IjM1IiB3aWR0aD0iMTYiIGhlaWdodD0iMTMiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjE2IiBoZWlnaHQ9IjEzIiByeD0iMyIgZmlsbD0id2hpdGUiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="fleet"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0ODViYTkiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg1YmE5IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg1YmE5IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0ODViYTkiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCAzMkwxNSAxOUg0MUw0NiAzMlY0MkgxMFoiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTE1IDMxSDQxTTE4IDQyVjQ2TTM4IDQyVjQ2Ii8+PGNpcmNsZSBjeD0iMTgiIGN5PSIzNiIgcj0iMiIgZmlsbD0iY3VycmVudENvbG9yIi8+PGNpcmNsZSBjeD0iMzgiIGN5PSIzNiIgcj0iMiIgZmlsbD0iY3VycmVudENvbG9yIi8+PC9nPjwvc3ZnPg=="); }
-#dashboard .eco-tile[data-eco-id="practice"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE5IiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0yMSAxOVYxMkgzNVYxOU05IDMwSDQ3TTI1IDI4SDMxVjM0SDI1WiIvPjwvZz48L3N2Zz4="); }
-#dashboard .eco-tile[data-eco-id="recurring"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMxNjg1OTgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY4NTk4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY4NTk4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMxNjg1OTgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik00MyAyNEExNiAxNiAwIDAgMCAxNSAxN0wxMCAyM00xMCAxM1YyM0gyME0xMyAzMkExNiAxNiAwIDAgMCA0MSAzOUw0NiAzM00zNiAzM0g0NlY0MyIgc3Ryb2tlLXdpZHRoPSI0Ii8+PC9nPjwvc3ZnPg=="); }
-#dashboard .eco-tile[data-eco-id="ecommerce"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyODdiNjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg3YjY1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg3YjY1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyODdiNjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMiAyMEg0NEw0MCA0NkgxNloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTIxIDIyVjE2QTcgNyAwIDAgMSAzNSAxNlYyMiIvPjwvZz48L3N2Zz4="); }
-#dashboard .eco-tile[data-eco-id="hospitality"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCA0MEg0Nk0xNCAzNkExNCAxNCAwIDAgMSA0MiAzNloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTI4IDE5VjE1Ii8+PC9nPjwvc3ZnPg=="); }
-#dashboard .eco-tile[data-eco-id="admin"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCA5TDQ0IDE2VjI5UTQ0IDQwIDI4IDQ4UTEyIDQwIDEyIDI5VjE2WiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjAgMjhMMjYgMzQgMzcgMjIiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="profile"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxjaXJjbGUgY3g9IjI4IiBjeT0iMjgiIHI9IjE3IiBmaWxsPSJ3aGl0ZSIvPjxjaXJjbGUgY3g9IjI4IiBjeT0iMjgiIHI9IjciLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="plan"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhZDQ5NzgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhZDQ5NzgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCA5TDQ2IDI4IDI4IDQ3IDEwIDI4WiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjAgMjhIMzYiLz48L2c+PC9zdmc+"); }
-#dashboard .eco-tile[data-eco-id="logistics"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE1IiB3aWR0aD0iMjUiIGhlaWdodD0iMjQiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0zNCAyM0g0Mkw0OCAzMVYzOUgzNFoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
-</style>
-<style id="launcher-hover-fix">
-#dashboard .eco-tile .eco-tile-icon,
-#dashboard .eco-tile:hover .eco-tile-icon,
-#dashboard .eco-tile:focus-visible .eco-tile-icon { font-size:0 !important; color:transparent !important; text-shadow:none !important; }
-#dashboard .eco-tile .eco-tile-icon::after { pointer-events:none; }
-</style>
-<style id="sidebar-badge-fix">
-#appSide:not(.compact){position:relative}
-#appSide:not(.compact) .logo{margin-bottom:26px;padding-right:44px}
-#appSide:not(.compact) #sideToggle{position:absolute;top:22px;right:16px;margin:0;width:32px;height:32px}
-#appSide:not(.compact) .nav button,#appSide:not(.compact) .nav a.nav-link-pos{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-width:0}
-#appSide:not(.compact) .nav .nav-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#appSide:not(.compact) .nav .nav-badge{position:static!important;inset:auto!important;transform:none!important;flex:0 0 auto;margin:0 0 0 auto!important;width:auto!important;min-width:18px;height:18px;padding:0 5px;font-size:10px;line-height:1}
-#appSide .nav .nav-badge[hidden]{display:none!important}
-#appSide.compact .nav .nav-badge{position:absolute!important;top:0!important;right:0!important;bottom:auto!important;left:auto!important;transform:none!important;margin:0!important;width:auto!important}
-</style>
 </body>
 </html>

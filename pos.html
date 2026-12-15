@@ -739,7 +739,7 @@ function mergePosIntoIdb(extraSale) {
               if (s && s.id && !saleIds.has(s.id)) { snap.posSales.push(s); saleIds.add(s.id); }
             };
             const addInv = (i) => {
-              if (i && i.id && !invIds.has(i.id)) { snap.invoices.push(i); invIds.add(i.id); }
+              if (i && i.id && !invIds.has(i.id) && !snap.invoices.some(x => (i.cloudId && x.cloudId === i.cloudId) || (i.pos_sale_id && x.pos_sale_id === i.pos_sale_id) || (i.number && x.number === i.number))) { snap.invoices.push(i); invIds.add(i.id); }
             };
             const addJ = (j) => {
               const k = j && (j.sourceKey || j.id);
@@ -2237,14 +2237,17 @@ function nextPosInvoiceNumber() {
 /** Create unpaid sales invoice linked to a POS credit sale (AR open item). */
 function createInvoiceFromPosSale(sale, client) {
   if (!Array.isArray(db.invoices)) db.invoices = [];
+  const prior = db.invoices.find(i => i.pos_sale_id === sale.id);
+  if (prior) return prior;
   const invId = crypto.randomUUID();
   const number = nextPosInvoiceNumber();
-  const issue = (sale.sold_at || new Date().toISOString()).slice(0, 10);
+  const localDate = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  const issue = localDate(new Date(sale.sold_at || Date.now()));
   const dueDays = Number(db.profile && db.profile.defaultDueDays);
   const dueOffset = Number.isFinite(dueDays) && dueDays >= 0 ? dueDays : 7;
   const dueDate = new Date(issue + 'T12:00:00');
   dueDate.setDate(dueDate.getDate() + dueOffset);
-  const due = dueDate.toISOString().slice(0, 10);
+  const due = localDate(dueDate);
   // POS prices are tax-inclusive when defaultTax > 0. Invoice total() = sub + tax%,
   // so tax:0 + full line rates avoids double VAT on customer statement / balance due.
   const inv = {
