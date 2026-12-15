@@ -5102,6 +5102,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 @media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
 }
 </style>
+<meta name="invoicedey-build" content="7B.5.2">
 </head>
 <body>
 <div class="app">
@@ -36742,6 +36743,7 @@ function bankNativeBalance(id, date, clearedOnly=false) {
  return (db.journals||[]).reduce((sum,j)=>sum+(j.currency===cur && (!date||j.date<=date)?(j.lines||[]).filter(l=>l.accountId===id && (!clearedOnly||db.clearedJournalLines[reconKey(j.id,l.accountId,l.debit,l.credit)])).reduce((v,l)=>v+Number(l.debit||0)-Number(l.credit||0),0):0),0);
 }
 function configureBankCurrency(id) {
+ console.info("InvoiceDey 7B.5.2: strict bank posting validation", id);
  const existing=bankAccountCurrency(id); if(existing) return existing;
  if((db.journals||[]).some(j=>(j.lines||[]).some(l=>l.accountId===id))) {toast('Bank account has mixed or unknown journal currencies; reconcile historical data first');return null;}
  const cur=booksCurrencyCode(prompt('Currency of this bank account (ISO code)',db.profile.reporting||'NGN')); if(!cur)return null;
@@ -38568,7 +38570,7 @@ async function pushBooksToCloud() {
     };
     try {
       const { error } = await cloud.client.from('books_audit_events').upsert(payload, {
-        onConflict: 'organization_id,local_id'
+        onConflict: 'organization_id,local_id', ignoreDuplicates: true
       });
       if (error && !/does not exist|schema cache|duplicate/i.test(error.message || '')) {
         // insert fallback
@@ -40915,6 +40917,7 @@ function summarizeBankTxs(txs) {
 
 
 function commitBankTxImport(txs, meta) {
+  console.info("InvoiceDey 7B.5.2: statement import review path");
   ensureBooksDb();
   meta = meta || {};
   if (!txs || !txs.length) {
