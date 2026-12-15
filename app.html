@@ -5102,7 +5102,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 @media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
 }
 </style>
-<meta name="invoicedey-build" content="7B.8-review">
+<meta name="invoicedey-build" content="8A">
 </head>
 <body>
 <div class="app">
@@ -14635,6 +14635,7 @@ async function savePurchase(status) {
     total,
     lines,
     cloudId: null,
+    submitted_by: cloud?.user?.id || null,
     created_at: now,
     updated_at: now
   };
@@ -14684,7 +14685,7 @@ async function pushPurchaseToCloud(po) {
 function openReceiveModal(purchaseId) {
   ensurePosDb();
   const po = db.purchases.find(p => p.id === purchaseId);
-  if (!po || po.status === 'cancelled' || po.status === 'received') {
+  if (!po || ['cancelled','received','draft','pending_approval'].includes(po.status)) {
     toast('Cannot receive this order');
     return;
   }
@@ -15048,24 +15049,8 @@ function can(permission) {
 }
 
 function canApproveApprovals() {
-  try {
-    if (typeof can === 'function') {
-      return !!(can('transfers.approve') || can('purchases.approve') || can('expenses.approve') || can('expenses.review'));
-    }
-  } catch (_) {}
-  // Fallback if RBAC not ready: owners/managers only by role string
-  try {
-    const role = String(
-      (typeof currentOrgRole === 'function' && currentOrgRole()) ||
-      (cloud && (cloud.memberRole || cloud.orgRole)) ||
-      (db && db.myOrgRole) ||
-      ''
-    ).toLowerCase();
-    if (!role || role === 'owner' || role === 'manager') return true;
-    return false;
-  } catch (_) {
-    return true;
-  }
+  try { return !!(can('transfers.approve') || can('purchases.approve') || can('expenses.approve') || can('expenses.review')); }
+  catch (_) { return false; }
 }
 
 /** Alias — some call sites / older builds referenced canApprove */
@@ -15074,16 +15059,9 @@ function canApprove() {
 }
 
 function requireCan(permission, message) {
-  try {
-    if (typeof can === 'function') {
-      if (can(permission)) return true;
-      toast(message || 'You do not have permission for this action');
-      return false;
-    }
-  } catch (_) {}
-  // RBAC missing — allow with console warn rather than ReferenceError toast
-  try { console.warn('requireCan: can() missing, allowing', permission); } catch (_) {}
-  return true;
+  try { if (typeof can === 'function' && can(permission)) return true; } catch (_) {}
+  toast(message || 'You do not have permission for this action');
+  return false;
 }
 
 try {
@@ -18011,6 +17989,7 @@ async function approveStockTransfer(transferId, note) {
   if (!requireCan('transfers.approve', 'Only owners and managers can approve')) return;
   const tr = db.stockTransfers.find(x => x.id === transferId);
   if (!tr || tr.status !== 'pending_approval') { toast('Not pending approval'); return; }
+  if (cloud?.user?.id && [tr.submitted_by, tr.created_by, tr.requested_by].some(id => id && String(id) === String(cloud.user.id))) { toast('Another approver must authorize your request'); return; }
   try {
     await executeTransferShip(tr);
   } catch (e) {
@@ -18055,6 +18034,7 @@ async function approvePurchaseOrder(purchaseId, note) {
   if (!requireCan('purchases.approve', 'Only owners and managers can approve purchases')) return;
   const po = db.purchases.find(x => x.id === purchaseId);
   if (!po || po.status !== 'pending_approval') { toast('Not pending approval'); return; }
+  if (cloud?.user?.id && [po.submitted_by, po.created_by, po.requested_by].some(id => id && String(id) === String(cloud.user.id))) { toast('Another approver must authorize your request'); return; }
   po.status = 'ordered';
   po.approved_by = (cloud.user && cloud.user.id) || null;
   po.approved_at = new Date().toISOString();
@@ -22032,7 +22012,7 @@ function getIncomingQty(productId, locationId) {
   ensurePosDb();
   let n = 0;
   (db.purchases || []).forEach(po => {
-    if (!po || po.status === 'cancelled' || po.status === 'received' || po.status === 'draft') return;
+    if (!po || ['cancelled','received','draft','pending_approval'].includes(po.status) || po.status === 'draft') return;
     // ordered, partial, pending_approval count as incoming when location matches (or no loc)
     if (po.location_id && locationId && po.location_id !== locationId) return;
     (po.lines || []).forEach(l => {
@@ -31176,12 +31156,8 @@ function advanceExpenseBillLevel(billId, opts) {
     attachExpenseApprovalChain(bill, bill.amount);
   }
   if (expenseBlockSelfApprove() && isSelfExpenseRequest(bill)) {
-    // Solo-owner orgs: allow explicit override so workflow is testable
-    const isOwner = currentOrgRole() === 'owner';
-    if (!isOwner || !confirm('This is your own request. Override self-approve block and continue?')) {
-      toast('You cannot approve your own expense — another approver must act');
-      return;
-    }
+    toast('You cannot approve your own expense — another approver must act');
+    return;
   }
   if (!canActOnExpenseLevel(bill)) {
     toast((bill.approval_chain && bill.approval_chain[Math.max(0, Number(bill.approval_level_index) || 0)] &&
@@ -31198,9 +31174,9 @@ function advanceExpenseBillLevel(billId, opts) {
   const idx = Math.max(0, Number(bill.approval_level_index) || 0);
   const chain = bill.approval_chain;
   const cur = chain[idx];
-  if (cur) stampApprovalLevel(cur, actor);
   const isLast = idx >= chain.length - 1;
   if (!isLast) {
+    if (cur) stampApprovalLevel(cur, actor);
     bill.approval_level_index = idx + 1;
     bill.approval_level = chain[idx + 1].level;
     bill.status = 'pending_approval';
@@ -31216,7 +31192,7 @@ function advanceExpenseBillLevel(billId, opts) {
     bill.updated_at = new Date().toISOString();
     save();
     try {
-      pushBillApprovalToCloud(bill).then(() => {}).catch(() => {});
+      pushBillApprovalToCloud(bill).then(ok => { if (!ok) toast('Approval saved locally; cloud sync not confirmed'); }).catch(() => toast('Approval cloud sync failed'));
       queueBooksCloudSync();
     } catch (_) {}
     toast('Level ' + (idx + 1) + ' approved → now waiting: ' + (chain[idx + 1].label || ('Level ' + chain[idx + 1].level)));
@@ -31236,6 +31212,7 @@ function advanceExpenseBillLevel(billId, opts) {
     return;
   }
   const finishBillPost = (ledgerCode) => {
+    if (!['pending_approval','pending_review'].includes(bill.status) || Number(bill.approval_level_index || 0) !== idx || !canActOnExpenseLevel(bill) || (expenseBlockSelfApprove() && isSelfExpenseRequest(bill))) { toast('Approval changed — reopen request'); return; }
     if (ledgerCode) bill.category = ledgerCode;
     if (!bill.category || bill.category === 'other_out' || bill.category === '') {
       toast('Ledger required to post');
@@ -31243,10 +31220,12 @@ function advanceExpenseBillLevel(billId, opts) {
     }
     try {
       accrueSupplierBill(bill);
+      if (!(db.journals || []).some(j => j.sourceKey === 'j:bill:' + bill.id && !j.reversed)) throw new Error('Journal not posted');
     } catch (err) {
       toast('Could not post to ledger — ' + (err.message || 'error'));
       return;
     }
+    if (cur) stampApprovalLevel(cur, actor);
     bill.status = 'open';
     bill.approved_by = actor.userId;
     bill.approved_by_email = actor.email;
@@ -31549,7 +31528,9 @@ function promptExpenseRejectNote() {
 
 function postPendingCashExpense(entry) {
   ensureBooksDb();
-  const amt = toRep(entry.amount, entry.currency);
+  const amt = Number(entry.amount);
+  const currency = booksCurrencyCode(entry.currency);
+  if (!currency || !Number.isFinite(amt) || amt <= 0) throw new Error('Invalid cash amount or currency');
   const cashAcct = entry.bankAccountId || defaultCashAccountId() || '1000';
   let offsetAcct = entry.offsetAccountId || '';
   if (!offsetAcct) {
@@ -31568,6 +31549,7 @@ function postPendingCashExpense(entry) {
     date: entry.date || (typeof today === 'string' ? today : new Date().toISOString().slice(0, 10)),
     memo: entry.note || 'Cash expense',
     source: 'manual_expense',
+    currency,
     sourceKey: key,
     lines: [
       { accountId: offsetAcct, debit: amt, credit: 0 },
@@ -31594,11 +31576,8 @@ function advanceExpenseCashLevel(cashId, opts) {
     attachExpenseApprovalChain(entry, entry.amount);
   }
   if (expenseBlockSelfApprove() && isSelfExpenseRequest(entry)) {
-    const isOwner = currentOrgRole() === 'owner';
-    if (!isOwner || !confirm('This is your own request. Override self-approve block and continue?')) {
-      toast('You cannot approve your own expense — another approver must act');
-      return;
-    }
+    toast('You cannot approve your own expense — another approver must act');
+    return;
   }
   if (!canActOnExpenseLevel(entry)) {
     toast((entry.approval_chain && entry.approval_chain[Math.max(0, Number(entry.approval_level_index) || 0)] &&
@@ -31615,9 +31594,9 @@ function advanceExpenseCashLevel(cashId, opts) {
   const idx = Math.max(0, Number(entry.approval_level_index) || 0);
   const chain = entry.approval_chain;
   const cur = chain[idx];
-  if (cur) stampApprovalLevel(cur, actor);
   const isLast = idx >= chain.length - 1;
   if (!isLast) {
+    if (cur) stampApprovalLevel(cur, actor);
     entry.approval_level_index = idx + 1;
     entry.approval_level = chain[idx + 1].level;
     entry.status = 'pending_approval';
@@ -31633,7 +31612,7 @@ function advanceExpenseCashLevel(cashId, opts) {
     entry.updated_at = new Date().toISOString();
     save();
     try {
-      pushCashApprovalToCloud(entry).then(() => {}).catch(() => {});
+      pushCashApprovalToCloud(entry).then(ok => { if (!ok) toast('Approval saved locally; cloud sync not confirmed'); }).catch(() => toast('Approval cloud sync failed'));
       queueBooksCloudSync();
     } catch (_) {}
     toast('Level ' + (idx + 1) + ' approved → now waiting: ' + (chain[idx + 1].label || ('Level ' + chain[idx + 1].level)));
@@ -31649,6 +31628,7 @@ function advanceExpenseCashLevel(cashId, opts) {
   }
   // Final — post cash expense journal
   const finishCashPost = (ledgerCode) => {
+    if (!['pending_approval','pending_review'].includes(entry.status) || Number(entry.approval_level_index || 0) !== idx || !canActOnExpenseLevel(entry) || (expenseBlockSelfApprove() && isSelfExpenseRequest(entry))) { toast('Approval changed — reopen request'); return; }
     if (ledgerCode) entry.offsetAccountId = ledgerCode;
     if (!entry.offsetAccountId || entry.offsetAccountId === 'other_out') {
       toast('Ledger required to post');
@@ -31656,10 +31636,12 @@ function advanceExpenseCashLevel(cashId, opts) {
     }
     try {
       postPendingCashExpense(entry);
+      if (!(db.journals || []).some(j => j.sourceKey === 'j:cash:' + entry.id && !j.reversed)) throw new Error('Journal not posted');
     } catch (err) {
       toast('Could not post to ledger — ' + (err.message || 'error'));
       return;
     }
+    if (cur) stampApprovalLevel(cur, actor);
     entry.status = 'posted';
     entry.approved_by = actor.userId;
     entry.approved_by_email = actor.email;
@@ -38187,23 +38169,11 @@ async function pushBillApprovalToCloud(bill) {
       .select('id').eq('organization_id', organizationId).eq('local_id', bill.id).maybeSingle();
     if (existing?.id) {
       let up = await cloud.client.from('books_bills').update(payload).eq('id', existing.id);
-      if (up.error) {
-        const slim = Object.assign({}, payload);
-        delete slim.approval_meta; delete slim.requested_by; delete slim.requested_by_email; delete slim.documents;
-        up = await cloud.client.from('books_bills').update(slim).eq('id', existing.id);
-        if (up.error) console.warn('bill approval push', up.error.message);
-        return !up.error;
-      }
+      if (up.error) { console.warn('bill approval push', up.error.message); return false; }
       return true;
     }
     let ins = await cloud.client.from('books_bills').insert(payload);
-    if (ins.error) {
-      const slim = Object.assign({}, payload);
-      delete slim.approval_meta; delete slim.requested_by; delete slim.requested_by_email; delete slim.documents;
-      ins = await cloud.client.from('books_bills').insert(slim);
-      if (ins.error) console.warn('bill approval insert', ins.error.message);
-      return !ins.error;
-    }
+    if (ins.error) { console.warn('bill approval insert', ins.error.message); return false; }
     return true;
   } catch (e) {
     console.warn('pushBillApprovalToCloud', e.message || e);
@@ -38245,11 +38215,12 @@ async function pushCashApprovalToCloud(entry) {
     const { data: existing } = await cloud.client.from('books_cash_entries')
       .select('id').eq('organization_id', organizationId).eq('local_id', entry.id).maybeSingle();
     if (existing?.id) {
-      await cloud.client.from('books_cash_entries').update(payload).eq('id', existing.id);
+      const up = await cloud.client.from('books_cash_entries').update(payload).eq('id', existing.id);
+      if (up.error) { console.warn('cash approval update', up.error.message); return false; }
       return true;
     }
     const ins = await cloud.client.from('books_cash_entries').insert(payload);
-    if (ins.error && !/does not exist|schema cache/i.test(ins.error.message || '')) {
+    if (ins.error) {
       console.warn('cash approval insert', ins.error.message);
       return false;
     }
