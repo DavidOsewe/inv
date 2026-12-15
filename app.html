@@ -5102,7 +5102,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 @media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
 }
 </style>
-<meta name="invoicedey-build" content="7B.5.2">
+<meta name="invoicedey-build" content="7B.6">
 </head>
 <body>
 <div class="app">
@@ -8041,7 +8041,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="field"><label>Amount (if single column)</label><select id="bankMapAmt"></select></div>
       <div class="field"><label>Type / DrCr (optional)</label><select id="bankMapType"></select></div>
     </div>
-    <div class="field"><label>Preview (first rows)</label>
+    <div class="field"><label for="bankMapCurrency">Statement currency</label><input id="bankMapCurrency" maxlength="3" placeholder="NGN, USD, EUR" style="text-transform:uppercase"><p id="bankMapCurrencyHint" class="section-sub"></p></div><div class="field"><label>Preview (first rows)</label>
       <div id="bankMapPreview" style="max-height:140px;overflow:auto;font-size:12px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--bg)"></div>
       <div id="bankMapTotals" style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:12px"></div>
       <label style="display:flex;gap:8px;align-items:flex-start;margin-top:10px;font-size:13px">
@@ -28937,14 +28937,14 @@ function partyStatementRowsWithRunning(partyType, journals) {
     if (d) return d;
     return String(a.id || '').localeCompare(String(b.id || ''));
   });
-  let run = 0;
+  const runs = new Map();
   const isAp = partyType === 'supplier';
   return list.map(j => {
     const deb = Number(j.debit) || 0;
     const cre = Number(j.credit) || 0;
-    if (isAp) run += cre - deb;
-    else run += deb - cre;
-    run = Math.round(run * 100) / 100;
+    const currency = j.currency || 'XXX';
+    const run = Math.round(((runs.get(currency)||0) + (isAp ? cre-deb : deb-cre))*100)/100;
+    runs.set(currency,run);
     return {
       id: j.id,
       date: j.date,
@@ -28952,7 +28952,7 @@ function partyStatementRowsWithRunning(partyType, journals) {
       source: j.source,
       debit: deb,
       credit: cre,
-      balance: run
+      currency, balance: run
     };
   });
 }
@@ -28960,7 +28960,7 @@ function partyStatementRowsWithRunning(partyType, journals) {
 function exportPartyStatementCsv(partyType, partyId, partyName) {
   const act = partySubledgerActivity(partyType, partyId, partyName);
   const rows = partyStatementRowsWithRunning(partyType, act.journals || []);
-  const rep = (db.profile && db.profile.reporting) || 'NGN';
+  const rep = 'Multiple / native';
   const bal = rows.length ? rows[rows.length - 1].balance : (
     partyType === 'supplier'
       ? (partyId ? partyApBalance(partyId) : 0)
@@ -28973,17 +28973,17 @@ function exportPartyStatementCsv(partyType, partyId, partyName) {
     'Statement,' + esc(partyType === 'supplier' ? 'Accounts payable' : 'Accounts receivable'),
     'Party,' + esc(partyName || partyId || ''),
     'Control account,' + esc(act.controlId),
-    'Balance,' + bal,
+    'Balances by currency,' + esc(JSON.stringify(Object.fromEntries(rows.map(r=>[r.currency,r.balance])))),
     'Currency,' + rep,
     'As of,' + (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10)),
     '',
-    'Date,Memo,Source,Debit,Credit,Balance'
+    'Date,Memo,Source,Currency,Debit,Credit,Balance'
   ];
   rows.forEach(j => {
     lines.push([
       j.date || '',
       esc(j.memo || ''),
-      esc(j.source || ''),
+      esc(j.source || ''), j.currency,
       j.debit || 0,
       j.credit || 0,
       j.balance
@@ -28992,9 +28992,9 @@ function exportPartyStatementCsv(partyType, partyId, partyName) {
   if (act.openDocs.length) {
     lines.push('');
     lines.push('Open documents');
-    lines.push('Type,Label,Date,Amount,Status');
+    lines.push('Type,Label,Date,Currency,Amount,Status');
     act.openDocs.forEach(d => {
-      lines.push([d.kind, esc(d.label), d.date || '', d.amount || 0, esc(d.status || '')].join(','));
+      lines.push([d.kind, esc(d.label), d.date || '', d.currency || 'XXX', d.amount || 0, esc(d.status || '')].join(','));
     });
   }
   const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -29041,9 +29041,9 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
     const act = partySubledgerActivity(partyType, partyId, partyName) || { journals: [], openDocs: [], controlId: '' };
     const rows = partyStatementRowsWithRunning(partyType, act.journals || []);
     const openDocs = Array.isArray(act.openDocs) ? act.openDocs : [];
-    const rep = (db.profile && db.profile.reporting) || 'NGN';
-    const fmt = (n) => {
-      try { return typeof money === 'function' ? money(Number(n) || 0, rep) : String(Number(n) || 0); }
+    const rep = 'Native currencies';
+    const fmt = (n, cur) => {
+      try { return typeof money === 'function' ? (cur || 'XXX') + ' ' + Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}) : String(Number(n) || 0); }
       catch (_) { return String(Number(n) || 0); }
     };
     let bal = rows.length ? rows[rows.length - 1].balance : 0;
@@ -29064,7 +29064,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
 
     toast('Generating PDF…');
     const JsPDF = await loadJsPdfCtor();
-    const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const doc = new JsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' });
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
     const left = 14;
@@ -29095,14 +29095,14 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
     y += 6;
     put('As of ' + asOf + ' · Control ' + (act.controlId || '') + ' · ' + rows.length + ' movement(s)', 9, 'normal', [85, 85, 85]);
     y += 6;
-    put(balLabel + ' ' + fmt(bal), 13, 'bold');
+    put('Balances by currency — see running balances below', 11, 'bold');
     y += 8;
 
     // Date | Memo | Debit | Credit | Balance
     const colDate = left;
     const colMemo = left + 24;
-    const colDeb = right - 78;
-    const colCre = right - 52;
+    const colDeb = right - 100;
+    const colCre = right - 50;
     const colBal = right - 4;
     put('Date', 9, 'bold', null, colDate);
     put('Memo', 9, 'bold', null, colMemo);
@@ -29124,15 +29124,16 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
         const deb = Number(j.debit) || 0;
         const cre = Number(j.credit) || 0;
         const memoRaw = String(j.memo || j.source || '—');
-        const memoLines = doc.splitTextToSize(memoRaw, Math.max(18, colDeb - colMemo - 4));
+        doc.setFont('helvetica','normal'); doc.setFontSize(9);
+        const memoLines = doc.splitTextToSize(memoRaw, Math.max(18, colDeb - colMemo - 50));
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
         doc.setTextColor(17, 17, 17);
         doc.text(String(j.date || '—'), colDate, y);
         doc.text(memoLines[0] || '—', colMemo, y);
-        if (deb > 0.001) doc.text(fmt(deb), colDeb, y, { align: 'right' });
-        if (cre > 0.001) doc.text(fmt(cre), colCre, y, { align: 'right' });
-        doc.text(fmt(j.balance), colBal, y, { align: 'right' });
+        if (deb > 0.001) doc.text(fmt(deb,j.currency), colDeb, y, { align: 'right' });
+        if (cre > 0.001) doc.text(fmt(cre,j.currency), colCre, y, { align: 'right' });
+        doc.text(fmt(j.balance,j.currency), colBal, y, { align: 'right' });
         y += 5;
         for (let i = 1; i < memoLines.length; i++) {
           ensureSpace(6);
@@ -29160,7 +29161,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
         doc.setTextColor(17, 17, 17);
         doc.text(String(d.label || '—').slice(0, 40), left, y);
         doc.text(String(d.date || '—'), left + 70, y);
-        doc.text(fmt(d.amount), right - 26, y, { align: 'right' });
+        doc.text(fmt(d.amount,d.currency), right - 26, y, { align: 'right' });
         y += 5;
       });
     }
@@ -33916,8 +33917,12 @@ function exportLedgerPdf(accountId) {
   const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Ledger ${String(acc.id).replace(/</g, '')}</title>
 <style>
-  @page { size: A4; margin: 12mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; padding: 12px; }
+  @page { size: A4 landscape; margin: 12mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; padding: 0; }
+ table { table-layout: fixed; }
+ th:nth-child(1) {width:12%} th:nth-child(2) {width:34%} th:nth-child(n+3) {width:18%}
+ td {vertical-align:top; overflow-wrap:anywhere; white-space:normal;}
+ tr {break-inside:avoid;} thead {display:table-header-group;}
 </style>
 </head><body>${body}
 ` + '<' + 'script>' + `
@@ -35325,7 +35330,7 @@ function partySubledgerActivity(partyType, partyId, partyName) {
     let matchLines = lines.filter(l => {
       if (!isPartyControl(l.accountId)) return false;
       if (pid && String(l.partyId || '') === pid) return true;
-      if (pname && String(l.partyName || '').trim().toLowerCase() === pname) return true;
+      if ((!pid || !l.partyId) && pname && String(l.partyName || '').trim().toLowerCase() === pname) return true;
       // Sub-account without tag still belongs to this party
       if (subId && String(l.accountId) === subId) return true;
       return false;
@@ -35352,7 +35357,7 @@ function partySubledgerActivity(partyType, partyId, partyName) {
     }
     if (!matchLines.length) return;
     matchLines.forEach(line => {
-      const jk = (j.id || '') + ':' + (line.accountId || '') + ':' + (line.debit || '') + ':' + (line.credit || '');
+      const jk = (j.id || j.sourceKey || '') + ':' + lines.indexOf(line);
       if (seenJ.has(jk)) return;
       seenJ.add(jk);
       journals.push({
@@ -35360,6 +35365,7 @@ function partySubledgerActivity(partyType, partyId, partyName) {
         date: j.date,
         memo: j.memo || j.source || '',
         source: j.source,
+        currency: j.currency || "XXX",
         debit: Number(line.debit) || 0,
         credit: Number(line.credit) || 0
       });
@@ -35437,7 +35443,7 @@ function openPartyLedgerModal(opts) {
   }
   if (balLabel) balLabel.textContent = partyType === 'supplier' ? 'You owe' : 'They owe';
   if (balEl) {
-    balEl.textContent = fmt(bal);
+    balEl.textContent = Object.entries(Object.fromEntries(partyStatementRowsWithRunning(partyType,act.journals).map(r=>[r.currency,r.balance]))).map(([c,n])=>fmt(n,c)).join(' · ') || 'No movements';
     balEl.style.color = Math.abs(bal) > 0.001 ? (partyType === 'supplier' ? 'var(--text)' : 'var(--red-text)') : '';
   }
 
@@ -35470,9 +35476,9 @@ function openPartyLedgerModal(opts) {
     show.forEach(j => {
       html += '<tr><td>' + (j.date || '—') + '</td><td>' + String(j.memo || '').replace(/</g, '') +
         (j.source ? ' <span class="mini" style="color:var(--muted)">' + j.source + '</span>' : '') +
-        '</td><td class="right">' + (j.debit > 0.001 ? fmt(j.debit) : '—') +
-        '</td><td class="right">' + (j.credit > 0.001 ? fmt(j.credit) : '—') +
-        '</td><td class="right"><b>' + fmt(j.balance) + '</b></td></tr>';
+        '</td><td class="right">' + (j.debit > 0.001 ? fmt(j.debit,j.currency) : '—') +
+        '</td><td class="right">' + (j.credit > 0.001 ? fmt(j.credit,j.currency) : '—') +
+        '</td><td class="right"><b>' + fmt(j.balance,j.currency) + '</b></td></tr>';
     });
     html += '</tbody></table></div>';
     if (runRows.length > 40) {
@@ -36743,7 +36749,7 @@ function bankNativeBalance(id, date, clearedOnly=false) {
  return (db.journals||[]).reduce((sum,j)=>sum+(j.currency===cur && (!date||j.date<=date)?(j.lines||[]).filter(l=>l.accountId===id && (!clearedOnly||db.clearedJournalLines[reconKey(j.id,l.accountId,l.debit,l.credit)])).reduce((v,l)=>v+Number(l.debit||0)-Number(l.credit||0),0):0),0);
 }
 function configureBankCurrency(id) {
- console.info("InvoiceDey 7B.5.2: strict bank posting validation", id);
+ console.info("InvoiceDey 7B.5.3: strict bank posting validation", id);
  const existing=bankAccountCurrency(id); if(existing) return existing;
  if((db.journals||[]).some(j=>(j.lines||[]).some(l=>l.accountId===id))) {toast('Bank account has mixed or unknown journal currencies; reconcile historical data first');return null;}
  const cur=booksCurrencyCode(prompt('Currency of this bank account (ISO code)',db.profile.reporting||'NGN')); if(!cur)return null;
@@ -40917,7 +40923,7 @@ function summarizeBankTxs(txs) {
 
 
 function commitBankTxImport(txs, meta) {
-  console.info("InvoiceDey 7B.5.2: statement import review path");
+  console.info("InvoiceDey 7B.5.3: statement import review path");
   ensureBooksDb();
   meta = meta || {};
   if (!txs || !txs.length) {
@@ -40940,9 +40946,8 @@ function commitBankTxImport(txs, meta) {
   }
   const accountId = document.getElementById('bankTxAccount')?.value || '1000';
   const verifiedCurrency=bankAccountCurrency(accountId);
-  const cur=verifiedCurrency || booksCurrencyCode(prompt('Statement currency (ISO code). Import is for review only until the account currency is verified.', ''));
-  if(!cur)return;
-  if(!confirm('Confirm statement amounts are in '+cur+' for account '+accountId+(verifiedCurrency?'':' — review only; posting and matching remain blocked')))return;
+  const cur=booksCurrencyCode(meta.currency);
+  if(!cur || meta.accountId!==accountId || (verifiedCurrency && verifiedCurrency!==cur)){toast('Account or currency changed. Reopen mapper.');return;}
   if(txs.some(t=>t.currency && booksCurrencyCode(t.currency)!==cur)){toast('Statement currency mismatch');return;}
   if((db.bankTransactions||[]).some(t=>t.accountId===accountId && t.currency && t.currency!==cur)){toast('This statement queue contains another currency. Select a separate account.');return;}
   const mappedSummary = meta.summary || summarizeBankTxs(txs);
@@ -41227,6 +41232,13 @@ function openBankColumnMapper(rows, fileName, contentHash) {
   const headerRowIdx = findHeaderRow(rows);
   const header = rows[headerRowIdx] || [];
   _bankMapState = { rows, headerRowIdx, header, fileName: fileName || '', contentHash: contentHash || null };
+  const accountId = document.getElementById('bankTxAccount')?.value || '1000';
+  _bankMapState.accountId = accountId;
+  const ci = document.getElementById('bankMapCurrency');
+  const verified = bankAccountCurrency(accountId);
+  ci.value = verified || ''; ci.readOnly = !!verified;
+  document.getElementById('bankMapCurrencyHint').textContent = verified ? 'Verified account currency: '+verified : 'Account '+accountId+' is unresolved. Import for review only; posting and matching remain restricted.';
+  ci.oninput = () => { ci.value = ci.value.toUpperCase(); document.getElementById('bankMapConfirmTotals').checked=false; updateBankMapPreview(); };
   const conf = document.getElementById('bankMapConfirmTotals');
   if (conf) conf.checked = false;
   const warn = document.getElementById('bankMapWarn');
@@ -41357,6 +41369,8 @@ function updateBankMapPreview() {
   const map = readBankMapFromUI();
   const all = filterValidBankTxs(applyColumnMapToRows(_bankMapState.rows, map));
   const sample = all.slice(0, 6);
+  const cur = booksCurrencyCode(document.getElementById('bankMapCurrency')?.value);
+  const fmt = n => (cur ? cur+' ' : '')+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
   let auditHtml = '';
   try {
     const au = auditBankCsvRows(_bankMapState.rows, map);
@@ -41380,7 +41394,7 @@ function updateBankMapPreview() {
     const sign = Number(t.amount) >= 0 ? '+' : '';
     return '<div style="padding:4px 0;border-bottom:1px solid var(--line)">' +
       '<b>' + (t.date || '—') + '</b> · ' + (t.description || '').slice(0, 48).replace(/</g, '&lt;') +
-      ' <span style="float:right">' + sign + 'NGN ' + Math.abs(Number(t.amount) || 0).toLocaleString() + '</span></div>';
+      ' <span style="float:right">' + (Number(t.amount)<0?'-':sign) + fmt(Math.abs(Number(t.amount)||0)) + '</span></div>';
   }).join('') + (all.length > 6 ? '<div style="padding:6px 0;color:var(--muted)">…and ' + (all.length - 6) + ' more</div>' : '');
 
   const s = summarizeBankTxs(all);
@@ -41391,9 +41405,9 @@ function updateBankMapPreview() {
       (s.minD ? '<span class="badge">' + s.minD + ' → ' + (s.maxD || s.minD) + '</span>' : '') +
       '</div>' +
       '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">' +
-      '<div><div style="color:var(--muted)">Debits (out)</div><b>' + money(s.debits) + '</b></div>' +
-      '<div><div style="color:var(--muted)">Credits (in)</div><b>' + money(s.credits) + '</b></div>' +
-      '<div><div style="color:var(--muted)">Net</div><b>' + money(s.net) + '</b></div>' +
+      '<div><div style="color:var(--muted)">Debits (out)</div><b>' + fmt(s.debits) + '</b></div>' +
+      '<div><div style="color:var(--muted)">Credits (in)</div><b>' + fmt(s.credits) + '</b></div>' +
+      '<div><div style="color:var(--muted)">Net</div><b>' + fmt(s.net) + '</b></div>' +
       '</div>' +
       '<div style="margin-top:6px;color:var(--muted)">Compare these totals to your bank statement before importing.</div>' + auditHtml;
   }
@@ -41442,6 +41456,12 @@ function applyBankColumnMapper() {
     updateBankMapPreview();
     return;
   }
+  const accountId = document.getElementById('bankTxAccount')?.value || '1000';
+  const currency = booksCurrencyCode(document.getElementById('bankMapCurrency')?.value);
+  const verified = bankAccountCurrency(accountId);
+  if(!currency){toast('Enter the statement currency (three-letter code).');return;}
+  if(accountId!==_bankMapState.accountId || (verified && verified!==currency)){toast('Account changed. Reopen mapper.');return;}
+  if(txs.some(t=>t.currency && booksCurrencyCode(t.currency)!==currency) || (db.bankTransactions||[]).some(t=>t.accountId===accountId && t.currency && t.currency!==currency)){toast('Statement currency mismatch. Select a separate account.');return;}
   // re-check file hash
   const contentHash = _bankMapState.contentHash;
   if (contentHash && (db.statementImports || []).some(s => s.contentHash === contentHash)) {
@@ -41472,7 +41492,7 @@ function applyBankColumnMapper() {
   const hash = contentHash;
   document.getElementById('bankMapModal')?.classList.remove('show');
   _bankMapState = null;
-  commitBankTxImport(txs, { fileName, contentHash: hash, summary });
+  commitBankTxImport(txs, { fileName, contentHash: hash, summary, currency, accountId });
   track('bank_map_applied', { rows: txs.length, named: !!name, debits: summary.debits, credits: summary.credits });
 }
 
