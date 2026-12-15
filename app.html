@@ -7438,6 +7438,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field" style="margin:0">
         <label>Amount received</label>
+        <input id="arRecvCurrency" placeholder="Currency (e.g. NGN)" maxlength="3" style="margin-bottom:6px" aria-label="Receipt currency">
         <input type="number" id="arRecvAmount" min="0" step="0.01" placeholder="0.00">
       </div>
       <div class="field" style="margin:0">
@@ -13754,7 +13755,8 @@ function renderInvoiceSummary() {
   if (!el) return;
   const all = db.invoices || [];
   let unpaid = 0, overdue = 0, paid = 0, drafts = 0;
-  let unpaidAmt = 0, overdueAmt = 0;
+  const unpaidAmt = {}, overdueAmt = {};
+  const fmt = m => Object.entries(m).map(([c,v]) => money(v,c) + " " + c).join(" · ");
   const rep = (db.profile && db.profile.reporting) || 'NGN';
   all.forEach(i => {
     syncPaidFlag(i);
@@ -13763,20 +13765,20 @@ function renderInvoiceSummary() {
     if (st === 'Draft' || i.status === 'Draft') { drafts++; return; }
     if (i.paid || bal <= 0.001) { paid++; return; }
     unpaid++;
-    const fxAmt = bal * ((fx[i.currency] ?? 1) / (fx[rep] ?? 1));
-    unpaidAmt += fxAmt;
+    const cur = i.currency || "XXX";
+    unpaidAmt[cur] = (unpaidAmt[cur] || 0) + bal;
     if (i.due && new Date(i.due + 'T12:00:00') < new Date()) {
       overdue++;
-      overdueAmt += fxAmt;
+      overdueAmt[cur] = (overdueAmt[cur] || 0) + bal;
     }
   });
   el.innerHTML =
     '<div class="inv-summary-pill" data-tone="neutral"><small>Total invoices</small><b>' + all.length + '</b></div>' +
     '<div class="inv-summary-pill" data-tone="amber"><small>Unpaid</small><b>' + unpaid +
-      (unpaid ? '<span class="mini">' + money(unpaidAmt) + ' outstanding</span>' : '') +
+      (unpaid ? '<span class="mini" style="display:block">' + fmt(unpaidAmt) + ' outstanding</span>' : '') +
       '</b></div>' +
     '<div class="inv-summary-pill" data-tone="rose"><small>Overdue</small><b>' + overdue +
-      (overdue ? '<span class="mini">' + money(overdueAmt) + ' past due</span>' : '') +
+      (overdue ? '<span class="mini" style="display:block">' + fmt(overdueAmt) + ' past due</span>' : '') +
       '</b></div>' +
     '<div class="inv-summary-pill" data-tone="green"><small>Paid</small><b>' + paid + '</b></div>' +
     '<div class="inv-summary-pill" data-tone="neutral"><small>Drafts</small><b>' + drafts + '</b></div>';
@@ -31962,6 +31964,7 @@ function paySupplierBill(billId, opts) {
     toast('Bill must be open on the ledger before payment');
     return;
   }
+  if (!bill.currency || bill.currency !== ((db.profile && db.profile.reporting) || "NGN")) { toast("Supplier payment requires matching reporting and bill currency pending FX upgrade"); return; }
   const totalRep = toRep(bill.amount, bill.currency);
   if (!(totalRep > 0)) { toast('Invalid bill amount'); return; }
   const already = Number(bill.amount_paid || 0) || 0;
@@ -32004,10 +32007,11 @@ function paySupplierBill(billId, opts) {
   const apPayId = (typeof getApControlId === 'function') ? getApControlId() : AP_CONTROL_ID;
   const payDocs = Array.isArray(bill.documents) ? bill.documents : [];
   const isPartial = payAmt + 0.009 < balance;
-  postJournal({
+  const posted = postJournal({
     date: payDate,
     memo: (isPartial ? 'Part pay bill · ' : 'Pay bill · ') + (party.partyName || bill.supplier || 'Supplier') +
       (bill.note ? ' · ' + bill.note : ''),
+    currency: bill.currency,
     source: 'bill_payment',
     sourceKey: 'j:' + key,
     documents: payDocs,
@@ -32016,6 +32020,7 @@ function paySupplierBill(billId, opts) {
       { accountId: bankId, debit: 0, credit: payAmt }
     ]
   });
+  if (!posted) { toast("Supplier payment not posted: journal rejected"); return; }
   db.cashEntries = db.cashEntries || [];
   db.cashEntries.push({
     id: crypto.randomUUID(),
@@ -34148,6 +34153,8 @@ function openArReceivePaymentModal(prefill) {
   if (amtEl) amtEl.value = prefill && prefill.amount != null ? prefill.amount : '';
   const noteEl = document.getElementById('arRecvNote');
   if (noteEl) noteEl.value = (prefill && prefill.note) || '';
+  const curEl = document.getElementById("arRecvCurrency");
+  curEl.value = prefill?.currency || "";
   const refreshAlloc = () => {
     const cid = document.getElementById('arRecvClient')?.value;
     const list = document.getElementById('arRecvAllocList');
@@ -34156,9 +34163,13 @@ function openArReceivePaymentModal(prefill) {
       list.innerHTML = '<p class="section-sub" style="margin:0">Pick a customer to see open invoices.</p>';
       return;
     }
-    const open = arOpenInvoiceItems().filter(r => String(r.clientId) === String(cid));
+    const candidates = arOpenInvoiceItems().filter(r => String(r.clientId) === String(cid));
+    const currencies = [...new Set(candidates.map(r => r.inv.currency).filter(Boolean))];
+    if (!curEl.value && currencies.length === 1) curEl.value = currencies[0];
+    const cur = curEl.value.trim().toUpperCase();
+    const open = candidates.filter(r => r.inv.currency === cur);
     if (!open.length) {
-      list.innerHTML = '<p class="section-sub" style="margin:0">No open invoices — full amount stays on-account for this customer (clears AR control only).</p>';
+      list.innerHTML = '<p class="section-sub" style="margin:0">No open invoices in selected currency. Enter the actual receipt currency; any unallocated amount stays on-account.</p>';
       return;
     }
     // Prefill amount with open total when user hasn't typed one yet
@@ -34190,10 +34201,11 @@ function openArReceivePaymentModal(prefill) {
     });
     updateArRecvAllocSummary();
   };
+  curEl.onchange = () => { curEl.value = curEl.value.trim().toUpperCase(); refreshAlloc(); };
   const clientSel = document.getElementById('arRecvClient');
   if (clientSel && !clientSel.dataset.arWired) {
     clientSel.dataset.arWired = '1';
-    clientSel.addEventListener('change', refreshAlloc);
+    clientSel.addEventListener('change', () => { curEl.value = ""; refreshAlloc(); });
   }
   const amtInput = document.getElementById('arRecvAmount');
   if (amtInput && !amtInput.dataset.arWired) {
@@ -34218,8 +34230,8 @@ function updateArRecvAllocSummary() {
   const onAcct = Math.round((total - allocated) * 100) / 100;
   const el = document.getElementById('arRecvAllocSummary');
   if (!el) return;
-  el.innerHTML = 'Allocated <b>' + (typeof money === 'function' ? money(allocated) : allocated) +
-    '</b> · On-account <b>' + (typeof money === 'function' ? money(Math.max(0, onAcct)) : Math.max(0, onAcct)) + '</b>' +
+  el.innerHTML = 'Allocated <b>' + (typeof money === 'function' ? money(allocated, document.getElementById("arRecvCurrency")?.value || "XXX") : allocated) +
+    '</b> · On-account <b>' + (typeof money === 'function' ? money(Math.max(0, onAcct), document.getElementById("arRecvCurrency")?.value || "XXX") : Math.max(0, onAcct)) + '</b>' +
     (onAcct < -0.001 ? ' <span style="color:var(--red-text)">· Over-allocated</span>' : '');
 }
 
@@ -34234,7 +34246,10 @@ function submitArReceivePayment() {
   if (!(amount > 0)) { toast('Enter amount received'); return; }
   const c = (db.clients || []).find(x => String(x.id) === String(clientId));
   const clientName = (c && c.name) || clientId;
+  const receiptCurrency = (document.getElementById("arRecvCurrency")?.value || "").trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(receiptCurrency) || receiptCurrency === "XXX") { toast("Enter actual receipt currency"); return; }
   const allocations = [];
+  let currencyMismatch = false;
   let allocSum = 0;
   document.querySelectorAll('#arRecvAllocList [data-ar-alloc-inv]:checked').forEach(cb => {
     const invId = cb.getAttribute('data-ar-alloc-inv');
@@ -34242,39 +34257,42 @@ function submitArReceivePayment() {
     let amt = Number(inp?.value) || 0;
     const inv = (db.invoices || []).find(i => i.id === invId);
     if (!inv || !(amt > 0)) return;
+    if (inv.currency !== receiptCurrency || String(inv.client) !== String(clientId)) { currencyMismatch = true; return; }
     const bal = balanceDue(inv);
     if (amt > bal + 0.001) amt = bal;
     allocations.push({ invoiceId: invId, amount: amt, number: inv.number || '' });
     allocSum += amt;
   });
+  if (currencyMismatch) { toast("Receipt and invoice currency/customer must match"); return; }
   allocSum = Math.round(allocSum * 100) / 100;
   if (allocSum > amount + 0.001) { toast('Allocations exceed amount received'); return; }
   const onAccount = Math.round((amount - allocSum) * 100) / 100;
   const receiptId = crypto.randomUUID();
   const party = { partyType: 'client', partyId: String(clientId), partyName: clientName };
   const arId = getArControlId();
-  const amtRep = toRep(amount, (db.profile && db.profile.reporting) || 'NGN');
+  const amtRep = amount;
 
   // One bank receipt journal for the full amount
-  postJournal({
+  const posted = postJournal({
     date,
     memo: 'AR receipt · ' + clientName + (note ? ' · ' + note : '') +
       (allocations.length ? ' · ' + allocations.map(a => a.number || a.invoiceId.slice(0, 6)).join(', ') : ' · on-account'),
     source: 'ar_receipt',
     sourceKey: 'j:arrecv:' + receiptId,
-    currency: (db.profile && db.profile.reporting) || 'NGN',
+    currency: receiptCurrency,
     lines: [
       { accountId: depositId, debit: amtRep, credit: 0 },
       withPartyOnArApLine({ accountId: arId, debit: 0, credit: amtRep }, party)
     ]
   });
 
+  if (!posted) { toast("Receipt not posted: journal rejected"); return; }
   db.cashEntries.push({
     id: crypto.randomUUID(),
     type: 'in',
     category: 'ar_receipt',
     amount,
-    currency: (db.profile && db.profile.reporting) || 'NGN',
+    currency: receiptCurrency,
     date,
     note: 'AR receipt · ' + clientName + (note ? ' · ' + note : ''),
     source: 'ar_receipt',
@@ -34307,6 +34325,7 @@ function submitArReceivePayment() {
     clientId: String(clientId),
     clientName,
     amount,
+    currency: receiptCurrency,
     onAccount: Math.max(0, onAccount),
     date,
     depositAccountId: depositId,
@@ -34324,8 +34343,8 @@ function submitArReceivePayment() {
   save();
   closeArModals();
   toast(onAccount > 0.001
-    ? 'Receipt posted · ' + money(allocSum) + ' allocated · ' + money(onAccount) + ' on-account'
-    : 'Receipt posted · ' + money(amount) + ' allocated');
+    ? 'Receipt posted · ' + money(allocSum, receiptCurrency) + ' allocated · ' + money(onAccount, receiptCurrency) + ' on-account'
+    : 'Receipt posted · ' + money(amount, receiptCurrency) + ' allocated');
   refreshArUi();
 }
 
@@ -34716,20 +34735,26 @@ function renderBooksReceivables() {
     document.getElementById('arEmptyRecv')?.addEventListener('click', () => openArReceivePaymentModal());
     return;
   }
-  const buckets = arAgingFromOpenItems(open);
-  let html = '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">';
-  Object.entries(buckets).forEach(([k, v]) => {
-    if (v > 0.001) html += '<span class="badge">' + k + ': ' + money(v) + '</span>';
-  });
-  const totalOpen = open.reduce((s, r) => s + toRep(r.bal, r.currency), 0);
-  const glAr = arGlBalance();
-  html += '<span class="badge" style="background:#dbeafe;color:#1e40af">Open invoices · ' + money(totalOpen) + '</span>';
-  html += '<span class="badge" style="background:#f1f5f9;color:#334155">Ledger AR · ' + money(glAr) + '</span>';
-  const drift = Math.round((glAr - totalOpen) * 100) / 100;
-  if (Math.abs(drift) > 1) {
-    html += '<span class="badge" style="background:#fef3c7;color:#92400e" title="GL control vs sum of open invoices">Variance · ' +
-      money(drift) + '</span>';
+  const native = new Map();
+  for (const r of open) {
+    const cur = r.inv.currency || 'XXX';
+    const b = native.get(cur) || { total: 0, buckets: {} };
+    b.total += r.bal; b.buckets[r.bucket] = (b.buckets[r.bucket] || 0) + r.bal; native.set(cur,b);
   }
+  const ledger = new Map();
+  for (const j of db.journals || []) {
+    const cur = j.currency || 'XXX';
+    for (const l of j.lines || []) if (String(l.accountId) === String(getArControlId())) ledger.set(cur,(ledger.get(cur)||0)+(Number(l.debit)||0)-(Number(l.credit)||0));
+  }
+  let html = '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">';
+  for (const cur of new Set([...native.keys(),...ledger.keys()])) {
+    const b = native.get(cur) || {total:0,buckets:{}};
+    for (const [k,v] of Object.entries(b.buckets)) html += '<span class="badge">'+cur+' '+k+': '+money(v,cur)+'</span>';
+    html += '<span class="badge">Open invoices '+cur+' · '+money(b.total,cur)+'</span>';
+    html += '<span class="badge">Ledger AR (raw) '+cur+' · '+money(ledger.get(cur)||0,cur)+'</span>';
+    html += '<span class="badge">Unreconciled difference '+cur+' · '+money((ledger.get(cur)||0)-b.total,cur)+'</span>';
+  }
+  html += '<span class="section-sub">Raw journal currency labels; historical postings may require correction. Not a functional-currency reconciliation.</span>';
   html += '</div>';
 
   if (pendingRelease.length) {
