@@ -19958,23 +19958,39 @@ async function saveSupplierPayment() {
   if (!s) return;
   const amount = Number(document.getElementById('supplierPayAmount').value);
   if (!(amount > 0)) { toast('Enter a payment amount'); return; }
+  const purchases = (db.purchases || []).filter(p=>p.supplier_id===supplierId && (db.purchaseReceipts || []).some(r=>r.purchase_id===p.id));
+  const currencies = [...new Set([...purchases.map(p=>booksCurrencyCode(p.currency)), ...(db.supplierPayments || []).filter(p=>p.supplier_id===supplierId).map(p=>booksCurrencyCode(p.currency))])];
+  if (currencies.length !== 1 || !currencies[0]) { toast('Supplier receipt currency is ambiguous; use verified bill settlement'); return; }
+  if (amount > supplierBalance(supplierId)+0.001) { toast('Payment exceeds supplier balance'); return; }
   const now = new Date().toISOString();
   const pay = {
     id: crypto.randomUUID(),
     supplier_id: supplierId,
     amount,
-    currency: posCurrency(),
+    currency: currencies[0],
     payment_date: document.getElementById('supplierPayDate').value || now.slice(0, 10),
     method: document.getElementById('supplierPayMethod').value || 'transfer',
     note: (document.getElementById('supplierPayNote').value || '').trim() || null,
     created_at: now,
     cloudId: null
   };
-  db.supplierPayments.push(pay);
+
 
   // Dr Accounts payable 2000 / Cr Cash 1000 — settles liability from credit receives
   try {
     const key = 'sup_pay:' + pay.id;
+    const posted = postJournal({
+      date: pay.payment_date,
+      memo: 'Supplier payment · ' + s.name,
+      source: 'supplier_payment',
+      sourceKey: 'j:' + key,
+      currency: pay.currency,
+      lines: [
+        { accountId: '2000', debit: amount, credit: 0 },
+        { accountId: '1000', debit: 0, credit: amount }
+      ]
+    });
+    if (!posted) { toast('Supplier payment not posted'); return; }
     if (!db.cashEntries.some(e => e.sourceKey === key)) {
       db.cashEntries.push({
         id: crypto.randomUUID(),
@@ -19988,18 +20004,8 @@ async function saveSupplierPayment() {
         sourceKey: key
       });
     }
-    postJournal({
-      date: pay.payment_date,
-      memo: 'Supplier payment · ' + s.name,
-      source: 'supplier_payment',
-      sourceKey: 'j:' + key,
-      currency: pay.currency,
-      lines: [
-        { accountId: '2000', debit: amount, credit: 0 },
-        { accountId: '1000', debit: 0, credit: amount }
-      ]
-    });
-  } catch (e) { console.warn('supplier pay books', e); }
+    db.supplierPayments.push(pay);
+  } catch (e) { console.warn('supplier pay books', e); toast('Supplier posting failed'); return; }
 
   try { await pushSupplierPaymentToCloud(pay); } catch (e) { console.warn(e); }
   persistDb();
@@ -29653,22 +29659,13 @@ function cashEquivalentMovements() {
 }
 
 function cashEquivalentBalancesHtml() {
-  const bal = accountBalances(null);
-  const accts = getCoa().filter(a => isCashEquivalentAccount(a));
-  if (!accts.length) return '';
-  let total = 0;
-  const chips = accts.map(a => {
-    const v = Number(bal[a.id] || 0);
-    total += v;
-    return `<span class="badge" style="margin:2px">${a.id} · ${a.name}: <b>${money(v)}</b></span>`;
-  }).join(' ');
-  return `<div style="margin-bottom:12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-    <span style="font-size:12px;font-weight:700;color:var(--muted)">Balances</span>
-    ${chips}
-    <span class="badge" style="margin:2px;background:var(--panel)">Total: <b>${money(total)}</b></span>
-  </div>`;
+ const totals={}; const chips=[];
+ for(const a of getCoa().filter(isCashEquivalentAccount)) {
+ const by={}; for(const j of db.journals||[]) for(const l of j.lines||[]) if(l.accountId===a.id){const c=booksCurrencyCode(j.currency)||'UNKNOWN';by[c]=(by[c]||0)+Number(l.debit||0)-Number(l.credit||0);}
+ for(const [c,v] of Object.entries(by)){totals[c]=(totals[c]||0)+v;chips.push(`<span class="badge">${a.id} · ${c}: ${c==='UNKNOWN'?v:money(v,c)}</span>`);}
+ }
+ return `<div style="display:flex;flex-wrap:wrap;gap:6px">${chips.join(' ')} ${Object.entries(totals).map(([c,v])=>`<b>${c}: ${c==='UNKNOWN'?v:money(v,c)}</b>`).join(' ')}</div>`;
 }
-
 
 const BOOKS_PAGES = {
   home: {
@@ -31998,8 +31995,12 @@ function paySupplierBill(billId, opts) {
     toast('Bill must be open on the ledger before payment');
     return;
   }
-  if (!bill.currency || bill.currency !== ((db.profile && db.profile.reporting) || "NGN")) { toast("Supplier payment requires matching reporting and bill currency pending FX upgrade"); return; }
-  const totalRep = toRep(bill.amount, bill.currency);
+  const accruals = (db.journals || []).filter(j => j.sourceKey === 'j:bill:' + bill.id && !j.reversed);
+  const accrual = accruals[0];
+  const apLines = (accrual?.lines || []).filter(l => l.partyType === 'supplier' && Number(l.credit)>0);
+  if (!booksCurrencyCode(bill.currency) || accruals.length !== 1 || accrual.currency !== bill.currency || apLines.length !== 1 || Math.abs(Number(apLines[0].credit)-Number(bill.amount))>0.02) { toast('Original AP accrual requires currency reconciliation before payment'); return; }
+  if (bill.purchase_id && !(bill.three_way || bill.grni_cleared > 0) && bill.currency !== db.profile.reporting) { toast('Foreign currency GRNI clearing requires review'); return; }
+  const totalRep = Number(bill.amount);
   if (!(totalRep > 0)) { toast('Invalid bill amount'); return; }
   const already = Number(bill.amount_paid || 0) || 0;
   const balance = Math.max(0, Math.round((totalRep - already) * 100) / 100);
@@ -32038,7 +32039,7 @@ function paySupplierBill(billId, opts) {
     return;
   }
   const party = partyFromBill(bill);
-  const apPayId = (typeof getApControlId === 'function') ? getApControlId() : AP_CONTROL_ID;
+  const apPayId = apLines[0].accountId;
   const payDocs = Array.isArray(bill.documents) ? bill.documents : [];
   const isPartial = payAmt + 0.009 < balance;
   const posted = postJournal({
@@ -32070,7 +32071,7 @@ function paySupplierBill(billId, opts) {
     accountId: bankId
   });
   if (!Array.isArray(bill.payments)) bill.payments = [];
-  bill.payments.push({ id: payId, amount: payAmt, date: payDate, accountId: bankId, at: new Date().toISOString() });
+  bill.payments.push({ id: payId, amount: payAmt, currency: bill.currency, date: payDate, accountId: bankId, at: new Date().toISOString() });
   bill.amount_paid = Math.round((already + payAmt) * 100) / 100;
   bill.payFromAccountId = bankId;
   if (bill.amount_paid + 0.009 >= totalRep) {
@@ -34135,10 +34136,12 @@ function arOnAccountByClient() {
     const left = Number(r.onAccount) || 0;
     if (left < 0.001) return;
     const cid = String(r.clientId || '');
-    const row = map.get(cid) || { clientId: cid, clientName: r.clientName || cid, amount: 0, receipts: [] };
+    const currency = booksCurrencyCode(r.currency);
+    const key = JSON.stringify([cid,currency]);
+    const row = map.get(key) || { currency, clientId: cid, clientName: r.clientName || cid, amount: 0, receipts: [] };
     row.amount += left;
     row.receipts.push(r);
-    map.set(cid, row);
+    map.set(key, row);
   });
   return Array.from(map.values()).filter(r => r.amount > 0.001);
 }
@@ -34419,6 +34422,15 @@ function openArCreditNoteModal(prefill) {
   modal.classList.add('show');
 }
 
+function booksOriginalArAccount(inv) {
+  const key = inv.pos_sale_id ? 'j:pos:' + inv.pos_sale_id : 'j:inv:' + inv.id;
+  const keys = new Set([key]);
+  if (!inv.pos_sale_id && inv.cloudId) keys.add('j:inv:' + inv.cloudId);
+  const rows = (db.journals || []).filter(j => keys.has(j.sourceKey) && !j.reversed);
+  if (rows.length !== 1 || rows[0].currency !== inv.currency) return null;
+  const lines = (rows[0].lines || []).filter(l => l.partyType === 'client' && Number(l.debit)>0);
+  return lines.length === 1 && getCoa().some(a=>a.id===lines[0].accountId) ? lines[0].accountId : null;
+}
 function submitArCreditNote() {
   ensureBooksDb();
   const clientId = document.getElementById('arCnClient')?.value;
@@ -34432,26 +34444,32 @@ function submitArCreditNote() {
   const c = (db.clients || []).find(x => String(x.id) === String(clientId));
   const clientName = (c && c.name) || clientId;
   let inv = invoiceId ? (db.invoices || []).find(i => i.id === invoiceId) : null;
+  if (!inv || String(inv.client) !== String(clientId)) { toast('Select an invoice belonging to this customer; unapplied credit notes require separate review'); return; }
+  const currency = booksCurrencyCode(inv.currency);
+  if (!currency) { toast('Invoice currency missing'); return; }
+  if (Number(tax(inv)) > 0.001) { toast('Tax-bearing credit notes require tax adjustment review'); return; }
   if (inv) {
     const bal = balanceDue(inv);
     if (amount > bal + 0.001) { toast('Credit exceeds invoice balance (' + money(bal, inv.currency) + ')'); return; }
   }
   const cnId = crypto.randomUUID();
   const party = { partyType: 'client', partyId: String(clientId), partyName: clientName };
-  const arId = getArControlId();
-  const amtRep = toRep(amount, (db.profile && db.profile.reporting) || 'NGN');
+  const arId = booksOriginalArAccount(inv);
+  if (!arId) { toast("Original AR journal missing, ambiguous or currency mismatch; reconcile before adjustment"); return; }
+  const amtRep = amount;
   // Credit note: Dr Revenue (returns) / Cr AR
-  postJournal({
+  const posted = postJournal({
     date,
     memo: 'Credit note · ' + clientName + (inv ? ' · ' + (inv.number || '') : '') + (note ? ' · ' + note : ''),
     source: 'credit_note',
     sourceKey: 'j:cn:' + cnId,
-    currency: (db.profile && db.profile.reporting) || 'NGN',
+    currency,
     lines: [
       { accountId: revId, debit: amtRep, credit: 0 },
       withPartyOnArApLine({ accountId: arId, debit: 0, credit: amtRep }, party)
     ]
   });
+  if (!posted) { toast('Credit note not posted'); return; }
   if (inv) {
     ensurePayments(inv);
     inv.payments.push({
@@ -34472,6 +34490,7 @@ function submitArCreditNote() {
     invoiceId: inv ? inv.id : null,
     invoiceNumber: inv ? inv.number : null,
     amount,
+    currency,
     unapplied: inv ? 0 : amount,
     date,
     revenueAccountId: revId,
@@ -34483,7 +34502,7 @@ function submitArCreditNote() {
   } catch (_) {}
   save();
   closeArModals();
-  toast('Credit note posted · ' + money(amount));
+  toast('Credit note posted · ' + money(amount, currency));
   refreshArUi();
 }
 
@@ -34554,19 +34573,23 @@ function submitArWriteOff() {
   if (!expId) { toast('Pick expense ledger'); return; }
   const woId = crypto.randomUUID();
   const party = partyFromInvoice(inv);
-  const arId = getArControlId();
-  const amtRep = toRep(amount, inv.currency);
-  postJournal({
+  const arId = booksOriginalArAccount(inv);
+  if (!arId) { toast("Original AR journal missing, ambiguous or currency mismatch; reconcile before adjustment"); return; }
+  const currency = booksCurrencyCode(inv.currency);
+  if (!currency) { toast("Invoice currency missing"); return; }
+  const amtRep = amount;
+  const posted = postJournal({
     date,
     memo: 'Write-off · ' + (inv.number || '') + (party.partyName ? ' · ' + party.partyName : '') + (note ? ' · ' + note : ''),
     source: 'ar_writeoff',
     sourceKey: 'j:arwo:' + woId,
-    currency: (db.profile && db.profile.reporting) || 'NGN',
+    currency,
     lines: [
       { accountId: expId, debit: amtRep, credit: 0 },
       withPartyOnArApLine({ accountId: arId, debit: 0, credit: amtRep }, party)
     ]
   });
+  if (!posted) { toast("Write-off not posted"); return; }
   ensurePayments(inv);
   inv.payments.push({
     id: crypto.randomUUID(),
@@ -34586,6 +34609,7 @@ function submitArWriteOff() {
     clientName: party.partyName,
     amount,
     date,
+    currency,
     expenseAccountId: expId,
     note,
     createdAt: new Date().toISOString()
@@ -34662,7 +34686,7 @@ function renderBooksReceivables() {
         html += '<tr><td>' + (cn.date || '') + '</td><td>' + String(cn.clientName || '').replace(/</g, '') +
           '</td><td>' + String(cn.invoiceNumber || (cn.unapplied ? 'Unapplied' : '—')).replace(/</g, '') +
           '</td><td>' + String(cn.note || '').replace(/</g, '') +
-          '</td><td class="right"><b>' + money(cn.amount) + '</b></td></tr>';
+          '</td><td class="right"><b>' + (cn.currency ? money(cn.amount, cn.currency) : String(cn.amount) + ' (currency unverified)') + '</b></td></tr>';
       });
       html += '</tbody></table>';
     }
@@ -34672,7 +34696,7 @@ function renderBooksReceivables() {
       html += '<table class="table"><thead><tr><th>Customer</th><th class="right">On-account</th><th></th></tr></thead><tbody>';
       onAcct.forEach(r => {
         html += '<tr><td>' + String(r.clientName || '').replace(/</g, '') +
-          '</td><td class="right"><b>' + money(r.amount) + '</b></td>' +
+          '</td><td class="right"><b>' + (r.currency ? money(r.amount, r.currency) : String(r.amount) + ' (currency unverified)') + '</b></td>' +
           '<td><button type="button" class="button small" data-ar-recv-client="' + r.clientId + '">Apply</button></td></tr>';
       });
       html += '</tbody></table>';
@@ -36689,7 +36713,7 @@ function syncBankFeedToCleared(accountId) {
     if (tx.status !== 'matched' && tx.status !== 'added') return;
     if (!tx.matchedJournalId) return;
     const j = (db.journals || []).find(x => x.id === tx.matchedJournalId);
-    if (!j) return;
+    if (!j || !bankAccountCurrency(tx.accountId) || tx.currency!==j.currency || tx.currency!==bankAccountCurrency(tx.accountId)) return;
     (j.lines || []).forEach(l => {
       if (l.accountId !== (tx.accountId || accountId)) return;
       const key = reconKey(j.id, l.accountId, l.debit, l.credit);
@@ -36707,7 +36731,26 @@ function syncBankFeedToCleared(accountId) {
  * all-time cleared, not just lines from the current statement file.
  * Prior recon records are historical only — they are not rewritten on new imports.
  */
+function bankAccountCurrency(id) {
+ const configured=booksCurrencyCode(db.booksSettings?.bankCurrencies?.[id]);
+ const currencies=new Set((db.journals||[]).filter(j=>(j.lines||[]).some(l=>l.accountId===id)).map(j=>booksCurrencyCode(j.currency)||'UNKNOWN'));
+ if(currencies.size>1 || currencies.has('UNKNOWN') || (configured && currencies.size && !currencies.has(configured))) return null;
+ return configured || [...currencies][0] || null;
+}
+function bankNativeBalance(id, date, clearedOnly=false) {
+ const cur=bankAccountCurrency(id); if(!cur) return NaN;
+ return (db.journals||[]).reduce((sum,j)=>sum+(j.currency===cur && (!date||j.date<=date)?(j.lines||[]).filter(l=>l.accountId===id && (!clearedOnly||db.clearedJournalLines[reconKey(j.id,l.accountId,l.debit,l.credit)])).reduce((v,l)=>v+Number(l.debit||0)-Number(l.credit||0),0):0),0);
+}
+function configureBankCurrency(id) {
+ const existing=bankAccountCurrency(id); if(existing) return existing;
+ if((db.journals||[]).some(j=>(j.lines||[]).some(l=>l.accountId===id))) {toast('Bank account has mixed or unknown journal currencies; reconcile historical data first');return null;}
+ const cur=booksCurrencyCode(prompt('Currency of this bank account (ISO code)',db.profile.reporting||'NGN')); if(!cur)return null;
+ db.booksSettings.bankCurrencies ||= {}; db.booksSettings.bankCurrencies[id]=cur; save(); return cur;
+}
 function clearedBalanceForAccount(accountId) {
+  return bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today,true);
+}
+function legacyClearedBalanceForAccount(accountId) {
   let cleared = 0;
   (db.journals || []).forEach(j => {
     (j.lines || []).forEach(l => {
@@ -36779,6 +36822,8 @@ function autoReconcileAccount(accountId, opts = {}) {
   accountId = accountId || document.getElementById('bankTxAccount')?.value
     || document.getElementById('reconAccount')?.value || '1000';
 
+  const cur=bankAccountCurrency(accountId); if(!cur){toast('Resolve bank account currency first');return {ok:false};}
+  if(!document.getElementById('reconStatementBal')?.value?.trim()){toast('Enter actual statement ending balance');return {ok:false};}
   // 1 + 2
   applyBankRulesToPending();
   let matched = 0;
@@ -36797,14 +36842,14 @@ function autoReconcileAccount(accountId, opts = {}) {
   try { autoMatchStatementToBooks(); } catch {}
 
   const pending = pendingBankTxCount(accountId);
-  const bookBal = (accountBalances(null)[accountId] || 0);
+  const bookBal = bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today);
   const cleared = clearedBalanceForAccount(accountId);
 
   // Statement balance: explicit input, or book balance when fully cleared & no pending
   let statementEl = document.getElementById('reconStatementBal');
   let statement = Number(statementEl?.value || 0);
   let usedBookAsStatement = false;
-  if (!(statement > 0 || statement < 0) && pending === 0 && opts.allowBookBalance) {
+  if (!(statement > 0 || statement < 0) && pending === 0 && false) {
     statement = bookBal;
     if (statementEl) statementEl.value = String(Math.round(statement * 100) / 100);
     usedBookAsStatement = true;
@@ -36812,7 +36857,7 @@ function autoReconcileAccount(accountId, opts = {}) {
 
   const date = document.getElementById('reconStatementDate')?.value || today;
   const diff = statement - cleared;
-  const ready = pending === 0 && Math.abs(diff) < 0.05 && (statement !== 0 || bookBal === 0 || usedBookAsStatement);
+  const ready = pending === 0 && Math.abs(diff) < 0.05 && Number.isFinite(statement);
 
   save();
   try { renderBankTransactions(); } catch {}
@@ -36830,6 +36875,7 @@ function autoReconcileAccount(accountId, opts = {}) {
       db.reconciliations.push({
         id: crypto.randomUUID(),
         accountId,
+        currency: cur,
         statementBalance: statement,
         clearedBalance: cleared,
         difference: diff,
@@ -36914,8 +36960,8 @@ function renderBooksReconcile() {
   const saved = (db.booksSettings && db.booksSettings.lastBankAccountId) || '';
   const cur = accSel.value || saved || '1000';
   accSel.innerHTML = bankAccounts.map(a => {
-    const bal = accountBalances(null)[a.id] || 0;
-    return `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${a.id} · ${a.name} · ${money(bal)}</option>`;
+    const bal = bankNativeBalance(a.id);
+    return `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${a.id} · ${a.name} · ${Number.isFinite(bal)?money(bal,bankAccountCurrency(a.id)):"Currency review"}</option>`;
   }).join('');
   if (accSel.value !== cur && [...accSel.options].some(o => o.value === cur)) accSel.value = cur;
   if (!accSel.dataset.bound) {
@@ -36936,9 +36982,9 @@ function renderBooksReconcile() {
   }
 
   const accountId = accSel.value || '1000';
-  const bal = accountBalances(null);
-  const bookBal = bal[accountId] || 0;
-  document.getElementById('reconBookBal').textContent = money(bookBal);
+  const curCode=bankAccountCurrency(accountId);
+  const bookBal=bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today);
+  document.getElementById('reconBookBal').textContent = Number.isFinite(bookBal)?money(bookBal,curCode):"Currency review required";
 
   // Context: all cash & bank balances + pending bank queue for this account
   const strip = document.getElementById('reconCashStrip');
@@ -36959,9 +37005,11 @@ function renderBooksReconcile() {
     });
   }
 
+  if(!curCode){el.textContent="Configure a single-currency bank account or review historical mixed postings.";return;}
   // Unreconciled lines on this account (not cleared)
   const lines = [];
   (db.journals || []).forEach(j => {
+    if(j.currency!==bankAccountCurrency(accountId)||j.date>(document.getElementById("reconStatementDate")?.value||today))return;
     (j.lines || []).forEach(l => {
       if (l.accountId !== accountId) return;
       const key = reconKey(j.id, l.accountId, l.debit, l.credit);
@@ -36993,8 +37041,8 @@ function renderBooksReconcile() {
       <td><input type="checkbox" class="recon-tick" data-recon-key="${l.key}" ${l.cleared ? 'checked' : ''}></td>
       <td>${l.date || ''}</td>
       <td>${l.memo}</td>
-      <td class="right">${out ? money(out) : ''}</td>
-      <td class="right">${inn ? money(inn) : ''}</td>
+      <td class="right">${out ? money(out,curCode) : ''}</td>
+      <td class="right">${inn ? money(inn,curCode) : ''}</td>
     </tr>`;
   }).join('') + '</tbody></table>';
 
@@ -37018,6 +37066,7 @@ function updateReconSummary() {
   // cleared balance = sum of cleared lines (debits - credits) on account — actually for recon:
   // starting from 0, cleared items that hit the bank: we show "cleared total" as book movements ticked
   (db.journals || []).forEach(j => {
+    if(j.currency!==bankAccountCurrency(accountId)||j.date>(document.getElementById("reconStatementDate")?.value||today))return;
     (j.lines || []).forEach(l => {
       if (l.accountId !== accountId) return;
       const key = reconKey(j.id, l.accountId, l.debit, l.credit);
@@ -37027,22 +37076,22 @@ function updateReconSummary() {
   });
   // For typical recon: difference = statement balance - sum of cleared effects from opening...
   // Simpler UX: difference = statement - book balance when all should match; or statement - cleared running
-  const bookBal = (accountBalances(null)[accountId] || 0);
+  const bookBal = bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today);
   const uncleared = bookBal - cleared;
   const diff = statement - cleared;
   const elC = document.getElementById('reconCleared');
   const elD = document.getElementById('reconDiff');
   const elH = document.getElementById('reconDiffHint');
-  if (elC) elC.textContent = money(cleared);
+  if (elC) elC.textContent = money(cleared,bankAccountCurrency(accountId));
   if (elD) {
-    elD.textContent = money(diff);
+    elD.textContent = money(diff,bankAccountCurrency(accountId));
     elD.style.color = Math.abs(diff) < 0.05 ? '' : 'var(--red-text)';
   }
   if (elH) {
     const prior = typeof lastReconciliationForAccount === 'function' ? lastReconciliationForAccount(accountId) : null;
     let hint = Math.abs(diff) < 0.05
       ? 'Matched — ready to save'
-      : ('Uncleared book items ≈ ' + money(uncleared));
+      : ('Uncleared book items ≈ ' + money(uncleared,bankAccountCurrency(accountId)));
     if (prior && prior.statementBalance != null) {
       hint += ' · last saved statement ' + money(prior.statementBalance) +
         (prior.statementDate ? (' on ' + String(prior.statementDate).slice(0, 10)) : '');
@@ -37073,9 +37122,12 @@ function saveReconciliation() {
   const accountId = document.getElementById('reconAccount')?.value || '1000';
   const statement = Number(document.getElementById('reconStatementBal')?.value || 0);
   const date = document.getElementById('reconStatementDate')?.value || today;
+  const cur=bankAccountCurrency(accountId); if(!cur || !document.getElementById('reconStatementBal')?.value?.trim()){toast('Confirm account currency and actual statement balance');return;}
+  if(pendingBankTxCount(accountId)){toast('Review pending statement lines first');return;}
   let cleared = 0;
   Object.keys(db.clearedJournalLines || {}).forEach(() => {});
   (db.journals || []).forEach(j => {
+    if(j.currency!==cur || j.date>date)return;
     (j.lines || []).forEach(l => {
       if (l.accountId !== accountId) return;
       const key = reconKey(j.id, l.accountId, l.debit, l.credit);
@@ -37087,6 +37139,7 @@ function saveReconciliation() {
     db.reconciliations.push({
       id: crypto.randomUUID(),
       accountId,
+      currency: cur,
       statementBalance: statement,
       clearedBalance: cleared,
       difference: diff,
@@ -37104,12 +37157,7 @@ function saveReconciliation() {
     renderBooksReconcile();
   };
   if (Math.abs(diff) > 0.05) {
-    confirmAction(
-      'Save reconciliation',
-      'Difference is ' + money(diff) + '. Save this reconciliation anyway?',
-      finishRecon,
-      { okLabel: 'Save anyway' }
-    );
+    toast("Resolve statement difference before closing");
     return;
   }
   finishRecon();
@@ -37451,6 +37499,7 @@ function autoMatchStatementToBooks() {
   ensureBooksDb();
   const accountId = document.getElementById('reconAccount')?.value || '1000';
   // Prefer bank feed lines (pending/matched) over legacy statementImports batch blobs
+  const cur=bankAccountCurrency(accountId); if(!cur)return;
   const feed = (db.bankTransactions || []).filter(t =>
     t.accountId === accountId && (t.status === 'pending' || t.status === 'matched' || t.status === 'added')
   );
@@ -37465,6 +37514,7 @@ function autoMatchStatementToBooks() {
   let matched = 0;
   const usedKeys = new Set();
   txs.forEach(tx => {
+    if(tx.currency!==cur || tx.status!=="pending")return;
     const amt = Math.abs(Number(tx.amount) || 0);
     if (!(amt > 0)) return;
     // Skip noise amounts that are almost certainly opening/closing balances
@@ -37473,6 +37523,7 @@ function autoMatchStatementToBooks() {
     const wantDebit = Number(tx.amount) > 0;
     let best = null;
     (db.journals || []).forEach(j => {
+      if(j.currency!==cur || j.reversed)return;
       (j.lines || []).forEach(l => {
         if (l.accountId !== accountId) return;
         const d = Number(l.debit) || 0;
@@ -38941,8 +38992,11 @@ function postBankTransfer() {
   const memo = (document.getElementById('xferMemo')?.value || '').trim() || 'Bank transfer';
   if (!from || !to || from === to) { toast('Choose two different accounts'); return; }
   if (!(amount > 0)) { toast('Enter amount'); return; }
+  const cur=configureBankCurrency(from), dest=configureBankCurrency(to); if(!cur||cur!==dest){toast("Cross-currency transfer requires FX workflow");return;}
+  if(bankDateInClosedPeriod(from,date)||bankDateInClosedPeriod(to,date)){toast("Bank period closed");return;}
   const entry = postJournal({
     date,
+    currency: cur,
     memo,
     source: 'bank_transfer',
     sourceKey: 'j:xfer:' + crypto.randomUUID(),
@@ -39937,6 +39991,7 @@ function importJournalsCsv(file) {
 
 function postBankTxFromRule(tx, rule, opts) {
   opts = opts || {};
+  const cur=bankAccountCurrency(tx.accountId); if(!cur || tx.currency!==cur){toast('Confirm bank statement currency before posting');return null;}
   const amt = Math.abs(Number(tx.amount) || 0);
   if (!(amt > 0)) return null;
   const postDate = String(tx.date || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10))).slice(0, 10);
@@ -39961,6 +40016,7 @@ function postBankTxFromRule(tx, rule, opts) {
   if (isIn) {
     entry = postJournal({
       date: postDate,
+      currency: cur,
       memo,
       source: 'bank_rule',
       sourceKey: 'j:bankrule:' + tx.id,
@@ -39972,6 +40028,7 @@ function postBankTxFromRule(tx, rule, opts) {
   } else {
     entry = postJournal({
       date: postDate,
+      currency: cur,
       memo,
       source: 'bank_rule',
       sourceKey: 'j:bankrule:' + tx.id,
@@ -39980,12 +40037,13 @@ function postBankTxFromRule(tx, rule, opts) {
         { accountId: tx.accountId, debit: 0, credit: amt }
       ]
     });
-    db.cashEntries.push({
+    if(entry) db.cashEntries.push({
       id: crypto.randomUUID(),
       type: 'out',
       category: 'other_out',
       amount: amt,
-      currency: db.profile.reporting || 'USD',
+      currency: cur,
+      bankAccountId: tx.accountId,
       date: postDate,
       note: memo,
       source: 'bank_rule',
@@ -40878,6 +40936,7 @@ function commitBankTxImport(txs, meta) {
     }
   }
   const accountId = document.getElementById('bankTxAccount')?.value || '1000';
+  const cur=configureBankCurrency(accountId); if(!cur)return; if(!confirm('Confirm statement amounts are in '+cur+' for account '+accountId))return; if(txs.some(t=>t.currency && t.currency!==cur)){toast('Statement currency mismatch');return;}
   const mappedSummary = meta.summary || summarizeBankTxs(txs);
   let added = 0;
   let skippedDup = 0;
@@ -40923,6 +40982,7 @@ function commitBankTxImport(txs, meta) {
     const row = {
       id: crypto.randomUUID(),
       accountId,
+      currency: cur,
       date: tx.date || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10)),
       description: tx.description || '',
       amount: amt,
@@ -41429,6 +41489,7 @@ function buildBankMatchIndex(accountId) {
 }
 function findBankTxMatch(tx, idx) {
   ensureBooksDb();
+  const cur=bankAccountCurrency(tx.accountId); if(!cur||tx.currency!==cur)return null;
   const amt = Math.abs(Number(tx.amount) || 0);
   if (!(amt > 0)) return null;
   const wantDebit = Number(tx.amount) > 0; // money in → debit cash
@@ -41440,6 +41501,7 @@ function findBankTxMatch(tx, idx) {
     const arr = map.get(k);
     if (!arr) continue;
     for (const e of arr) {
+      if(e.j.currency!==cur || e.j.reversed || (db.bankTransactions||[]).some(x=>x.id!==tx.id && x.accountId===tx.accountId && x.matchedJournalId===e.j.id && ['matched','added'].includes(x.status)))continue;
       if (Math.abs(e.a - amt) > 0.05) continue;
       if (tx.date && Number.isFinite(t0) && Number.isFinite(e.t) && Math.abs(t0 - e.t) > 5 * 86400000) continue;
       if (e.i > bestI) { bestI = e.i; best = e.j; }
@@ -41506,6 +41568,7 @@ function addBankTx(id) {
     toast('Excluded via rule');
     return;
   }
+  const cur=bankAccountCurrency(tx.accountId); if(!cur || tx.currency!==cur){toast('Confirm bank statement currency before posting');return null;}
   const amt = Math.abs(Number(tx.amount) || 0);
   if (!(amt > 0)) return;
   const isIn = Number(tx.amount) > 0;
@@ -41516,6 +41579,7 @@ function addBankTx(id) {
   if (isIn) {
     entry = postJournal({
       date: postDate,
+      currency: cur,
       memo,
       source: 'bank_add',
       sourceKey: 'j:bankadd:' + tx.id,
@@ -41527,6 +41591,7 @@ function addBankTx(id) {
   } else {
     entry = postJournal({
       date: postDate,
+      currency: cur,
       memo,
       source: 'bank_add',
       sourceKey: 'j:bankadd:' + tx.id,
@@ -41535,12 +41600,13 @@ function addBankTx(id) {
         { accountId: tx.accountId, debit: 0, credit: amt }
       ]
     });
-    db.cashEntries.push({
+    if(entry) db.cashEntries.push({
       id: crypto.randomUUID(),
       type: 'out',
       category: 'other_out',
       amount: amt,
-      currency: db.profile.reporting || 'USD',
+      currency: cur,
+      bankAccountId: tx.accountId,
       date: postDate,
       note: memo,
       source: 'bank_add',
