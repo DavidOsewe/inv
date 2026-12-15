@@ -739,7 +739,7 @@ function mergePosIntoIdb(extraSale) {
               if (s && s.id && !saleIds.has(s.id)) { snap.posSales.push(s); saleIds.add(s.id); }
             };
             const addInv = (i) => {
-              if (i && i.id && !invIds.has(i.id) && !snap.invoices.some(x => (i.cloudId && x.cloudId === i.cloudId) || (i.pos_sale_id && x.pos_sale_id === i.pos_sale_id) || (i.number && x.number === i.number))) { snap.invoices.push(i); invIds.add(i.id); }
+              if (i && i.id && !invIds.has(i.id) && !snap.invoices.some(x => (i.cloudId && x.cloudId === i.cloudId) || (i.pos_sale_id && x.pos_sale_id === i.pos_sale_id) || (!i.pos_sale_id && i.number && x.number === i.number))) { snap.invoices.push(i); invIds.add(i.id); }
             };
             const addJ = (j) => {
               const k = j && (j.sourceKey || j.id);
@@ -2252,6 +2252,8 @@ function createInvoiceFromPosSale(sale, client) {
   // so tax:0 + full line rates avoids double VAT on customer statement / balance due.
   const inv = {
     id: invId,
+    organization_id: organizationId,
+    clientCloudId: client.cloudId || null,
     number,
     client: client.id,
     clientName: client.name || '',
