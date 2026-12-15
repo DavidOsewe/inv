@@ -5102,7 +5102,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 @media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
 }
 </style>
-<meta name="invoicedey-build" content="7B.6">
+<meta name="invoicedey-build" content="7B.8-review">
 </head>
 <body>
 <div class="app">
@@ -6313,7 +6313,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
             <button type="button" class="button small secondary" id="booksLockPrevMonth">Lock through last month</button>
             <button type="button" class="button small secondary" id="booksLockClear">Unlock all</button>
           </div>
-          <p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
+          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
           <div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2);font-size:13px;line-height:1.5">
             <div style="font-weight:700;margin-bottom:6px">How locked dates are used</div>
             <ul style="margin:0;padding-left:18px;color:var(--muted)">
@@ -27434,6 +27434,7 @@ function syncPartySubAccountsUI() {
 }
 
 function syncBooksPeriodLockUI() {
+  renderBooksFxRates();
   ensureBooksDb();
   const lock = booksPeriodLockedThrough();
   const inp = document.getElementById('booksLockThrough');
@@ -27528,6 +27529,78 @@ function booksCurrencyCode(value) {
   const c = String(value || '').trim().toUpperCase();
   return /^[A-Z]{3}$/.test(c) && c !== 'XXX' ? c : null;
 }
+function booksFxBase() { return booksCurrencyCode(db.booksSettings?.functionalCurrency || db.profile?.reporting); }
+function booksFxRate(cur, date) {
+  return (db.booksSettings?.fxRates || []).find(x => x.currency === cur && x.base === booksFxBase() && x.date === date) || null;
+}
+function saveBooksFxRate() {
+  ensureBooksDb();
+  const cur = booksCurrencyCode(document.getElementById('fxCurrency').value);
+  const date = document.getElementById('fxDate').value;
+  const rate = Number(document.getElementById('fxRate').value);
+  const base = booksFxBase();
+  if (!base || !cur || cur === base || !date || !Number.isFinite(rate) || rate <= 0) return toast('Enter a valid foreign currency, date and positive rate');
+  const rows = db.booksSettings.fxRates || (db.booksSettings.fxRates = []);
+  if (booksFxRate(cur,date)) return toast('Rate already registered for this date; existing rates are immutable');
+  const row = {currency:cur,base,date,rate,source:'manual'};
+  rows.push(row);
+  db.booksSettings.functionalCurrency = base;
+  try { appendBooksAudit('fx.rate_added','books_settings',cur+':'+date,'FX rate added',null,row,{}); } catch(e) { console.warn(e); }
+  save(); try { queueBooksCloudSync(); } catch(e) {} renderBooksFxRates(); toast('Exchange rate saved');
+}
+function booksFxReviewData(journals, base, date, rates, monetary) {
+  const issues=[], groups=new Map(), seen=new Set();
+  for(const j of journals){
+    if(!j.date || j.date>date) continue;
+    const key=j.sourceKey; if(key&&seen.has(key)) issues.push([j.id,'Duplicate source key',key]); if(key)seen.add(key);
+    const cur=booksCurrencyCode(j.currency), lines=j.lines||[];
+    const native=lines.reduce((n,l)=>n+Number(l.debit||0)-Number(l.credit||0),0);
+    if(!cur||!lines.length||!Number.isFinite(native)||Math.abs(native)>0.02){issues.push([j.id,'Invalid native journal',j.memo]);continue;}
+    const vals=lines.map(l=>l.functionalCurrency===base&&l.functionalDebit!=null&&l.functionalCredit!=null?[Number(l.functionalDebit),Number(l.functionalCredit)]:!l.postingVersion&&cur===base?[Number(l.debit||0),Number(l.credit||0)]:null);
+    if(vals.some(v=>!v||v.some(n=>!Number.isFinite(n)||n<0))||Math.abs(vals.reduce((n,v)=>n+(v?v[0]-v[1]:0),0))>0.02){issues.push([j.id,'Unresolved functional amounts',j.memo]);continue;}
+    if(cur===base)continue;
+    lines.forEach((l,i)=>{if(!monetary.has(String(l.accountId)))return;const k=JSON.stringify([l.accountId,cur,l.partyId||'']);const g=groups.get(k)||{account:l.accountId,currency:cur,party:l.partyName||l.partyId||'',native:0,carrying:0};g.native+=Number(l.debit||0)-Number(l.credit||0);g.carrying+=vals[i][0]-vals[i][1];groups.set(k,g);});
+  }
+  const rows=[...groups.values()].map(g=>{const r=rates.find(r=>r.base===base&&r.currency===g.currency&&r.date===date);const rate=Number(r?.rate);return {...g,rate:rate>0&&Number.isFinite(rate)?rate:null,adjustment:rate>0&&Number.isFinite(rate)?g.native*rate-g.carrying:null};});
+  return {issues,rows};
+}
+function booksFxReviewRun(){
+ const el=document.getElementById('fxReviewResult'),date=document.getElementById('fxReviewDate').value,base=booksFxBase();el.replaceChildren();
+ const p=t=>{const x=document.createElement('p');x.textContent=t;el.append(x);};
+ if(!date||!base){p('Select a review date and functional currency.');return;}
+ const monetary=new Set(getCoaAll().filter(a=>['receivables','payables','cash','cash_equivalents'].includes(a.fsLine)).map(a=>String(a.id)));monetary.add(String(getArControlId()));monetary.add(String(getApControlId()));
+ const result=booksFxReviewData(db.journals||[],base,date,db.booksSettings?.fxRates||[],monetary);
+ const table=(headers,rows)=>{const t=document.createElement('table');t.className='table';[headers,...rows].forEach(r=>{const tr=t.insertRow();r.forEach(v=>{const c=tr.insertCell();c.textContent=String(v??'');});});el.append(t);};
+ p('Read-only diagnostic. Monetary accounts inferred from chart classifications; verify scope. Functional-only legacy adjustments and settlement allocations are not attributed here. Do not post from this preview.');
+ p(result.issues.length+' journal exceptions through '+date+'.');table(['Journal','Exception','Reference'],result.issues);
+ table(['Account','Party','Currency','Native net debit','Carrying '+base,'Closing rate','Indicative adjustment '+base],result.rows.map(r=>[r.account,r.party,r.currency,r.native.toFixed(2),r.carrying.toFixed(2),r.rate??'Missing',r.adjustment==null?'Unresolved':r.adjustment.toFixed(2)]));
+ p('Positive adjustment indicates a debit to the monetary account; negative indicates a credit. Zero native balances with residual carrying values require settlement review. No journals created.');
+}
+
+function booksFxTrialPreview() {
+  const el = document.getElementById('fxTrialResult'); const base=booksFxBase();
+  const balances = new Map(); let missing=0;
+  for (const j of db.journals || []) {
+    const lines=j.lines || []; const values=lines.map(l=>{
+      if (l.functionalCurrency === base && l.functionalDebit != null && l.functionalCredit != null && Number.isFinite(Number(l.functionalDebit)) && Number.isFinite(Number(l.functionalCredit))) return [Number(l.functionalDebit),Number(l.functionalCredit)];
+      if (!l.postingVersion && j.currency === base) return [Number(l.debit)||0,Number(l.credit)||0];
+      return null;
+    });
+    if (!base || !lines.length || values.some(v=>!v) || Math.abs(values.reduce((n,v)=>n+v[0]-v[1],0))>0.02) { missing++; continue; }
+    lines.forEach((l,i)=>balances.set(l.accountId,(balances.get(l.accountId)||0)+values[i][0]-values[i][1]));
+  }
+  el.replaceChildren();
+  const msg=document.createElement('p'); msg.textContent=missing ? missing+' journal(s) unresolved. Consolidated trial balance blocked.' : 'Historical-cost functional trial balance preview ('+base+'). Excludes unposted FX remeasurement.'; el.append(msg); if(missing || !base)return;
+  const table=document.createElement('table'); table.className='table';
+  const add=(cells)=>{const tr=table.insertRow();cells.forEach(v=>{const td=tr.insertCell();td.textContent=v;});};
+  add(['Account','Debit','Credit']); let dr=0,cr=0;
+  for(const [id,n] of balances){if(Math.abs(n)<0.001)continue;dr+=Math.max(n,0);cr+=Math.max(-n,0);add([id,money(Math.max(n,0),base),money(Math.max(-n,0),base)]);}
+  add(['Total',money(dr,base),money(cr,base)]);el.append(table);
+}
+function renderBooksFxRates() {
+  const el = document.getElementById('fxRateList'); if (!el) return;
+  el.textContent = 'Functional currency: '+(booksFxBase() || 'Not set')+' | '+(db.booksSettings?.fxRates || []).map(x=>x.date+' '+x.currency+' → '+x.base+' '+x.rate).join(' · ');
+}
 function booksPostingValues(lines, currency, functionalCurrency, rate, rateDate, rateSource) {
   const cur = booksCurrencyCode(currency), base = booksCurrencyCode(functionalCurrency);
   if (!cur || !base) return null;
@@ -27566,8 +27639,10 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
       return null;
     }
   }
-  const rep = (db.profile && db.profile.reporting) || 'NGN';
+  const rep = booksFxBase() || 'NGN';
   const cur = booksCurrencyCode(currency || rep);
+  const registered = booksFxRate(cur, entryDate);
+  if (exchangeRate == null && registered && !reverseOf) { exchangeRate = registered.rate; exchangeRateDate = registered.date; exchangeRateSource = registered.source; }
   if (!cur || !booksCurrencyCode(rep)) { toast('Invalid journal currency'); return null; }
   if (!Array.isArray(lines) || lines.some(l => !l || !String(l.accountId || '').trim() || !Number.isFinite(Number(l.debit ?? 0)) || !Number.isFinite(Number(l.credit ?? 0)) || Number(l.debit ?? 0)<0 || Number(l.credit ?? 0)<0)) { toast('Invalid journal lines'); return null; }
   const normalized = (lines || []).map(l => {
@@ -27667,7 +27742,7 @@ function reverseJournal(journalId, reason, dateOpt) {
     accountId: l.accountId,
     debit: Number(l.credit) || 0,
     credit: Number(l.debit) || 0
-  }, l.tags ? { tags: l.tags } : {}));
+  }, l.tags ? { tags: l.tags } : {}, {partyType:l.partyType,partyId:l.partyId,partyName:l.partyName}));
   const rev = postJournal({
     date: revDate,
     memo: 'REVERSAL · ' + (j.memo || j.id) + (reason ? ' · ' + reason : ''),
@@ -27676,6 +27751,9 @@ function reverseJournal(journalId, reason, dateOpt) {
     lines,
     currency: j.currency,
     reverseOf: j.id,
+    exchangeRate: j.lines?.[0]?.exchangeRate,
+    exchangeRateDate: j.lines?.[0]?.exchangeRateDate,
+    exchangeRateSource: j.lines?.[0]?.exchangeRateSource,
     documents: Array.isArray(j.documents) ? j.documents : []
   });
   if (!rev) {
@@ -38258,6 +38336,8 @@ async function pushCoaSettingsToCloud(organizationId) {
   const overrides = db.coaOverrides && typeof db.coaOverrides === 'object' ? db.coaOverrides : {};
   const controls = (db.booksSettings && db.booksSettings.controlAccounts) || {};
   const settingsSlice = {
+    functionalCurrency: db.booksSettings?.functionalCurrency || null,
+    fxRates: db.booksSettings?.fxRates || [],
     periodLockedThrough: (db.booksSettings && db.booksSettings.periodLockedThrough) || null,
     partySubAccounts: !!(db.booksSettings && db.booksSettings.partySubAccounts),
     invoiceFeed: db.booksSettings ? db.booksSettings.invoiceFeed !== false : true,
@@ -38364,6 +38444,8 @@ async function pullCoaSettingsFromCloud(organizationId) {
   if (data.books_settings && typeof data.books_settings === 'object') {
     if (!db.booksSettings) db.booksSettings = {};
     const bs = data.books_settings;
+    if (booksCurrencyCode(bs.functionalCurrency) && !db.booksSettings.functionalCurrency) { db.booksSettings.functionalCurrency = bs.functionalCurrency; changed = true; }
+    if (Array.isArray(bs.fxRates)) { const rows = db.booksSettings.fxRates || (db.booksSettings.fxRates = []); for (const x of bs.fxRates) { if (!rows.some(y=>y.currency===x.currency && y.base===x.base && y.date===x.date)) { rows.push(x); changed=true; } } }
     if (bs.periodLockedThrough != null && db.booksSettings.periodLockedThrough !== bs.periodLockedThrough) {
       db.booksSettings.periodLockedThrough = bs.periodLockedThrough;
       changed = true;
@@ -42674,6 +42756,9 @@ document.getElementById('rjCancel')?.addEventListener('click', () => closeRevers
 document.getElementById('reverseJournalModal')?.addEventListener('click', (e) => {
   if (e.target && e.target.id === 'reverseJournalModal') closeReverseJournalModal();
 });
+document.getElementById('fxTrial')?.addEventListener('click', booksFxTrialPreview);
+document.getElementById('fxReviewRun')?.addEventListener('click', booksFxReviewRun);
+document.getElementById('fxSave')?.addEventListener('click', saveBooksFxRate);
 document.getElementById('booksLockSave')?.addEventListener('click', () => saveBooksPeriodLock());
 document.getElementById('booksLockClear')?.addEventListener('click', () => clearBooksPeriodLock());
 document.getElementById('booksLockPrevMonth')?.addEventListener('click', () => {
