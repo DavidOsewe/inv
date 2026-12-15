@@ -27516,7 +27516,32 @@ function clearBooksPeriodLock() {
   );
 }
 
-function postJournal({ date, memo, source, sourceKey, lines, currency, reversedFrom, reverseOf, documents, skipPeriodLock }) {
+// Stage 7B.3: native amounts remain authoritative; never invent a historical rate.
+function booksCurrencyCode(value) {
+  const c = String(value || '').trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(c) && c !== 'XXX' ? c : null;
+}
+function booksPostingValues(lines, currency, functionalCurrency, rate, rateDate, rateSource) {
+  const cur = booksCurrencyCode(currency), base = booksCurrencyCode(functionalCurrency);
+  if (!cur || !base) return null;
+  const r = cur === base ? 1 : Number(rate);
+  const verified = cur === base || (Number.isFinite(r) && r > 0 && !!rateDate && !!rateSource);
+  return lines.map(l => ({...l, postingVersion: 3, transactionCurrency: cur,
+    functionalCurrency: base, exchangeRate: verified ? r : null,
+    exchangeRateDate: verified ? rateDate : null,
+    exchangeRateSource: verified ? (cur === base ? 'same_currency' : rateSource) : null,
+    functionalDebit: verified ? l.debit * r : null,
+    functionalCredit: verified ? l.credit * r : null}));
+}
+function booksFunctionalReportReady(el, journals) {
+  const base = booksCurrencyCode(db.profile?.reporting);
+  const unresolved = (journals || []).filter(j => !base || booksCurrencyCode(j.currency) !== base ||
+    (j.lines || []).some(l => l.postingVersion === 3 && l.functionalCurrency !== base));
+  if (!unresolved.length && base) return true;
+  el.textContent = 'Functional currency report unavailable: ' + unresolved.length + ' journal(s) require currency reconciliation or historical FX normalization. Use the currency-specific ledger for review. No mixed-currency total has been calculated.';
+  return false;
+}
+function postJournal({ date, memo, source, sourceKey, lines, currency, reversedFrom, reverseOf, documents, skipPeriodLock, exchangeRate, exchangeRateDate, exchangeRateSource }) {
   ensureBooksDb();
   if (sourceKey && db.journals.some(j => j.sourceKey === sourceKey)) {
     // A bank line whose earlier post was reversed (Undo posted) may be re-posted: free the old key.
@@ -27535,7 +27560,9 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
     }
   }
   const rep = (db.profile && db.profile.reporting) || 'NGN';
-  const cur = currency || rep;
+  const cur = booksCurrencyCode(currency || rep);
+  if (!cur || !booksCurrencyCode(rep)) { toast('Invalid journal currency'); return null; }
+  if (!Array.isArray(lines) || lines.some(l => !l || !String(l.accountId || '').trim() || !Number.isFinite(Number(l.debit ?? 0)) || !Number.isFinite(Number(l.credit ?? 0)) || Number(l.debit ?? 0)<0 || Number(l.credit ?? 0)<0)) { toast('Invalid journal lines'); return null; }
   const normalized = (lines || []).map(l => {
     const row = {
       accountId: String(l.accountId || '').trim(),
@@ -27589,7 +27616,7 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
     source: source || 'manual',
     sourceKey: sourceKey || null,
     currency: cur,
-    lines: normalized,
+    lines: booksPostingValues(normalized, cur, rep, exchangeRate, exchangeRateDate || entryDate, exchangeRateSource),
     documents: Array.isArray(documents) ? documents : [],
     createdAt: new Date().toISOString(),
     createdBy: actor.userId,
@@ -27640,6 +27667,7 @@ function reverseJournal(journalId, reason, dateOpt) {
     source: 'reversal',
     sourceKey: 'j:rev:' + j.id,
     lines,
+    currency: j.currency,
     reverseOf: j.id,
     documents: Array.isArray(j.documents) ? j.documents : []
   });
@@ -29210,7 +29238,7 @@ function recordCashFromInvoicePayment(inv, payment) {
     });
   }
   // Payment clears AR into selected cash / cash-equivalent
-  const amt = toRep(payment.amount, inv.currency);
+  const amt = Number(payment.amount);
   const party = partyFromInvoice(inv);
   const arId = getArControlId();
   const invDocs = Array.isArray(inv.documents) ? inv.documents
@@ -29220,7 +29248,7 @@ function recordCashFromInvoicePayment(inv, payment) {
     memo: 'Payment · ' + (inv.number || 'invoice') + (party.partyName ? ' · ' + party.partyName : ''),
     source: 'invoice_payment',
     sourceKey: 'j:' + key,
-    currency: db.profile.reporting || 'USD',
+    currency: inv.currency,
     documents: invDocs,
     lines: [
       { accountId: depositId, debit: amt, credit: 0 },
@@ -29253,9 +29281,9 @@ function accrueInvoiceIfNeeded(inv, opts) {
   if (!(invTotal > 0)) return false;
   const taxAmt = (typeof tax === 'function' ? tax(inv) : 0) || 0;
   const subAmt = Math.max(0, invTotal - taxAmt);
-  const totalRep = toRep(invTotal, inv.currency);
-  const taxRep = toRep(taxAmt, inv.currency);
-  const revRep = toRep(subAmt, inv.currency);
+  const totalRep = invTotal;
+  const taxRep = taxAmt;
+  const revRep = subAmt;
   const party = partyFromInvoice(inv);
   const arId = getArControlId();
   let revId = String(opts.revenueAccountId || inv.revenueAccountId || '').trim();
@@ -29280,16 +29308,16 @@ function accrueInvoiceIfNeeded(inv, opts) {
   } else {
     lines[1].credit = totalRep;
   }
-  postJournal({
+  const posted = postJournal({
     date: inv.issue || today,
     memo: 'Invoice ' + (inv.number || '') + ' · accrued revenue' + (taxRep > 0.001 ? ' + tax' : '') +
       (party.partyName ? ' · ' + party.partyName : ''),
     source: 'invoice_accrual',
     sourceKey: 'j:' + key,
-    currency: db.profile.reporting || 'USD',
+    currency: inv.currency,
     lines
   });
-  return true;
+  return !!posted;
 }
 
 /** Open ledger picker then accrue invoice (AR control + chosen revenue). */
@@ -29320,7 +29348,7 @@ function postInvoiceAccrualWithLedgerPick(inv) {
     }
     inv.revenueAccountId = code;
     try {
-      accrueInvoiceIfNeeded(inv, { revenueAccountId: code });
+      if (!accrueInvoiceIfNeeded(inv, { revenueAccountId: code })) { toast('Invoice journal not posted'); return false; }
       // Persist on stored invoice
       const n = (db.invoices || []).findIndex(i => i.id === inv.id);
       if (n >= 0) db.invoices[n].revenueAccountId = code;
@@ -29955,6 +29983,8 @@ function expensePeriodAmount(accountId, act) {
 function renderBooksPnl() {
   const el = document.getElementById('booksPnl');
   if (!el) return;
+  ensureBooksDb();
+  if (!booksFunctionalReportReady(el, journalsInPeriod())) return;
   const act = periodActivity();
   const plAccounts = getCoa().filter(a => a.statement === 'pl' || a.type === 'income' || a.type === 'expense');
   // Group by fsLine
@@ -30004,6 +30034,8 @@ function renderBooksPnl() {
 function renderBooksBalance() {
   const el = document.getElementById('booksBalanceSheet');
   if (!el) return;
+  ensureBooksDb();
+  if (!booksFunctionalReportReady(el, db.journals)) return;
   const bal = accountBalances(null);
 
   function bsDisplay(a, raw) {
@@ -30117,6 +30149,8 @@ function renderBooksBalance() {
 function renderBooksCashflow() {
   const el = document.getElementById('booksCashflow');
   if (!el) return;
+  ensureBooksDb();
+  if (!booksFunctionalReportReady(el, db.journals)) return;
   ensureBooksDb();
   const range = booksDateRange();
   const act = periodActivity();
@@ -33661,6 +33695,8 @@ function renderAgeingReport() {
 function renderBooksTrial() {
   const el = document.getElementById('booksTrial');
   if (!el) return;
+  ensureBooksDb();
+  if (!booksFunctionalReportReady(el, db.journals)) return;
   const bal = accountBalances(null);
   let dr = 0, cr = 0;
   const rows = getCoa().map(a => {
