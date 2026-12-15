@@ -9148,6 +9148,7 @@ async function pushCloudState() {
         payload.public_share_enabled = !!invoice.publicShareEnabled;
       }
       if (!payload.client_id) continue;
+      if (invoice.source === 'pos_sale' && !invoice.pos_sale_id) { console.warn('Missing POS identity', invoice.id); continue; }
       if (!Array.isArray(invoice.lines) || !invoice.lines.length || !(payload.total_minor > 0)) {
         console.warn('Invoice integrity: incomplete invoice skipped', invoice.number); continue;
       }
@@ -9499,7 +9500,7 @@ async function shareInvoice() {
         .from('invoices')
         .select('id, public_share_token, public_share_enabled')
         .eq('organization_id', organizationId)
-        .eq('invoice_number', refreshedInvoice.number)
+        .eq('local_invoice_id', refreshedInvoice.id)
         .maybeSingle();
 
       if (lookupError) throw lookupError;
@@ -9680,7 +9681,7 @@ async function hydrateFromCloud() {
     return inv;
   });
   for (const inv of pendingPosInvoices) {
-    if (!db.invoices.some(i => i.id === inv.id || i.pos_sale_id === inv.pos_sale_id)) db.invoices.push(inv);
+    if (!db.invoices.some(i => i.id === inv.id || (inv.pos_sale_id && i.pos_sale_id === inv.pos_sale_id) || (inv.cloudId && i.cloudId === inv.cloudId) || i.number === inv.number)) db.invoices.push(inv);
   }
   mergePosCreditArtifactsFromStorage();
   persistDb();
@@ -22125,20 +22126,22 @@ function mergePosCreditArtifactsFromStorage() {
         }
       });
       (parsed.invoices || []).forEach(inv => {
-        if (inv && inv.id && !invIds.has(inv.id)) {
+        if (inv && inv.id) {
+          const linkedSale = (parsed.posSales || []).find(s => s.invoice_id === inv.id && s.organization_id === cloud.organizationId);
+          if (linkedSale && !inv.pos_sale_id) { inv.pos_sale_id = linkedSale.id; inv.source = 'pos_sale'; }
+          if (inv.source === 'pos_sale' && !inv.pos_sale_id) { console.warn('POS invoice missing source identity', inv.id); return; }
           if (inv.organization_id && inv.organization_id !== cloud.organizationId) return;
           if (inv.pos_sale_id) {
             const sale = (parsed.posSales || []).find(s => s.id === inv.pos_sale_id) || db.posSales.find(s => s.id === inv.pos_sale_id);
             if (sale?.organization_id && sale.organization_id !== cloud.organizationId) return;
           }
-          const existing = db.invoices.find(x => x && ((inv.cloudId && x.cloudId === inv.cloudId) || (inv.pos_sale_id && x.pos_sale_id === inv.pos_sale_id) || (!inv.pos_sale_id && inv.number && x.number === inv.number)));
+          const existing = db.invoices.find(x => x && (x.id === inv.id || (inv.cloudId && x.cloudId === inv.cloudId) || (inv.pos_sale_id && x.pos_sale_id === inv.pos_sale_id)));
           if (existing) {
-            if (inv.pos_sale_id && existing.cloudId && !existing.pos_sale_id && existing.currency === inv.currency && client(existing.client)?.name === (inv.clientName || client(inv.client)?.name) && Math.abs(total(existing)-total(inv)) < 0.001) {
-              existing.pos_sale_id = inv.pos_sale_id; existing.source = 'pos_sale'; existing.title = inv.title || existing.title;
-              n++;
-            }
+            if (inv.pos_sale_id && !existing.pos_sale_id) { existing.pos_sale_id = inv.pos_sale_id; existing.source = 'pos_sale'; n++; }
             return;
           }
+          // Do not infer identity from number, customer or amount. Preserve conflicts in bridge storage.
+          if (db.invoices.some(x => x.number === inv.number)) { console.warn('Invoice identity conflict; retained in POS bridge', inv.id, inv.number); return; }
           db.invoices.push(inv);
           invIds.add(inv.id);
           n++;

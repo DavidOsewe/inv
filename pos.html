@@ -2239,7 +2239,7 @@ function createInvoiceFromPosSale(sale, client) {
   if (!Array.isArray(db.invoices)) db.invoices = [];
   const prior = db.invoices.find(i => i.pos_sale_id === sale.id);
   if (prior) return prior;
-  const invId = crypto.randomUUID();
+  const invId = sale.id;
   const number = nextPosInvoiceNumber();
   const localDate = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
   const issue = localDate(new Date(sale.sold_at || Date.now()));
