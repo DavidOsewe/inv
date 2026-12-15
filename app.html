@@ -5102,8 +5102,10 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 @media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
 }
 </style>
-<meta name="invoicedey-build" content="8A">
-</head>
+<meta name="invoicedey-build" content="8B-UI">
+<style>
+.approval-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0;align-items:stretch}.approval-overview>div{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel)}.approval-overview small{display:block;color:var(--muted);font-size:12px}.approval-overview strong{display:block;font-size:22px;margin-top:8px}.approval-overview>button{align-self:center}#approvals .appr-card{border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:10px;box-shadow:none}#approvals .appr-card-title{font-size:15px;font-weight:700}#approvals .appr-actions{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.approval-kicker{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:8px}#stockTransferModal .modal{max-width:700px!important}#transferApprovalHint{border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:8px;background:var(--panel-2)}#transferApprovalHint p{margin:5px 0 8px}#transferSignModal .modal{max-width:540px!important}#transferSignCanvas{background:linear-gradient(to bottom,white 79%,#d5dbe3 79%,#d5dbe3 80%,white 80%)}
+</style></head>
 <body>
 <div class="app">
   <aside class="side" id="appSide" title="Invoicedey">
@@ -5194,15 +5196,15 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="dash-hero approvals-hero">
         <div class="dash-hero-text">
           <div class="dash-greeting">Approvals</div>
-          <h1 class="dash-title">Requests &amp; status</h1>
-          <p class="dash-sub">Submit expenses, track who approved, and open receipts — no ledger access needed.</p>
+          <h1 class="dash-title">Authorization centre</h1>
+          <p class="dash-sub">Review business requests, monitor authorization status and inspect supporting evidence.</p>
         </div>
         <div class="dash-hero-actions">
           <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
           <button class="button primary" type="button" id="approvalsNewRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
         </div>
       </div>
-      <div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
+      <div id="approvalOverview" class="approval-overview"></div><div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
         <button type="button" class="inv-tab primary" data-appr-tab="mine" aria-selected="true">My requests</button>
         <button type="button" class="inv-tab" data-appr-tab="action" aria-selected="false">Needs action <span class="nav-badge" id="approvalsActionBadge" hidden></span></button>
         <button type="button" class="inv-tab" data-appr-tab="all" aria-selected="false">In progress</button>
@@ -5841,7 +5843,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 
     <div class="modalback" id="transferSignModal">
       <div class="modal" style="max-width:480px">
-        <h2 id="transferSignTitle">Sign transfer</h2>
+        <div class="approval-kicker">Inventory / Custody evidence</div><h2 id="transferSignTitle">Sign transfer</h2>
         <p class="section-sub" id="transferSignSub">Draw signature below</p>
         <input type="hidden" id="transferSignId">
         <input type="hidden" id="transferSignRole">
@@ -5849,7 +5851,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
         <div style="border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none;position:relative">
           <canvas id="transferSignCanvas" width="440" height="160" style="width:100%;height:160px;display:block;border-radius:10px;cursor:crosshair"></canvas>
         </div>
-        <p class="section-sub" style="margin:6px 0 0">Sign with finger or mouse · clear if you need to retry</p>
+        <p class="section-sub" style="margin:6px 0 0">Sign with finger or mouse. This records custody only; it does not authorize stock release.</p>
         <div class="buttons" style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
           <button class="button" type="button" id="transferSignClear">Clear</button>
           <button class="button" type="button" id="transferSignCancel">Cancel</button>
@@ -5898,7 +5900,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 
     <div class="modalback" id="stockTransferModal">
       <div class="modal" style="max-width:560px">
-        <h2>New stock transfer</h2>
+        <div class="approval-kicker">Inventory / Movement request</div><h2>New stock transfer</h2>
         <p class="section-sub">Move products from one store or warehouse to another.</p>
         <div id="transferApprovalHint" class="insight" style="margin:0 0 12px;padding:10px 12px;font-size:13px;display:none"></div>
         <div class="two">
@@ -5912,8 +5914,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
         <div class="field" style="margin-top:12px">
           <label>How should stock move?</label>
           <select id="transferShipMode">
-            <option value="quick">Move now (complete in one step)</option>
-            <option value="transit">Send now, receive later at the other store</option>
+            <option value="quick">Direct transfer (one step)</option>
+            <option value="transit">Dispatch and confirm receipt</option>
           </select>
           <p class="section-sub" id="transferShipModeHint" style="margin:6px 0 0">
             Use “receive later” when a driver or another staff will confirm arrival.
@@ -16224,6 +16226,8 @@ function mergeExpenseApprovalFromCloud(existing, row) {
   return changed;
 }
 
+function isInventoryRequester(t) { return !!cloud?.user?.id && [t.submitted_by,t.requested_by,t.created_by].some(id=>id && String(id)===String(cloud.user.id)); }
+function openTransferApprovalSettings() { document.getElementById('stockTransferModal')?.classList.remove('show'); switchTo('profile'); setProfileApprovalsTab('switches'); document.getElementById('approvalsSetupBlock')?.scrollIntoView({block:'center'}); }
 function listPendingApprovalItems() {
   const items = [];
   try {
@@ -16232,7 +16236,9 @@ function listPendingApprovalItems() {
         items.push({
           kind: 'transfer',
           id: t.id,
-          isMine: isSelfExpenseRequest(t),
+          isMine: isInventoryRequester(t),
+          canAct: !!t.submitted_by && !isInventoryRequester(t) && can('transfers.approve'),
+          title: t.transfer_number || 'Stock transfer', levelLabel: 'Inventory approver',
           label: (t.transfer_number || 'Transfer') + ' · waiting for manager',
           go: () => { try { _invTab = 'move'; switchTo('inventory'); } catch (_) { switchTo('inventory'); } }
         });
@@ -16342,6 +16348,7 @@ function listMyExpenseRequests() {
       push('cash', c, c.note || 'Cash expense');
     });
   } catch (_) {}
+  (db.stockTransfers || []).filter(isInventoryRequester).forEach(t => mine.push({kind:'transfer',id:t.id,status:t.status,title:t.transfer_number || 'Stock transfer',entity:null,at:t.created_at || ''}));
   return mine.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 12);
 }
 
@@ -16534,6 +16541,7 @@ function apprChainDetailHtml(entity) {
 }
 
 function openApprovalDetail(kind, id) {
+  if (kind === 'transfer') { openTransferDetailModal(id); return; }
   let entity = null;
   if (kind === 'bill') entity = (db.bills || []).find(b => b.id === id);
   else if (kind === 'cash') entity = (db.cashEntries || []).find(c => c.id === id);
@@ -16662,6 +16670,8 @@ function renderApprovalsWorkspace() {
   const items = typeof listPendingApprovalItems === 'function' ? listPendingApprovalItems() : [];
   const actionItems = items.filter(i => i.canAct);
   const waitingItems = items.filter(i => !i.canAct);
+  const overview = document.getElementById('approvalOverview');
+  if (overview) overview.innerHTML = [['Awaiting your review',actionItems.length],['Other pending requests',waitingItems.length],['Stock transfer policy',approvalsEnabledTransfers()?'Required':'Direct movement']].map(([label,value])=>`<div><small>${label}</small><strong>${value}</strong></div>`).join('') + '<button class="button" type="button" onclick="openTransferApprovalSettings()">Approval policies</button>';
   const mine = typeof listMyExpenseRequests === 'function' ? listMyExpenseRequests() : [];
 
   const badge = document.getElementById('approvalsActionBadge');
@@ -16686,7 +16696,7 @@ function renderApprovalsWorkspace() {
         return '<div class="appr-card">' +
           '<div class="appr-card-head"><div><div class="appr-card-title">' + String(r.title).replace(/</g, '') + '</div>' +
           '<div class="appr-card-meta">' + String(r.kind).toUpperCase() + ' · ' +
-          (typeof money === 'function' ? money(r.amount, r.currency) : r.amount) +
+          (r.kind === 'transfer' ? 'Inventory movement' : (typeof money === 'function' ? money(r.amount, r.currency) : r.amount)) +
           (apprEntityDocs(r.entity).length ? (' · 📎 ' + apprEntityDocs(r.entity).length) : '') +
           '</div></div>' + apprStatusBadge(r.status) + '</div>' +
           expenseChainProgressHtml(r.entity) +
@@ -17550,7 +17560,7 @@ function openStockTransferModal() {
   const other = locs.find(l => l.id !== document.getElementById('transferFrom').value);
   if (other) document.getElementById('transferTo').value = other.id;
   document.getElementById('transferNote').value = '';
-  document.getElementById('transferShipMode').value = 'quick';
+  document.getElementById('transferShipMode').value = 'transit';
   document.getElementById('transferLinesEditor').innerHTML = transferLineEditorHtml([]);
   try { updateTransferModalHints(); } catch (_) {}
   document.getElementById('stockTransferModal').classList.add('show');
@@ -17566,10 +17576,10 @@ function updateTransferModalHints() {
   if (appr) {
     if (needsAppr) {
       appr.style.display = '';
-      appr.innerHTML = '<b>Approval required.</b> After you save, a manager must approve before stock leaves the source store.';
+      appr.innerHTML = '<b>Authorization required</b><p>Submit → Manager approval → Dispatch → Receipt. Stock remains at source until approval.</p>';
     } else {
-      appr.style.display = 'none';
-      appr.innerHTML = '';
+      appr.style.display = '';
+      appr.innerHTML = '<b>Direct movement enabled</b><p>Stock can move without manager approval under your current policy.</p><button type="button" class="button small" onclick="openTransferApprovalSettings()">Review approval policy</button>';
     }
   }
   if (shipHint) {
