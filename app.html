@@ -40936,7 +40936,12 @@ function commitBankTxImport(txs, meta) {
     }
   }
   const accountId = document.getElementById('bankTxAccount')?.value || '1000';
-  const cur=configureBankCurrency(accountId); if(!cur)return; if(!confirm('Confirm statement amounts are in '+cur+' for account '+accountId))return; if(txs.some(t=>t.currency && t.currency!==cur)){toast('Statement currency mismatch');return;}
+  const verifiedCurrency=bankAccountCurrency(accountId);
+  const cur=verifiedCurrency || booksCurrencyCode(prompt('Statement currency (ISO code). Import is for review only until the account currency is verified.', ''));
+  if(!cur)return;
+  if(!confirm('Confirm statement amounts are in '+cur+' for account '+accountId+(verifiedCurrency?'':' — review only; posting and matching remain blocked')))return;
+  if(txs.some(t=>t.currency && booksCurrencyCode(t.currency)!==cur)){toast('Statement currency mismatch');return;}
+  if((db.bankTransactions||[]).some(t=>t.accountId===accountId && t.currency && t.currency!==cur)){toast('This statement queue contains another currency. Select a separate account.');return;}
   const mappedSummary = meta.summary || summarizeBankTxs(txs);
   let added = 0;
   let skippedDup = 0;
@@ -41004,6 +41009,7 @@ function commitBankTxImport(txs, meta) {
       contentHash: meta.contentHash || null,
       fileName: meta.fileName || '',
       accountId,
+      currency: cur,
       // Mapped = every row after column map (before dedup)
       mappedRows: mappedSummary.n,
       debits: mappedSummary.debits,
@@ -41039,11 +41045,11 @@ function commitBankTxImport(txs, meta) {
   } catch (_) {}
   let msg = 'Imported ' + added + ' new';
   if (importedSummary && importedSummary.n) {
-    msg += ' · out ' + money(importedSummary.debits) + ' · in ' + money(importedSummary.credits);
+    msg += ' · out ' + money(importedSummary.debits,cur) + ' · in ' + money(importedSummary.credits,cur);
   }
   if (skippedDup) {
     msg += ' · skipped ' + skippedDup + ' dup' + (skippedDup === 1 ? '' : 's') +
-      ' (out ' + money(skippedDr) + ' · in ' + money(skippedCr) + ')';
+      ' (out ' + money(skippedDr,cur) + ' · in ' + money(skippedCr,cur) + ')';
   }
   if (applied && applied.suggested) msg += ' · ' + applied.suggested + ' matched a rule — use Apply rules → Review to review & post';
   else if (applied && applied.applied) msg += ' · ' + applied.applied + ' auto-posted';
@@ -41701,6 +41707,7 @@ function includeSkippedBankRow(importId, skipIndex, opts) {
   const row = {
     id: crypto.randomUUID(),
     accountId,
+    currency: imp.currency || null,
     date: r.date || (typeof today !== 'undefined' ? today : new Date().toISOString().slice(0, 10)),
     description: r.description || '',
     amount: amt,
@@ -41991,7 +41998,11 @@ function renderBankTransactions() {
     return;
   }
 
+  const knownCurrencies = new Set(list.map(t=>booksCurrencyCode(t.currency)||'UNKNOWN'));
+  const displayCurrency = knownCurrencies.size===1 && !knownCurrencies.has('UNKNOWN') ? [...knownCurrencies][0] : null;
+  const statementMoney = n => displayCurrency ? money(n,displayCurrency) : '— (currency review)';
   let html = '';
+  if(!bankAccountCurrency(accountId)) html += '<p class="section-sub" style="color:#92400e">Review only: account currency is unresolved. Matching, posting and reconciliation remain blocked.</p>';
   // Validation strip: CSV → skipped → imported → status buckets (latest batch)
   html += '<div style="margin-bottom:14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)">';
   html += '<div style="font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Where the statement went</div>';
@@ -42004,12 +42015,12 @@ function renderBankTransactions() {
     // Step 1: mapped
     html += '<div style="font-size:12px;margin-bottom:4px"><b>1. Mapped from CSV</b> · ' +
       (imp.mappedRows != null ? imp.mappedRows : (imp.rowCount || 0) + (imp.skippedDup || 0)) + ' rows · ' +
-      'out <b>' + money(v.amounts.mappedDr) + '</b> · in <b>' + money(v.amounts.mappedCr) + '</b></div>';
+      'out <b>' + statementMoney(v.amounts.mappedDr) + '</b> · in <b>' + statementMoney(v.amounts.mappedCr) + '</b></div>';
     // Step 2: skipped dups
     if (imp.skippedDup) {
       html += '<div style="font-size:12px;margin-bottom:4px;color:var(--muted)"><b>2. Skipped duplicates</b> · ' +
-        imp.skippedDup + ' rows already on this account · out ' + money(v.amounts.skipDr) +
-        ' · in ' + money(v.amounts.skipCr) +
+        imp.skippedDup + ' rows already on this account · out ' + statementMoney(v.amounts.skipDr) +
+        ' · in ' + statementMoney(v.amounts.skipCr) +
         (v.amounts.skipDr + v.amounts.skipCr < 0.01 && imp.skippedDup
           ? ' <span style="color:#92400e">(amounts not stored on older imports — re-import once for full breakdown)</span>'
           : '') +
@@ -42019,20 +42030,20 @@ function renderBankTransactions() {
     }
     // Step 3: actually imported
     html += '<div style="font-size:12px;margin-bottom:4px"><b>3. Imported into queue</b> · ' +
-      (imp.rowCount || 0) + ' rows · out <b>' + money(v.amounts.storedImpDr) + '</b> · in <b>' + money(v.amounts.storedImpCr) + '</b></div>';
+      (imp.rowCount || 0) + ' rows · out <b>' + statementMoney(v.amounts.storedImpDr) + '</b> · in <b>' + statementMoney(v.amounts.storedImpCr) + '</b></div>';
     // Step 4: this batch status
     html += '<div style="font-size:12px;margin-bottom:6px;padding:8px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line)">' +
       '<div style="font-weight:700;margin-bottom:4px">4. This batch right now</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:10px">' +
-      '<span>Pending <b>' + v.counts.batchPending + '</b> · out ' + money(v.amounts.batchPendingDr) + ' · in ' + money(v.amounts.batchPendingCr) + '</span>' +
+      '<span>Pending <b>' + v.counts.batchPending + '</b> · out ' + statementMoney(v.amounts.batchPendingDr) + ' · in ' + statementMoney(v.amounts.batchPendingCr) + '</span>' +
       '<span>Matched <b>' + v.counts.batchMatched + '</b></span>' +
-      '<span>Posted <b>' + v.counts.batchAdded + '</b> · out ' + money(v.amounts.batchAddedDr) + ' · in ' + money(v.amounts.batchAddedCr) + '</span>' +
-      '<span style="color:' + (v.counts.batchExcluded ? '#92400e' : 'inherit') + '">Excluded <b>' + v.counts.batchExcluded + '</b> · out ' + money(v.amounts.batchExcludedDr) + ' · in ' + money(v.amounts.batchExcludedCr) + '</span>' +
+      '<span>Posted <b>' + v.counts.batchAdded + '</b> · out ' + statementMoney(v.amounts.batchAddedDr) + ' · in ' + statementMoney(v.amounts.batchAddedCr) + '</span>' +
+      '<span style="color:' + (v.counts.batchExcluded ? '#92400e' : 'inherit') + '">Excluded <b>' + v.counts.batchExcluded + '</b> · out ' + statementMoney(v.amounts.batchExcludedDr) + ' · in ' + statementMoney(v.amounts.batchExcludedCr) + '</span>' +
       '</div></div>';
     // Explain common gap: Apply rules modal only posts pending — excluded inflows not in "to post"
     if (v.counts.batchExcluded > 0 && v.amounts.batchExcludedCr > 0.01) {
-      html += '<p class="section-sub" style="margin:6px 0 0;color:#92400e"><b>Why “in NGN 0” on Post selected?</b> ' +
-        money(v.amounts.batchExcludedCr) + ' of inflows sit in <b>Excluded</b> (not pending). ' +
+      html += '<p class="section-sub" style="margin:6px 0 0;color:#92400e"><b>Why “in 0” on Post selected?</b> ' +
+        statementMoney(v.amounts.batchExcludedCr) + ' of inflows sit in <b>Excluded</b> (not pending). ' +
         'Re-include them if they should hit the books, or leave them out if they were intentional.</p>';
     }
     // Explicit outflow / inflow bridge so mapped − pending is never a mystery
@@ -42053,41 +42064,41 @@ function renderBankTransactions() {
     html += '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#fff">';
     html += '<div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Outflow bridge (mapped → queue)</div>';
     html += '<table style="width:100%;font-size:12px;border-collapse:collapse">';
-    html += '<tr><td style="padding:3px 0">Mapped outflows (CSV)</td><td style="text-align:right;font-variant-numeric:tabular-nums"><b>' + money(v.amounts.mappedDr) + '</b></td></tr>';
-    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Pending outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + money(v.amounts.batchPendingDr) + '</td></tr>';
-    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Matched outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + money(v.amounts.batchMatchedDr) + '</td></tr>';
-    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Posted outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + money(v.amounts.batchAddedDr) + '</td></tr>';
-    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Excluded outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + money(v.amounts.batchExcludedDr) + '</td></tr>';
-    html += '<tr><td style="padding:3px 0;color:#92400e">− Skipped duplicates (out)' + (skipImplied ? ' <i>estimated</i>' : '') + '</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:#92400e">− ' + money(skipDrShow) + '</td></tr>';
-    html += '<tr style="border-top:1px solid var(--line)"><td style="padding:6px 0 0"><b>Remainder</b></td><td style="text-align:right;padding-top:6px;font-variant-numeric:tabular-nums"><b style="color:' + (Math.abs(outResidual) < 1 ? 'var(--green-text)' : 'var(--red-text)') + '">' + money(outResidual) + '</b></td></tr>';
+    html += '<tr><td style="padding:3px 0">Mapped outflows (CSV)</td><td style="text-align:right;font-variant-numeric:tabular-nums"><b>' + statementMoney(v.amounts.mappedDr) + '</b></td></tr>';
+    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Pending outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + statementMoney(v.amounts.batchPendingDr) + '</td></tr>';
+    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Matched outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + statementMoney(v.amounts.batchMatchedDr) + '</td></tr>';
+    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Posted outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + statementMoney(v.amounts.batchAddedDr) + '</td></tr>';
+    html += '<tr><td style="padding:3px 0;color:var(--muted)">− Excluded outflows</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)">− ' + statementMoney(v.amounts.batchExcludedDr) + '</td></tr>';
+    html += '<tr><td style="padding:3px 0;color:#92400e">− Skipped duplicates (out)' + (skipImplied ? ' <i>estimated</i>' : '') + '</td><td style="text-align:right;font-variant-numeric:tabular-nums;color:#92400e">− ' + statementMoney(skipDrShow) + '</td></tr>';
+    html += '<tr style="border-top:1px solid var(--line)"><td style="padding:6px 0 0"><b>Remainder</b></td><td style="text-align:right;padding-top:6px;font-variant-numeric:tabular-nums"><b style="color:' + (Math.abs(outResidual) < 1 ? 'var(--green-text)' : 'var(--red-text)') + '">' + statementMoney(outResidual) + '</b></td></tr>';
     html += '</table>';
 
     const gapOut = v.amounts.mappedDr - v.amounts.batchPendingDr;
     if (Math.abs(gapOut) > 1) {
-      html += '<p style="margin:10px 0 0;font-size:13px;line-height:1.45"><b>Mapped out ' + money(v.amounts.mappedDr) +
-        ' − pending out ' + money(v.amounts.batchPendingDr) + ' = ' + money(gapOut) + '.</b> ';
+      html += '<p style="margin:10px 0 0;font-size:13px;line-height:1.45"><b>Mapped out ' + statementMoney(v.amounts.mappedDr) +
+        ' − pending out ' + statementMoney(v.amounts.batchPendingDr) + ' = ' + statementMoney(gapOut) + '.</b> ';
       if (skipDrShow > 0.01 && v.amounts.batchExcludedDr < 0.01 && v.amounts.batchMatchedDr < 0.01 && v.amounts.batchAddedDr < 0.01) {
         html += 'That entire difference is <b>duplicate rows skipped on import</b> (' + (imp.skippedDup || '?') +
           ' rows). They never entered For review — they were already on this Moniepoint account from an earlier import. Nothing is missing from the queue.</p>';
       } else {
         const parts = [];
-        if (v.amounts.batchExcludedDr > 0.01) parts.push(money(v.amounts.batchExcludedDr) + ' excluded');
-        if (v.amounts.batchMatchedDr > 0.01) parts.push(money(v.amounts.batchMatchedDr) + ' matched');
-        if (v.amounts.batchAddedDr > 0.01) parts.push(money(v.amounts.batchAddedDr) + ' posted');
-        if (skipDrShow > 0.01) parts.push(money(skipDrShow) + ' skipped dups');
+        if (v.amounts.batchExcludedDr > 0.01) parts.push(statementMoney(v.amounts.batchExcludedDr) + ' excluded');
+        if (v.amounts.batchMatchedDr > 0.01) parts.push(statementMoney(v.amounts.batchMatchedDr) + ' matched');
+        if (v.amounts.batchAddedDr > 0.01) parts.push(statementMoney(v.amounts.batchAddedDr) + ' posted');
+        if (skipDrShow > 0.01) parts.push(statementMoney(skipDrShow) + ' skipped dups');
         html += 'Split: ' + (parts.length ? parts.join(' + ') : 'see bridge above') + '.</p>';
       }
     } else {
-      html += '<p class="section-sub" style="margin:8px 0 0">Outflows balance: every mapped naira is pending, matched, posted, excluded, or a skipped duplicate.</p>';
+      html += '<p class="section-sub" style="margin:8px 0 0">Outflows balance: every mapped amount is pending, matched, posted, excluded, or a skipped duplicate.</p>';
     }
 
     // Compact inflow bridge
     html += '<div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin:14px 0 6px">Inflow bridge</div>';
-    html += '<div style="font-size:12px">Mapped in <b>' + money(v.amounts.mappedCr) + '</b>';
-    html += ' · pending ' + money(v.amounts.batchPendingCr);
-    html += ' · excluded ' + money(v.amounts.batchExcludedCr);
-    html += ' · skipped dups ' + money(skipCrShow);
-    html += ' · remainder <b style="color:' + (Math.abs(inResidual) < 1 ? 'var(--green-text)' : 'var(--red-text)') + '">' + money(inResidual) + '</b></div>';
+    html += '<div style="font-size:12px">Mapped in <b>' + statementMoney(v.amounts.mappedCr) + '</b>';
+    html += ' · pending ' + statementMoney(v.amounts.batchPendingCr);
+    html += ' · excluded ' + statementMoney(v.amounts.batchExcludedCr);
+    html += ' · skipped dups ' + statementMoney(skipCrShow);
+    html += ' · remainder <b style="color:' + (Math.abs(inResidual) < 1 ? 'var(--green-text)' : 'var(--red-text)') + '">' + statementMoney(inResidual) + '</b></div>';
     html += '</div>';
 
     // Identifiable skipped list (stored on import) + force-include
@@ -42131,7 +42142,7 @@ function renderBankTransactions() {
               String(r.description || '').replace(/"/g, '&quot;').replace(/</g, '') + '">' +
               String(r.description || '—').replace(/</g, '') + '</td>' +
             '<td style="padding:6px;text-align:right;font-variant-numeric:tabular-nums;color:' + (isIn ? 'var(--green-text)' : 'var(--red-text)') + '">' +
-            (isIn ? '+' : '−') + money(Math.abs(Number(r.amount) || 0)) + '</td>' +
+            (isIn ? '+' : '−') + statementMoney(Math.abs(Number(r.amount) || 0)) + '</td>' +
             '<td style="padding:6px;color:var(--muted)">' + why + '</td>' +
             '<td style="padding:6px 0 6px 6px;white-space:nowrap">';
           if (!r.included) {
@@ -42153,14 +42164,14 @@ function renderBankTransactions() {
   // Account-wide summary
   html += '<div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)">' +
     '<span style="color:var(--muted)">All on this account:</span>' +
-    '<span>Pending <b>' + v.counts.pending + '</b> · ' + money(v.amounts.pending) + '</span>' +
+    '<span>Pending <b>' + v.counts.pending + '</b> · ' + statementMoney(v.amounts.pending) + '</span>' +
     '<span>Matched <b>' + v.counts.matched + '</b></span>' +
     '<span>Posted <b>' + v.counts.added + '</b></span>' +
-    '<span style="color:' + (v.counts.excluded ? '#92400e' : 'inherit') + '">Excluded <b>' + v.counts.excluded + '</b> · ' + money(v.amounts.excluded) + '</span>' +
+    '<span style="color:' + (v.counts.excluded ? '#92400e' : 'inherit') + '">Excluded <b>' + v.counts.excluded + '</b> · ' + statementMoney(v.amounts.excluded) + '</span>' +
     '</div>';
   if (v.counts.pending > 0) {
-    html += '<p class="section-sub" style="margin:8px 0 0">Still to action (pending): outflows ' + money(v.amounts.pendingDr) +
-      ' · inflows ' + money(v.amounts.pendingCr) + '. Match, Add, or Apply rules → Review.</p>';
+    html += '<p class="section-sub" style="margin:8px 0 0">Still to action (pending): outflows ' + statementMoney(v.amounts.pendingDr) +
+      ' · inflows ' + statementMoney(v.amounts.pendingCr) + '. Match, Add, or Apply rules → Review.</p>';
   } else if (v.counts.excluded > 0) {
     html += '<p class="section-sub" style="margin:8px 0 0">No pending lines. Review <b>Excluded</b> below — re-include anything that should post.</p>';
   } else {
@@ -42190,7 +42201,7 @@ function renderBankTransactions() {
           <div style="font-size:13px;font-weight:600">${tx.date || ''} · ${String(tx.description || 'Transaction').replace(/</g, '')}${rule ? ' <span class="badge">Rule</span>' : ''}</div>
           <div style="font-size:12px;color:var(--muted)">${sub}</div>
         </div>
-        <b style="color:${isIn ? 'var(--green-text)' : 'var(--red-text)'}">${isIn ? '+' : '−'}${money(Math.abs(tx.amount))}</b>
+        <b style="color:${isIn ? 'var(--green-text)' : 'var(--red-text)'}">${isIn ? '+' : '−'}${(booksCurrencyCode(tx.currency) ? money(Math.abs(tx.amount),tx.currency) : String(Math.abs(tx.amount))+" (currency unknown)")}</b>
         <button type="button" class="button small primary" data-bank-match="${tx.id}" ${hint ? '' : 'disabled'}>Match</button>
         <button type="button" class="button small" data-bank-add="${tx.id}">${rule && rule.action === 'add' ? 'Add (rule)' : 'Add'}</button>
         <button type="button" class="button small" data-bank-exclude="${tx.id}">Exclude</button>
@@ -42216,7 +42227,7 @@ function renderBankTransactions() {
           <div style="font-size:13px;font-weight:600">${tx.date || ''} · ${String(tx.description || 'Transaction').replace(/</g, '')}</div>
           <div style="font-size:12px;color:var(--muted)">${rule ? ('Excluded by rule · ' + (rule.name || rule.contains || '')) : 'Manually excluded'}</div>
         </div>
-        <b style="color:${isIn ? 'var(--green-text)' : 'var(--red-text)'}">${isIn ? '+' : '−'}${money(Math.abs(tx.amount))}</b>
+        <b style="color:${isIn ? 'var(--green-text)' : 'var(--red-text)'}">${isIn ? '+' : '−'}${(booksCurrencyCode(tx.currency) ? money(Math.abs(tx.amount),tx.currency) : String(Math.abs(tx.amount))+" (currency unknown)")}</b>
         <button type="button" class="button small primary" data-bank-include="${tx.id}">Re-include</button>
       </div>`;
     }).join('');
@@ -42228,7 +42239,7 @@ function renderBankTransactions() {
     html += done.map(tx =>
       `<div style="font-size:12px;padding:6px 0;border-bottom:1px solid var(--line);color:var(--muted);display:flex;justify-content:space-between;gap:8px">
         <span>${tx.date || ''} · ${String(tx.description || '').replace(/</g, '')} · <b>${tx.status}</b></span>
-        <span>${money(Math.abs(tx.amount))}</span>
+        <span>${(booksCurrencyCode(tx.currency) ? money(Math.abs(tx.amount),tx.currency) : String(Math.abs(tx.amount))+" (currency unknown)")}</span>
       </div>`
     ).join('');
   }
