@@ -7438,7 +7438,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field" style="margin:0">
         <label>Amount received</label>
-        <input id="arRecvCurrency" placeholder="Currency (e.g. NGN)" maxlength="3" style="margin-bottom:6px" aria-label="Receipt currency">
+        <input id="arRecvCurrency" placeholder="Currency (on-account only)" maxlength="3" style="margin-bottom:6px" aria-label="Receipt currency">
         <input type="number" id="arRecvAmount" min="0" step="0.01" placeholder="0.00">
       </div>
       <div class="field" style="margin:0">
@@ -30349,7 +30349,7 @@ function renderBooksJournal() {
     const lines = (j.lines || []).map(l =>
       `<div style="display:flex;justify-content:space-between;gap:12px;font-size:12px;padding:2px 0 2px 12px">
         <span>${_nm(l.accountId)}</span>
-        <span style="font-variant-numeric:tabular-nums">${l.debit ? money(l.debit) : ''}${l.debit && l.credit ? ' · ' : ''}${l.credit ? 'Cr ' + money(l.credit) : (l.debit ? 'Dr' : '')}</span>
+        <span style="font-variant-numeric:tabular-nums">${l.debit ? money(l.debit, j.currency || "XXX") : ''}${l.debit && l.credit ? ' · ' : ''}${l.credit ? 'Cr ' + money(l.credit, j.currency || "XXX") : (l.debit ? 'Dr' : '')}</span>
       </div>`
     ).join('');
     const badges = [];
@@ -33718,9 +33718,13 @@ function getAccountLedgerData(accountId) {
   accountId = String(accountId || '');
   const acc = getCoa().find(a => a.id === accountId) || { id: accountId, name: accountId, type: '' };
   const range = typeof booksDateRange === 'function' ? booksDateRange() : { from: null, to: null };
+  const currencies = [...new Set((db.journals||[]).filter(j=>(j.lines||[]).some(l=>l.accountId===accountId)).map(j=>j.currency||'XXX'))].sort();
+  const requested = document.getElementById('ledgerNativeCurrency')?.value;
+  const currency = currencies.includes(requested) ? requested : currencies.includes(db.profile.reporting) ? db.profile.reporting : currencies[0] || 'XXX';
   const lines = [];
   let totalOnAccount = 0;
   (db.journals || []).forEach(j => {
+    if ((j.currency||'XXX') !== currency) return;
     const onAcct = (j.lines || []).some(l => l.accountId === accountId);
     if (onAcct) totalOnAccount++;
     if (!journalInDateRange(j, range)) return;
@@ -33741,6 +33745,7 @@ function getAccountLedgerData(accountId) {
   if (range.from) {
     const from = booksDateOnly(range.from);
     (db.journals || []).forEach(j => {
+    if ((j.currency||'XXX') !== currency) return;
       const jd = booksDateOnly(j.date);
       if (!jd || jd >= from) return;
       (j.lines || []).forEach(l => {
@@ -33757,7 +33762,7 @@ function getAccountLedgerData(accountId) {
   const totalDebit = rows.reduce((n, r) => n + r.debit, 0);
   const totalCredit = rows.reduce((n, r) => n + r.credit, 0);
   return {
-    account: acc,
+    account: acc, currency, currencies,
     range,
     opening,
     closing: run,
@@ -33783,6 +33788,7 @@ function exportLedgerCsv(accountId) {
   const lines = [
     'Account,' + esc(acc.id + ' · ' + acc.name),
     'Period,' + esc(data.periodLabel),
+    'Currency,' + esc(data.currency),
     'Opening balance,' + data.opening,
     '',
     'Date,Memo,Source,Debit,Credit,Balance,Journal ID'
@@ -33822,7 +33828,7 @@ function exportLedgerPdf(accountId) {
   const data = getAccountLedgerData(accountId);
   const acc = data.account;
   const biz = (db.profile && db.profile.name) || 'Business';
-  const currency = (db.profile && db.profile.reporting) || 'NGN';
+  const currency = data.currency;
   const logo = (db.profile && db.profile.logo) || '';
   const rangeLabel = data.range.from || data.range.to
     ? ((data.range.from || '…') + ' → ' + (data.range.to || 'today'))
@@ -33836,9 +33842,9 @@ function exportLedgerPdf(accountId) {
       rowsHtml += '<tr>' +
         '<td style="padding:5px 6px;border-bottom:1px solid #eee">' + String(r.date || '—').replace(/</g, '') + '</td>' +
         '<td style="padding:5px 6px;border-bottom:1px solid #eee">' + String(r.memo || r.source || '').replace(/</g, '') + '</td>' +
-        '<td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:right">' + (r.debit ? money(r.debit) : '') + '</td>' +
-        '<td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:right">' + (r.credit ? money(r.credit) : '') + '</td>' +
-        '<td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:right">' + money(r.balance) + '</td>' +
+        '<td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:right">' + (r.debit ? money(r.debit, data.currency) : '') + '</td>' +
+        '<td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:right">' + (r.credit ? money(r.credit, data.currency) : '') + '</td>' +
+        '<td style="padding:5px 6px;border-bottom:1px solid #eee;text-align:right">' + money(r.balance, data.currency) + '</td>' +
         '</tr>';
     });
   }
@@ -33852,7 +33858,7 @@ function exportLedgerPdf(accountId) {
     '</div>' +
     '<div style="font-size:12px;color:#555;margin-bottom:12px">Period: ' + String(data.periodLabel).replace(/</g, '') +
       ' (' + rangeLabel + ') · Generated ' + new Date().toLocaleString() + '</div>' +
-    '<div style="font-size:12px;margin-bottom:10px">Opening balance <b>' + money(data.opening) + '</b></div>' +
+    '<div style="font-size:12px;margin-bottom:10px">Opening balance <b>' + money(data.opening, data.currency) + '</b></div>' +
     '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
     '<thead><tr>' +
     '<th style="text-align:left;border-bottom:2px solid #111;padding:6px">Date</th>' +
@@ -33863,9 +33869,9 @@ function exportLedgerPdf(accountId) {
     '</tr></thead><tbody>' + rowsHtml + '</tbody>' +
     '<tfoot><tr>' +
     '<td colspan="2" style="padding:8px 6px;font-weight:700;border-top:2px solid #111">Totals / closing</td>' +
-    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.totalDebit) + '</td>' +
-    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.totalCredit) + '</td>' +
-    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.closing) + '</td>' +
+    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.totalDebit, data.currency) + '</td>' +
+    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.totalCredit, data.currency) + '</td>' +
+    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.closing, data.currency) + '</td>' +
     '</tr></tfoot></table>' +
     '<p style="font-size:10px;color:#888;margin-top:16px">Invoicedey · Account ledger export</p>';
 
@@ -33927,6 +33933,9 @@ function renderBooksLedger() {
   const accountId = sel?.value || '1000';
   const data = getAccountLedgerData(accountId);
   const acc = data.account;
+  let currencySelect = document.getElementById('ledgerNativeCurrency');
+  if (!currencySelect && sel) { currencySelect=document.createElement('select'); currencySelect.id='ledgerNativeCurrency'; currencySelect.setAttribute('aria-label','Ledger currency'); sel.insertAdjacentElement('afterend',currencySelect); }
+  if (currencySelect) { currencySelect.innerHTML=data.currencies.map(c=>'<option '+(c===data.currency?'selected':'')+'>'+c+'</option>').join(''); currencySelect.onchange=renderBooksLedger; }
   if (crumb) {
     crumb.innerHTML = '<span style="color:var(--muted)">Financial statements</span> → <b>Ledger · ' +
       (acc ? (acc.id + ' · ' + acc.name) : accountId) +
@@ -33959,8 +33968,8 @@ function renderBooksLedger() {
       }
     }
   } catch (_) {}
-  let html = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Opening: <b>' + money(data.opening) + '</b>' + rangeLabel +
-    ' · Closing: <b>' + money(data.closing) + '</b>' +
+  let html = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Opening: <b>' + money(data.opening, data.currency) + '</b>' + rangeLabel +
+    ' · Closing: <b>' + money(data.closing, data.currency) + '</b>' +
     ' · Showing <b>' + data.rows.length + '</b> line(s)' + outsideHint + closedHint + '</div>';
   html += '<table class="table"><thead><tr><th>Date</th><th>Memo</th><th class="right">Debit</th><th class="right">Credit</th><th class="right">Balance</th><th></th></tr></thead><tbody>';
   data.rows.forEach(l => {
@@ -33969,16 +33978,16 @@ function renderBooksLedger() {
     html += '<tr class="books-ledger-row" data-journal-drill="' + l.journalId + '" style="cursor:pointer" title="Open journal + audit">' +
       '<td>' + (d || '—') + '</td>' +
       '<td>' + String(l.memo || l.source || '').replace(/</g, '&lt;') + '</td>' +
-      '<td class="right">' + (l.debit ? money(l.debit) : '') + '</td>' +
-      '<td class="right">' + (l.credit ? money(l.credit) : '') + '</td>' +
-      '<td class="right">' + money(run) + '</td>' +
+      '<td class="right">' + (l.debit ? money(l.debit, data.currency) : '') + '</td>' +
+      '<td class="right">' + (l.credit ? money(l.credit, data.currency) : '') + '</td>' +
+      '<td class="right">' + money(run, data.currency) + '</td>' +
       '<td><button type="button" class="button small" data-journal-drill="' + l.journalId + '">Entry</button></td>' +
       '</tr>';
   });
   html += '</tbody><tfoot><tr><td colspan="2" style="font-weight:700">Totals</td>' +
-    '<td class="right" style="font-weight:700">' + money(data.totalDebit) + '</td>' +
-    '<td class="right" style="font-weight:700">' + money(data.totalCredit) + '</td>' +
-    '<td class="right" style="font-weight:700">' + money(data.closing) + '</td><td></td></tr></tfoot></table>';
+    '<td class="right" style="font-weight:700">' + money(data.totalDebit, data.currency) + '</td>' +
+    '<td class="right" style="font-weight:700">' + money(data.totalCredit, data.currency) + '</td>' +
+    '<td class="right" style="font-weight:700">' + money(data.closing, data.currency) + '</td><td></td></tr></tfoot></table>';
   el.innerHTML = html;
   const openJ = (id) => {
     if (!id) return;
@@ -34153,69 +34162,54 @@ function openArReceivePaymentModal(prefill) {
   if (amtEl) amtEl.value = prefill && prefill.amount != null ? prefill.amount : '';
   const noteEl = document.getElementById('arRecvNote');
   if (noteEl) noteEl.value = (prefill && prefill.note) || '';
-  const curEl = document.getElementById("arRecvCurrency");
-  curEl.value = prefill?.currency || "";
-  const refreshAlloc = () => {
-    const cid = document.getElementById('arRecvClient')?.value;
-    const list = document.getElementById('arRecvAllocList');
-    if (!list) return;
-    if (!cid) {
-      list.innerHTML = '<p class="section-sub" style="margin:0">Pick a customer to see open invoices.</p>';
-      return;
-    }
-    const candidates = arOpenInvoiceItems().filter(r => String(r.clientId) === String(cid));
-    const currencies = [...new Set(candidates.map(r => r.inv.currency).filter(Boolean))];
-    if (!curEl.value && currencies.length === 1) curEl.value = currencies[0];
-    const cur = curEl.value.trim().toUpperCase();
-    const open = candidates.filter(r => r.inv.currency === cur);
-    if (!open.length) {
-      list.innerHTML = '<p class="section-sub" style="margin:0">No open invoices in selected currency. Enter the actual receipt currency; any unallocated amount stays on-account.</p>';
-      return;
-    }
-    // Prefill amount with open total when user hasn't typed one yet
-    const amtInput = document.getElementById('arRecvAmount');
-    const openSum = open.reduce((n, r) => n + (Number(r.bal) || 0), 0);
-    if (amtInput && (!(Number(amtInput.value) > 0) || amtInput.dataset.autoPrefill === '1')) {
-      amtInput.value = Math.round(openSum * 100) / 100;
-      amtInput.dataset.autoPrefill = '1';
-    }
-    list.innerHTML = open.map(r =>
-      '<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--line);font-size:13px">' +
-      '<input type="checkbox" data-ar-alloc-inv="' + r.id + '" data-ar-alloc-bal="' + r.bal + '" checked>' +
-      '<span style="flex:1"><b>' + String(r.number || r.id).replace(/</g, '') + '</b> · due ' + (r.due || '—') +
-      ' · ' + r.bucket + (r.posted ? '' : ' · <span style="color:var(--amber-text,#b45309)">unposted</span>') + '</span>' +
-      '<input type="number" min="0" step="0.01" data-ar-alloc-amt="' + r.id + '" value="' + r.bal +
-      '" style="width:100px;font-size:13px" title="Allocate">' +
-      '</label>'
-    ).join('');
+  const curEl = document.getElementById('arRecvCurrency');
+  const clientSel = document.getElementById('arRecvClient');
+  const amtInput = document.getElementById('arRecvAmount');
+  const list = document.getElementById('arRecvAllocList');
+  let preferred = prefill?.invoiceId || '';
+  function selectedCurrency() {
+    const checked = [...list.querySelectorAll('[data-ar-alloc-inv]:checked')];
+    const currencies = [...new Set(checked.map(cb => cb.dataset.currency))];
+    curEl.readOnly = currencies.length > 0;
+    if (currencies.length === 1) curEl.value = currencies[0];
     list.querySelectorAll('[data-ar-alloc-inv]').forEach(cb => {
-      cb.addEventListener('change', () => {
-        const id = cb.getAttribute('data-ar-alloc-inv');
-        const inp = list.querySelector('[data-ar-alloc-amt="' + id + '"]');
-        if (inp) inp.disabled = !cb.checked;
-        updateArRecvAllocSummary();
-      });
-    });
-    list.querySelectorAll('[data-ar-alloc-amt]').forEach(inp => {
-      inp.addEventListener('input', updateArRecvAllocSummary);
+      cb.disabled = currencies.length > 0 && cb.dataset.currency !== currencies[0];
+      const inp = list.querySelector('[data-ar-alloc-amt="'+cb.dataset.arAllocInv+'"]');
+      if (inp) inp.disabled = !cb.checked;
     });
     updateArRecvAllocSummary();
-  };
-  curEl.onchange = () => { curEl.value = curEl.value.trim().toUpperCase(); refreshAlloc(); };
-  const clientSel = document.getElementById('arRecvClient');
-  if (clientSel && !clientSel.dataset.arWired) {
-    clientSel.dataset.arWired = '1';
-    clientSel.addEventListener('change', () => { curEl.value = ""; refreshAlloc(); });
   }
-  const amtInput = document.getElementById('arRecvAmount');
-  if (amtInput && !amtInput.dataset.arWired) {
-    amtInput.dataset.arWired = '1';
-    amtInput.addEventListener('input', () => {
-      amtInput.dataset.autoPrefill = '0';
-      updateArRecvAllocSummary();
+  function refreshAlloc() {
+    curEl.value = ''; curEl.readOnly = false;
+    const open = arOpenInvoiceItems().filter(r => String(r.clientId) === String(clientSel.value));
+    list.innerHTML = open.map(r => {
+      const cur = String(r.inv.currency || '').toUpperCase();
+      if (!/^[A-Z]{3}$/.test(cur)) return '';
+      return '<label style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-bottom:1px solid var(--line)"><input type="checkbox" data-ar-alloc-inv="'+r.id+'" data-currency="'+cur+'" '+(r.id===preferred?'checked':'')+'><span style="flex:1">'+String(r.number||r.id).replace(/</g,'&lt;')+' · '+money(r.bal,cur)+' '+cur+'</span><input type="number" min="0" step="0.01" data-ar-alloc-amt="'+r.id+'" value="'+r.bal+'" style="width:100px"></label>';
+    }).join('') || '<p class="section-sub">No open invoices. Enter currency for an on-account receipt.</p>';
+    list.querySelectorAll('[data-ar-alloc-inv]').forEach(cb => cb.onchange = () => {
+      const chosen = [...list.querySelectorAll('[data-ar-alloc-inv]:checked')];
+      if (chosen.length && new Set(chosen.map(x=>x.dataset.currency)).size>1) { cb.checked=false; toast('Select invoices in one currency'); }
+      if (!list.querySelector('[data-ar-alloc-inv]:checked')) curEl.value='';
+      amtInput.value = [...list.querySelectorAll('[data-ar-alloc-inv]:checked')].reduce((n,x)=>n+Number(list.querySelector('[data-ar-alloc-amt="'+x.dataset.arAllocInv+'"]')?.value||0),0)||'';
+      selectedCurrency();
     });
+    list.querySelectorAll('[data-ar-alloc-amt]').forEach(inp=>inp.oninput=updateArRecvAllocSummary);
+    selectedCurrency();
   }
+  clientSel.onchange = () => { preferred=''; amtInput.value=''; refreshAlloc(); };
+  amtInput.oninput = () => {
+    const chosen = [...list.querySelectorAll('[data-ar-alloc-inv]:checked')];
+    if (chosen.length===1) {
+      const inv = db.invoices.find(i=>i.id===chosen[0].dataset.arAllocInv);
+      const inp = list.querySelector('[data-ar-alloc-amt="'+chosen[0].dataset.arAllocInv+'"]');
+      if (inv && inp) inp.value=Math.min(balanceDue(inv),Math.max(0,Number(amtInput.value)||0));
+    }
+    updateArRecvAllocSummary();
+  };
+  curEl.onchange = updateArRecvAllocSummary;
   refreshAlloc();
+  if (preferred) amtInput.oninput();
   modal.classList.add('show');
 }
 
@@ -34246,7 +34240,10 @@ function submitArReceivePayment() {
   if (!(amount > 0)) { toast('Enter amount received'); return; }
   const c = (db.clients || []).find(x => String(x.id) === String(clientId));
   const clientName = (c && c.name) || clientId;
-  const receiptCurrency = (document.getElementById("arRecvCurrency")?.value || "").trim().toUpperCase();
+  const selectedInvoices = [...document.querySelectorAll('#arRecvAllocList [data-ar-alloc-inv]:checked')].map(cb => db.invoices.find(i=>i.id===cb.dataset.arAllocInv));
+  const selectedCurrencies = [...new Set(selectedInvoices.map(i=>i?.currency))];
+  if (selectedCurrencies.length>1 || (selectedCurrencies.length && !selectedCurrencies[0])) { toast("Invalid or mixed invoice currencies"); return; }
+  const receiptCurrency = String(selectedCurrencies[0] || document.getElementById("arRecvCurrency")?.value || "").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(receiptCurrency) || receiptCurrency === "XXX") { toast("Enter actual receipt currency"); return; }
   const allocations = [];
   let currencyMismatch = false;
@@ -34690,7 +34687,7 @@ function renderBooksReceivables() {
         const inv = (db.invoices || []).find(i => i.id === btn.getAttribute('data-ar-recv-one'));
         openArReceivePaymentModal({
           clientId: btn.getAttribute('data-client'),
-          amount: inv ? balanceDue(inv) : null
+          invoiceId: inv?.id, amount: inv ? balanceDue(inv) : null
         });
       };
     });
@@ -34704,37 +34701,6 @@ function renderBooksReceivables() {
     const st = String(inv.status || '').toLowerCase();
     return st === 'sent' && inv.arPendingRelease && balanceDue(inv) > 0.001;
   });
-  if (!open.length && !pendingRelease.length) {
-    const glAr = arGlBalance();
-    let subRows = [];
-    try { subRows = (typeof arSubledgerBalances === 'function' ? arSubledgerBalances() : []).filter(r => (r.balance || 0) > 0.001); } catch (_) {}
-    let html = '<div style="padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)">';
-    html += '<p class="section-sub" style="margin:0 0 8px"><b>No open invoice balances</b> — every sent invoice is fully paid (or still draft).</p>';
-    if (glAr > 0.001) {
-      html += '<p class="section-sub" style="margin:0 0 8px">Ledger AR still shows <b>' + money(glAr) +
-        '</b>. Document layer is clear but the control account is not. Post a receipt against the customer (on-account) or write off to clear it.</p>';
-    }
-    if (subRows.length) {
-      html += '<div style="font-size:12px;font-weight:700;margin:10px 0 6px">Customers with AR on the subledger</div>';
-      html += '<table class="table"><thead><tr><th>Customer</th><th class="right">Balance</th><th></th></tr></thead><tbody>';
-      subRows.slice(0, 12).forEach(r => {
-        html += '<tr><td>' + String(r.partyName || '—').replace(/</g, '') +
-          '</td><td class="right"><b>' + money(r.balance) + '</b></td>' +
-          '<td><button type="button" class="button small primary" data-ar-recv-client="' +
-          String(r.partyId || '').replace(/"/g, '') + '">Receive</button></td></tr>';
-      });
-      html += '</tbody></table>';
-    }
-    html += '<div style="margin-top:12px;display:flex;flex-wrap:wrap;gap:8px">' +
-      '<button type="button" class="button primary" id="arEmptyRecv">+ Receive payment</button>' +
-      '<button type="button" class="button small" onclick="switchTo(\'invoices\')">Open invoices</button></div></div>';
-    el.innerHTML = html;
-    el.querySelectorAll('[data-ar-recv-client]').forEach(btn => {
-      btn.onclick = () => openArReceivePaymentModal({ clientId: btn.getAttribute('data-ar-recv-client') });
-    });
-    document.getElementById('arEmptyRecv')?.addEventListener('click', () => openArReceivePaymentModal());
-    return;
-  }
   const native = new Map();
   for (const r of open) {
     const cur = r.inv.currency || 'XXX';
@@ -34746,8 +34712,10 @@ function renderBooksReceivables() {
     const cur = j.currency || 'XXX';
     for (const l of j.lines || []) if (String(l.accountId) === String(getArControlId())) ledger.set(cur,(ledger.get(cur)||0)+(Number(l.debit)||0)-(Number(l.credit)||0));
   }
-  let html = '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">';
-  for (const cur of new Set([...native.keys(),...ledger.keys()])) {
+  const currencies = [...new Set([...native.keys(),...ledger.keys()])].sort();
+  const selected = currencies.includes(window.arNativeCurrency) ? window.arNativeCurrency : currencies[0];
+  let html = '<label>AR currency <select id="arNativeCurrency">'+currencies.map(c=>'<option '+(c===selected?'selected':'')+'>'+c+'</option>').join('')+'</select></label><div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">';
+  for (const cur of currencies.filter(c=>c===selected)) {
     const b = native.get(cur) || {total:0,buckets:{}};
     for (const [k,v] of Object.entries(b.buckets)) html += '<span class="badge">'+cur+' '+k+': '+money(v,cur)+'</span>';
     html += '<span class="badge">Open invoices '+cur+' · '+money(b.total,cur)+'</span>';
@@ -34771,7 +34739,7 @@ function renderBooksReceivables() {
   }
 
   html += '<table class="table"><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th>Age</th><th>GL</th><th class="right">Balance</th><th></th></tr></thead><tbody>';
-  open.forEach(r => {
+  open.filter(r=>r.inv.currency===selected).forEach(r => {
     html += '<tr>' +
       '<td><button type="button" class="button small" data-open="' + r.id + '">' + String(r.number || '—').replace(/</g, '') + '</button></td>' +
       '<td>' + String(r.clientName).replace(/</g, '') + '</td>' +
@@ -34783,13 +34751,14 @@ function renderBooksReceivables() {
   });
   html += '</tbody></table>';
   el.innerHTML = html;
+  const arCur = el.querySelector('#arNativeCurrency'); if(arCur) arCur.onchange=()=>{window.arNativeCurrency=arCur.value;renderBooksReceivables();};
 
   el.querySelectorAll('[data-ar-recv-one]').forEach(btn => {
     btn.onclick = () => {
       const inv = (db.invoices || []).find(i => i.id === btn.getAttribute('data-ar-recv-one'));
       openArReceivePaymentModal({
         clientId: btn.getAttribute('data-client'),
-        amount: inv ? balanceDue(inv) : null
+        invoiceId: inv?.id, amount: inv ? balanceDue(inv) : null
       });
     };
   });
@@ -43092,7 +43061,7 @@ document.addEventListener('click', e => {
       if (typeof openArReceivePaymentModal === 'function') {
         const clientId = inv.client || inv.clientId || null;
         const c = clientId && typeof client === 'function' ? client(clientId) : null;
-        openArReceivePaymentModal(c || { id: clientId, name: inv.clientName || 'Customer' });
+        openArReceivePaymentModal({clientId, invoiceId: inv.id, amount: balanceDue(inv)});
         // Prefill amount from this invoice balance when helpers exist
         try {
           const amtEl = document.getElementById('arReceiveAmount');
