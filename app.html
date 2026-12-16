@@ -26876,9 +26876,11 @@ function persist(s) {
     const already = (db.journals || []).some(j => j && !j.reversed && j.sourceKey === 'j:' + key && j.source === 'invoice_accrual');
     const autoPost = !(db.profile && db.profile.arAutoPostOnSend === false);
     if (!already && autoPost) {
-      postInvoiceAccrualWithLedgerPick(edit).then(() => {
-        edit.arPendingRelease = false;
+      postInvoiceAccrualWithLedgerPick(edit).then(ok => {
+        edit.arPendingRelease = !ok;
+        save();
         finishSaveUi();
+        if(!ok) toast("Invoice saved — awaiting Books posting");
       }).catch(() => finishSaveUi());
       return;
     }
@@ -29436,6 +29438,13 @@ function accrueInvoiceIfNeeded(inv, opts) {
   } else {
     lines[1].credit = totalRep;
   }
+  const fxDate = inv.issue || today;
+  const fxCur = booksCurrencyCode(inv.currency), fxBase = booksFxBase();
+  const fx = booksFxRate(fxCur, fxDate);
+  if (!fxCur || !fxBase || (fxCur !== fxBase && !(Number(fx?.rate)>0 && Number.isFinite(Number(fx.rate)) && fx.source))) {
+    if (!opts.silent) toast('Register a verified invoice-date exchange rate before posting');
+    return false;
+  }
   const posted = postJournal({
     date: inv.issue || today,
     memo: 'Invoice ' + (inv.number || '') + ' · accrued revenue' + (taxRep > 0.001 ? ' + tax' : '') +
@@ -29468,6 +29477,7 @@ function postInvoiceAccrualWithLedgerPick(inv) {
     note: (inv.number ? ('Invoice ' + inv.number) : 'Invoice') + (inv.title ? (' · ' + inv.title) : ''),
     documents: [],
     kind: 'invoice',
+    invoiceDate: inv.issue || today,
     requesterEmail: null
   }).then(code => {
     if (!code) {
@@ -31500,6 +31510,21 @@ function pickExpenseLedgerFromCoa(defaultCodeOrOpts, maybeOpts) {
         : 'Post journal (Dr expense / Cr AP)';
     }
 
+    const fxBox = document.createElement('div');
+    const fxCur = booksCurrencyCode(opts.currency), fxBase = booksFxBase();
+    const needsFx = kind === 'invoice' && fxCur && fxBase && fxCur !== fxBase;
+    const existingFx = needsFx ? booksFxRate(fxCur, opts.invoiceDate) : null;
+    let fxInput, fxConfirm, fxValue;
+    if (needsFx && preview) {
+      fxBox.style.cssText='padding:12px;border:1px solid var(--line);border-radius:10px;margin:10px 0';
+      const label=document.createElement('label'); label.textContent='Exchange rate · '+fxBase+' per '+fxCur+' · '+opts.invoiceDate;
+      fxInput=document.createElement('input'); fxInput.type='number'; fxInput.min='0'; fxInput.step='any'; fxInput.value=existingFx?.rate||''; fxInput.readOnly=!!existingFx;
+      fxValue=document.createElement('p'); fxValue.className='section-sub';
+      fxBox.append(label,fxInput,fxValue);
+      if(!existingFx){const l=document.createElement('label');fxConfirm=document.createElement('input');fxConfirm.type='checkbox';l.append(fxConfirm,document.createTextNode(' I verified this transaction-date rate'));fxBox.append(l);}
+      preview.before(fxBox);
+      const update=()=>{const r=Number(fxInput.value);fxValue.textContent=r>0&&Number.isFinite(r)?'Functional total: '+money(Number(opts.amount)*r,fxBase):'Enter a verified positive rate.';};fxInput.oninput=update;update();
+    }
     const refreshPreview = () => {
       if (!preview) return;
       const code = ((codeInp && codeInp.value.trim()) || sel.value || '').trim();
@@ -31551,6 +31576,7 @@ function pickExpenseLedgerFromCoa(defaultCodeOrOpts, maybeOpts) {
       ok.removeEventListener('click', onOk);
       cancel && cancel.removeEventListener('click', onCancel);
       try { hideModal('expenseLedgerPickModal'); } catch (_) {}
+      fxBox.remove();
       resolve(val);
     };
     const onOk = () => {
@@ -31561,6 +31587,15 @@ function pickExpenseLedgerFromCoa(defaultCodeOrOpts, maybeOpts) {
       if (typed && all.some(a => String(a.id) === typed)) code = typed;
       else if (fromSel) code = fromSel;
       if (!code) { toast('Pick a ledger account'); return; }
+      if(kind==='invoice'){
+        if(!fxCur||!fxBase){toast('Configure a valid functional and invoice currency');return;}
+        if(!all.some(a=>String(a.id)===code&&a.type==='income')){toast('Select a valid income account');return;}
+        if(needsFx){const rate=Number(fxInput?.value);if(!Number.isFinite(rate)||rate<=0||(!existingFx&&!fxConfirm?.checked)){toast('Verify the invoice-date exchange rate');return;}
+          const current=booksFxRate(fxCur,opts.invoiceDate);
+          if(current && Number(current.rate)!==rate){toast('Registered rate changed; reopen posting');return;}
+          if(!current){const row={currency:fxCur,base:fxBase,date:opts.invoiceDate,rate,source:'manual_invoice_verified'};(db.booksSettings.fxRates||(db.booksSettings.fxRates=[])).push(row);try{appendBooksAudit('fx.rate_added','books_settings',fxCur+':'+opts.invoiceDate,'Invoice FX rate added',null,row,{});}catch(e){}save();try{queueBooksCloudSync();}catch(e){}}
+        }
+      }
       cleanup(code);
     };
     const onCancel = () => cleanup('');
@@ -34910,7 +34945,7 @@ function renderBooksReceivables() {
   const pendingRelease = (db.invoices || []).filter(inv => {
     if (!inv) return false;
     const st = String(inv.status || '').toLowerCase();
-    return st === 'sent' && inv.arPendingRelease && balanceDue(inv) > 0.001;
+    return ['sent','open','paid','partially_paid','partially paid','overdue'].includes(st) && !inv.pos_sale_id && inv.source !== 'pos_sale' && !(db.journals||[]).some(j=>j.source==='invoice_accrual' && (['j:inv:'+inv.id,'j:inv:'+inv.cloudId].includes(String(j.sourceKey||'').split(':repaired')[0]) || String(j.memo||'').startsWith('Invoice '+inv.number+' ·')));
   });
   const native = new Map();
   for (const r of open) {
