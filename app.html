@@ -7702,6 +7702,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     </div>
     <div id="purchaseDetailChips" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0"></div>
     <div id="purchaseDetailSummary" class="insight" style="padding:10px 12px;margin-bottom:12px"></div>
+    <details style="margin:0 0 16px;padding:14px;border:1px solid var(--line);border-radius:10px" open><summary style="font-weight:700;cursor:pointer">Accounting · GRNI</summary><div id="purchaseAccountingPanel" style="margin-top:12px"></div></details>
     <div id="purchaseDetailLines" style="margin-bottom:14px"></div>
     <h3 style="font-size:13px;margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)">Timeline</h3>
     <div id="purchaseDetailTimeline" style="margin-bottom:14px"></div>
@@ -15620,10 +15621,19 @@ function getPpvAccountId() {
 }
 
 /** Sum of goods receipts for a PO (inventory value already on GRNI). */
+function purchaseIdentity(id) {
+  const p=(db.purchases||[]).find(p=>p.id===id||p.cloudId===id); return p?.id||id;
+}
+function purchaseSame(a,b){return !!a&&!!b&&purchaseIdentity(a)===purchaseIdentity(b);}
+function purchaseReceiptJournal(r){return (db.journals||[]).find(j=>j.sourceKey==='j:po_recv:'+r.id);}
+function purchaseReceiptCredit(r){
+ const j=purchaseReceiptJournal(r); if(!j||j.reversed)return 0;
+ return Math.max(0,(j.lines||[]).filter(l=>String(l.accountId)==='2010').reduce((n,l)=>n+Number(l.credit||0)-Number(l.debit||0),0));
+}
 function purchaseReceivedValue(purchaseId) {
   if (!purchaseId) return 0;
-  return (db.purchaseReceipts || []).filter(r => r && r.purchase_id === purchaseId && r.books_mode !== 'cash' && r.grni_posted !== false)
-    .reduce((s, r) => s + (Number(r.total_value) || 0), 0);
+  return (db.purchaseReceipts || []).filter(r => r && purchaseSame(r.purchase_id,purchaseId))
+    .reduce((s,r)=>s+purchaseReceiptCredit(r),0);
 }
 
 function purchaseHasInventoryReceipts(purchaseId) {
@@ -15634,7 +15644,7 @@ function purchaseHasInventoryReceipts(purchaseId) {
 function purchaseBilledAmount(purchaseId) {
   if (!purchaseId) return 0;
   return (db.bills || []).filter(b =>
-    b && b.purchase_id === purchaseId &&
+    b && purchaseSame(b.purchase_id,purchaseId) &&
     b.status !== 'rejected' && b.status !== 'cancelled' &&
     b.status !== 'pending_approval' && b.status !== 'pending_review'
   ).reduce((s, b) => s + Math.max(0,(Number(b.amount)||0)-(Number(b.tax)||0)), 0);
@@ -15642,7 +15652,7 @@ function purchaseBilledAmount(purchaseId) {
 
 /** Unbilled goods value still on GRNI for a PO (received − already billed). */
 function purchaseAvailableToBill(purchaseId) {
-  const reserved = (db.bills || []).filter(b=>b.purchase_id===purchaseId && ['pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
+  const reserved = (db.bills || []).filter(b=>purchaseSame(b.purchase_id,purchaseId) && ['pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
   return Math.max(0,purchaseOpenGrni(purchaseId)-reserved);
 }
 function purchaseOpenGrni(purchaseId) {
@@ -15884,12 +15894,12 @@ function evaluateExpenseSubmitPath(opts) {
 function fillBillPurchaseOptions() {
   const sel = document.getElementById('billPurchaseId');
   if (!sel) return;
-  const open = purchaseOpenForMatch();
+  const open = purchaseOpenForMatch().filter(po=>purchaseAvailableToBill(po.id)>0.009);
   const opts = ['<option value="">— No PO —</option>'];
   open.slice().sort((a, b) => String(b.date || b.created_at || '').localeCompare(String(a.date || a.created_at || ''))).forEach(po => {
-    const total = purchaseMatchTotal(po);
+    const total = purchaseAvailableToBill(po.id);
     const label = (po.purchase_number || 'PO') + ' · ' +
-      (po.supplier_name || 'Supplier') + ' · ' +
+      ((db.suppliers||[]).find(s=>s.id===po.supplier_id)?.name || po.supplier_name || 'Supplier') + ' · ' +
       (typeof money === 'function' ? money(total, po.currency || (db.profile && db.profile.reporting) || 'NGN') : total) +
       ' · ' + (po.status || '');
     opts.push('<option value="' + po.id + '">' + String(label).replace(/</g, '') + '</option>');
@@ -16197,6 +16207,8 @@ function approvalProgressScore(entity) {
 function mergeExpenseApprovalFromCloud(existing, row) {
   if (!existing || !row) return false;
   const meta = row.approval_meta || {};
+  if(meta.purchase_id)existing.purchase_id=purchaseIdentity(meta.purchase_id);
+  if(meta.supplier_id)existing.supplier_id=meta.supplier_id;
   const remote = {
     status: row.status || existing.status,
     approval_chain: meta.approval_chain || existing.approval_chain || null,
@@ -18882,7 +18894,7 @@ function purchasesView() {
 /* ---------- PO detail (Phase 1 P0): status · timeline · share ---------- */
 
 function purchaseLinkedBills(purchaseId) {
-  return (db.bills || []).filter(b => b && b.purchase_id === purchaseId);
+  return (db.bills || []).filter(b => b && purchaseSame(b.purchase_id,purchaseId));
 }
 
 function purchasePaymentsForPo(purchaseId) {
@@ -19438,7 +19450,7 @@ function attachSupplierInvoiceToLedger(purchaseId) {
   const invDoc = supplierInvoiceDocFromFeedback(po.supplier_public_feedback);
   if (!invDoc) return 0;
   let n = 0;
-  const bills = (db.bills || []).filter(b => b && b.purchase_id === purchaseId);
+  const bills = (db.bills || []).filter(b => b && purchaseSame(b.purchase_id,purchaseId));
   bills.forEach(bill => {
     mergeBillThreeWayDocs(bill);
     n++;
@@ -19557,6 +19569,18 @@ function openPurchaseDetailModal(purchaseId) {
       '<div><div class="client-meta">Bills</div><b>' + bills.length + '</b></div>' +
     '</div>';
 
+  const accounting=document.getElementById('purchaseAccountingPanel');
+  if(accounting){
+    const receipts=(db.purchaseReceipts||[]).filter(r=>purchaseSame(r.purchase_id,po.id));
+    const js=receipts.map(purchaseReceiptJournal).filter(Boolean);
+    bills.forEach(b=>{const j=(db.journals||[]).find(j=>j.sourceKey==='j:bill:'+b.id);if(j)js.push(j);});
+    const fmt=n=>money(n,po.currency);
+    accounting.replaceChildren();
+    const summary=document.createElement('div');summary.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:12px';
+    for(const [label,value] of [['Receipt value',receipts.reduce((n,r)=>n+Number(r.total_value||0),0)],['Verified GRNI',received],['Linked posted bills',purchaseBilledAmount(po.id)],['Available to bill',purchaseAvailableToBill(po.id)]]){const cell=document.createElement('div');const cap=document.createElement('div');cap.className='client-meta';cap.textContent=label;const val=document.createElement('b');val.textContent=fmt(value);cell.append(cap,val);summary.append(cell);} accounting.append(summary);
+    if(!js.length){const msg=document.createElement('div');msg.className='client-meta';msg.textContent='No linked journals loaded. Refresh Books and purchases.';accounting.append(msg);}
+    for(const j of js){const row=document.createElement('div');row.style.cssText='display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)';const label=document.createElement('div');label.textContent=(j.date||'')+' · '+(j.memo||j.source);const btn=document.createElement('button');btn.className='button small';btn.textContent='View journal';btn.onclick=()=>openJournalActivityModal(j.id);row.append(label,btn);accounting.append(row);}
+  }
   const linesEl = document.getElementById('purchaseDetailLines');
   const lines = po.lines || [];
   if (!lines.length) {
@@ -20043,6 +20067,22 @@ async function pullPurchasesFromCloud() {
   persistDb();
 }
 
+async function pullPurchaseReceiptsFromCloud() {
+ const org=cloud?.organizationId; if(!org||!cloud?.client)return;
+ const rows=[]; for(let start=0;;start+=500){
+ const {data,error}=await cloud.client.from('purchase_receipts').select('*').eq('organization_id',org).order('id').range(start,start+499);
+ if(error)throw error; rows.push(...(data||[])); if(!data||data.length<500)break;
+ }
+ if(cloud.organizationId!==org)return;
+ ensurePosDb();
+ for(const row of rows){
+ const po=(db.purchases||[]).find(p=>p.cloudId===row.purchase_id||p.id===row.purchase_id); if(!po)continue;
+ const old=db.purchaseReceipts.find(r=>r.cloudId===row.id||r.id===row.local_id||r.id===row.id);
+ const next={id:row.local_id||row.id,cloudId:row.id,purchase_id:po.id,received_at:row.received_at,note:row.note,total_value:Number(row.total_value)||0,location_id:row.location_id,lines:(row.lines||[]).map(l=>({...l,product_id:(db.products||[]).find(p=>p.id===l.product_id||p.cloudId===l.product_id)?.id||l.product_id}))};
+ if(old)Object.assign(old,next);else db.purchaseReceipts.push(next);
+ }
+ persistDb();
+}
 async function pullSupplierPaymentsFromCloud() {
   if (!cloud?.client || !cloud?.organizationId) return;
   const { data, error } = await cloud.client.from('supplier_payments')
@@ -20078,6 +20118,7 @@ async function pullSupplierPaymentsFromCloud() {
 async function pullPurchasesBundleFromCloud() {
   await pullSuppliersFromCloud();
   await pullPurchasesFromCloud();
+  await pullPurchaseReceiptsFromCloud();
   await pullSupplierPaymentsFromCloud();
 }
 
@@ -31736,13 +31777,14 @@ function accrueSupplierBill(bill) {
   const receivedTotal = purchaseId ? purchaseReceivedValue(purchaseId) : 0;
   const isInventoryMatch = purchaseId && receivedTotal > 0.0001;
 
+  if(purchaseId&&!isInventoryMatch)throw new Error("Linked receipt GRNI journal unavailable; refresh Books and purchases");
   if (isInventoryMatch) {
     const match = matchBillToPurchase(totalAmt, purchaseId);
     const grniId = getGrniAccountId();
     const ppvId = getPpvAccountId();
     const clearGrni = Math.min(receivedTotal, totalRep > 0 ? totalRep : receivedTotal);
     // Use full received GRNI clear when bill covers the receipt; residual GRNI stays if under-billed
-    const prior = (db.bills||[]).filter(b=>b.id!==bill.id && b.purchase_id===purchaseId && !['rejected','cancelled','pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
+    const prior = (db.bills||[]).filter(b=>b.id!==bill.id && purchaseSame(b.purchase_id,purchaseId) && !['rejected','cancelled','pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
     const available=Math.max(0,receivedTotal-prior);
     if (!(available>0.009) || net>available+0.009) throw new Error('Bill exceeds outstanding received value');
     const grniClear = Math.round(Math.min(available, net) * 100) / 100;
@@ -37917,7 +37959,7 @@ async function pullApprovalsSliceFromCloud() {
   const organizationId = cloud.organizationId || (typeof ensureCloudOrganization === 'function' ? await ensureCloudOrganization() : null);
   if (!organizationId) return false;
   let changed = false;
-  try { await pullPurchasesFromCloud(); changed=true; } catch(e){console.warn('purchase approval sync',e);}
+  try { await pullPurchasesFromCloud(); await pullPurchaseReceiptsFromCloud(); changed=true; } catch(e){console.warn('purchase approval sync',e);}
   try { changed=await pullStockTransfersForApproval(organizationId) || changed; } catch(e) { console.warn('transfer approval sync',e); }
   try {
     const { data: bills, error } = await cloud.client.from('books_bills')
@@ -37935,6 +37977,7 @@ async function pullApprovalsSliceFromCloud() {
           db.bills.push({
             id: lid,
             supplier: row.supplier,
+            purchase_id: meta.purchase_id || null, supplier_id: meta.supplier_id || null,
             category: row.category,
             amount: Number(row.amount) || 0,
             tax: Number(row.tax) || 0,
@@ -38125,6 +38168,8 @@ async function pushBillApprovalToCloud(bill) {
       requested_by_email: bill.requested_by_email || null,
       documents: bill.documents || [],
       approval_meta: {
+        purchase_id: bill.purchase_id || null,
+        supplier_id: bill.supplier_id || null,
         approval_chain: bill.approval_chain || null,
         approval_level_index: Number(bill.approval_level_index) || 0,
         approval_level: bill.approval_level || null,
@@ -38467,6 +38512,8 @@ async function pushBooksToCloud() {
       requested_by_email: b.requested_by_email || null,
       documents: b.documents || [],
       approval_meta: {
+        purchase_id: b.purchase_id || null,
+        supplier_id: b.supplier_id || null,
         approval_chain: b.approval_chain || null,
         approval_level_index: b.approval_level_index || 0,
         approval_level: b.approval_level || null,
@@ -38705,6 +38752,7 @@ async function pullBooksFromCloud() {
     db.bills.push({
       id: lid,
       supplier: row.supplier,
+      purchase_id: meta.purchase_id || null, supplier_id: meta.supplier_id || null,
       category: row.category,
       amount: Number(row.amount) || 0,
       tax: Number(row.tax) || 0,
@@ -42773,7 +42821,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
     const po = (db.purchases||[]).find(p=>p.id===purchaseId);
     const tax=Number(document.getElementById('billTax')?.value||0);
     const currency=String(document.getElementById('billCurrency')?.value||db.profile.reporting||'USD').toUpperCase();
-    if (!po || !(purchaseAvailableToBill(purchaseId)>0.009)) { toast('No unbilled receipt balance available'); return; }
+    if (!po || !(purchaseAvailableToBill(purchaseId)>0.009)) { toast('No verified unreserved GRNI balance. Refresh purchases and Books, or check existing bills.'); return; }
     if (!Number.isFinite(tax)||tax<0||tax>amount) { toast('Check bill tax amount'); return; }
     if (currency!==String(po.currency||posCurrency()).toUpperCase()) { toast('Bill currency must match the purchase order'); return; }
     if (amount-tax>purchaseAvailableToBill(purchaseId)+0.009) { toast('Bill exceeds available receipt value; review the discrepancy before billing'); return; }
