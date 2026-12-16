@@ -27594,13 +27594,23 @@ function booksPostingValues(lines, currency, functionalCurrency, rate, rateDate,
 let booksStatementBasis = 'functional', booksStatementCurrency = '';
 function booksStatementScope(journals) {
   const base = booksFxBase();
-  const currency = booksStatementBasis === 'native' ? (booksStatementCurrency || base) : base;
   const native = booksStatementBasis === 'native';
+  const currency = native ? (booksStatementCurrency || base) : base;
   const rows = [], excluded = [];
   for (const j of journals || []) {
     const cur = booksCurrencyCode(j.currency);
-    if (!currency || cur !== currency || (!native && (j.lines || []).some(l => l.postingVersion === 3 && l.functionalCurrency !== base))) excluded.push(j);
-    else rows.push(j);
+    if (native) { if(currency && cur === currency) rows.push(j); else excluded.push(j); continue; }
+    const lines = j.lines || [];
+    const converted = lines.map(l => {
+      const explicit = l.functionalCurrency === base && l.functionalDebit != null && l.functionalCredit != null;
+      const legacy = !l.postingVersion && cur === base;
+      if (!explicit && !legacy) return null;
+      const debit = Number(explicit ? l.functionalDebit : l.debit || 0), credit = Number(explicit ? l.functionalCredit : l.credit || 0);
+      if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0 || (debit && credit)) return null;
+      return {...l, debit, credit};
+    });
+    if (!base || !cur || lines.length < 2 || converted.some(l=>!l) || Math.abs(converted.reduce((n,l)=>n+l.debit-l.credit,0))>0.02) excluded.push(j);
+    else rows.push({...j, currency:base, lines:converted});
   }
   return {currency, native, rows, excluded, ready: !!currency && (native || !excluded.length)};
 }
@@ -33805,8 +33815,9 @@ function renderBooksTrial() {
   const el = document.getElementById('booksTrial');
   if (!el) return;
   ensureBooksDb();
-  if (booksStatementBasis === 'native' || !booksFunctionalReportReady(el, db.journals)) { el.textContent = 'Transaction currency trial balance'; renderNativeTrial(el); return; }
-  const bal = accountBalances(null);
+  if (booksStatementBasis === 'native' || !booksFunctionalReportReady(el, db.journals)) { el.textContent = 'Transaction currency trial balance'; renderNativeTrial(el); booksStatementControls(el,booksStatementScope(db.journals),renderBooksTrial); return; }
+  const scope = booksStatementScope(db.journals);
+  const bal = accountBalances(null, scope.rows);
   let dr = 0, cr = 0;
   const rows = getCoa().map(a => {
     const b = bal[a.id] || 0;
@@ -33825,18 +33836,19 @@ function renderBooksTrial() {
   rows.forEach(r => {
     html += `<tr style="cursor:pointer" data-gl-drill="${r.id}" title="Open ledger">
       <td><button type="button" class="button small" data-gl-drill="${r.id}" style="padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer">${r.id} · ${r.name}</button></td>
-      <td class="right">${r.debit ? money(r.debit) : ''}</td>
-      <td class="right">${r.credit ? money(r.credit) : ''}</td>
+      <td class="right">${r.debit ? money(r.debit, scope.currency) : ''}</td>
+      <td class="right">${r.credit ? money(r.credit, scope.currency) : ''}</td>
     </tr>`;
   });
-  html += `<tr style="font-weight:700"><td>Total</td><td class="right">${money(dr)}</td><td class="right">${money(cr)}</td></tr>`;
+  html += `<tr style="font-weight:700"><td>Total</td><td class="right">${money(dr, scope.currency)}</td><td class="right">${money(cr, scope.currency)}</td></tr>`;
   html += '</tbody></table>';
   const ok = Math.abs(dr - cr) < 0.05;
-  html += `<p style="margin-top:10px;font-size:13px;color:${ok ? 'var(--green-text)' : 'var(--red-text)'}">${ok ? '✓ Trial balance balances' : '✗ Out of balance by ' + money(Math.abs(dr - cr))}</p>`;
+  html += `<p style="margin-top:10px;font-size:13px;color:${ok ? 'var(--green-text)' : 'var(--red-text)'}">${ok ? '✓ Trial balance balances' : '✗ Out of balance by ' + money(Math.abs(dr - cr), scope.currency)}</p>`;
   html += `<div style="margin-top:12px"><button type="button" class="button small" id="btnValidateBalances">Validate account balances</button></div>`;
   const validation = renderBalanceValidation();
   html += validation.html;
   el.innerHTML = html;
+  booksStatementFinish(el,scope,renderBooksTrial,false);
   el.querySelectorAll('[data-gl-drill]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
