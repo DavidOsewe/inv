@@ -14172,7 +14172,7 @@ function openRecurringModal() {
     edit.title = $('#title')?.value || edit.title;
     edit.note = $('#note')?.value || edit.note;
     edit.terms = $('#terms')?.value || edit.terms;
-    edit.currency = $('#currency')?.value || edit.currency;
+    if (!syncInvoiceEditorCurrency()) return;
     edit.tax = Number($('#tax')?.value ?? edit.tax) || 0;
     edit.issue = $('#issue')?.value || edit.issue;
     edit.due = $('#due')?.value || edit.due;
@@ -26634,6 +26634,32 @@ function updateEditorStickyBar() {
   if (sb) sb.textContent = money(bal, cur);
 }
 
+// Keep the invoice denomination independent of the reporting currency.
+function syncInvoiceEditorCurrency() {
+  if (!edit) return false;
+  const field = document.getElementById('currency');
+  if (!field || !document.getElementById('editor')?.classList.contains('active')) return true;
+  const selected = String(field.value || '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(selected)) return false;
+  const stored = (db.invoices || []).find(i => i.id === edit.id);
+  const posted = (db.journals || []).some(j => j && !j.reversed && j.source === 'invoice_accrual' && j.sourceKey === 'j:inv:' + edit.id);
+  const locked = posted || (stored && String(stored.status || '').toLowerCase() !== 'draft') || (stored && amountPaid(stored) > 0);
+  if (locked && selected !== String(stored?.currency || edit.currency).toUpperCase()) {
+    edit.currency = stored?.currency || edit.currency;
+    field.value = edit.currency;
+    toast('Currency cannot be changed on an issued or posted invoice. Use the correction workflow.');
+    return false;
+  }
+  edit.currency = selected;
+  return true;
+}
+function refreshInvoiceCurrency() {
+  if (!edit) return;
+  syncInvoiceEditorCurrency();
+  lines();
+  renderPayments();
+  preview();
+}
 function preview() {
   const c = client(edit.client);
   const p = db.profile;
@@ -26755,6 +26781,7 @@ function validateInvoice(requireSent) {
   const errors = [];
   clearInvalid(document.getElementById('editor'));
   if (!edit) return ['Nothing to save.'];
+  if (!syncInvoiceEditorCurrency()) return ['Confirm a valid invoice currency before saving.'];
 
   if (!String(edit.number || '').trim()) {
     errors.push('Invoice number is required.');
@@ -44100,6 +44127,7 @@ document.addEventListener('input', e => {
     return; // never re-render lines() on each keystroke
   }
   const map = { number: 'number', currency: 'currency', tax: 'tax', issue: 'issue', due: 'due', client: 'client', title: 'title', note: 'note', terms: 'terms' };
+  if (e.target.id === 'currency' && edit) { refreshInvoiceCurrency(); return; }
   if (map[e.target.id] && edit) {
     edit[map[e.target.id]] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
     preview();
@@ -44288,6 +44316,7 @@ document.addEventListener('change', e => {
   }
 });
 
+document.getElementById('currency')?.addEventListener('change', refreshInvoiceCurrency);
 $('#new').onclick = newInvoice;
 $('#addLine').onclick = () => {
   if (!edit) return;
@@ -44844,6 +44873,7 @@ function printInvoice() {
     toast('Open an invoice first to print.');
     return;
   }
+  if (!syncInvoiceEditorCurrency()) return;
   track('invoice_downloaded', { invoice_id: edit.cloudId || edit.id, invoice_number: edit.number, format: 'print_pdf' });
   try { preview(); } catch (e) {}
   const panel = document.getElementById('previewPanel');
@@ -45762,7 +45792,7 @@ function updateReceiptButtons() {
 }
 
 function addPaymentToEdit(amount, date, note, method) {
-  if (!edit) return;
+  if (!edit || !syncInvoiceEditorCurrency()) return;
   let amt = Number(amount);
   if (!Number.isFinite(amt) || amt <= 0) {
     toast('Enter a payment amount greater than zero.');
