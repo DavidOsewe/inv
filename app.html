@@ -6296,6 +6296,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       </div>
 
 
+      <div id="booksPanelControls" hidden><div class="insight" style="max-width:960px"><div id="coreAccountingConfig"></div></div></div>
       <div id="booksPanelPeriodLock" hidden>
         <div class="insight">
           <h3 style="margin:0 0 6px">Period lock</h3>
@@ -6312,7 +6313,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
             <button type="button" class="button small secondary" id="booksLockPrevMonth">Lock through last month</button>
             <button type="button" class="button small secondary" id="booksLockClear">Unlock all</button>
           </div>
-          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><div id="coreAccountingConfig"></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
+          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
           <div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2);font-size:13px;line-height:1.5">
             <div style="font-weight:700;margin-bottom:6px">How locked dates are used</div>
             <ul style="margin:0;padding-left:18px;color:var(--muted)">
@@ -11726,6 +11727,7 @@ function toast(msg, opts) {
   toast._last = msg;
   toast._at = Date.now();
   el.textContent = msg;
+  if (msg.startsWith('Conflicting control accounts:')) { const b=document.createElement('button'); b.type='button'; b.textContent='Open accounting controls'; b.style.cssText='display:block;margin-top:8px;color:inherit;text-decoration:underline;cursor:pointer;background:none;border:0;font:inherit'; b.onclick=()=>{el.classList.remove('show');closeArModals();switchTo('books');setBooksPage('setup','controls');};el.append(b);opts={...opts,ms:15000}; }
   el.classList.add('show');
   clearTimeout(toast._t);
   const ms = (opts && opts.ms) || (msg.length > 80 ? 3200 : 2200);
@@ -21499,7 +21501,7 @@ function booksControlIssue() {
   const c=db.booksSettings?.controlAccounts||{};
   const roles=['ar','ap','inventory','grni','cogs','revenue','input_tax','output_tax','ppv'];
   const seen=new Map();
-  for(const role of roles){const id=c[role];if(!id)continue;if(seen.has(String(id)))return 'Conflicting control accounts: '+seen.get(String(id))+' and '+role+'. Open Books settings.';seen.set(String(id),role);}
+  for(const role of roles){const id=c[role];if(!id)continue;if(seen.has(String(id)))return 'Conflicting control accounts: '+seen.get(String(id))+' and '+role+' (account '+id+'). Open Books settings.';seen.set(String(id),role);}
   return '';
 }
 function stockInventoryAccountId() { return booksStockControl('inventory'); }
@@ -27595,13 +27597,14 @@ function booksFxTrialPreview() {
   for(const [id,n] of balances){if(Math.abs(n)<0.001)continue;dr+=Math.max(n,0);cr+=Math.max(-n,0);add([id,money(Math.max(n,0),base),money(Math.max(-n,0),base)]);}
   add(['Total',money(dr,base),money(cr,base)]);el.append(table);
 }
+let accountingConfigSaving=false, accountingConfigRevision=0;
 function renderCoreAccountingConfig(){
- const host=document.getElementById('coreAccountingConfig');if(!host)return;host.replaceChildren();
- const title=document.createElement('h3');title.textContent='Accounting control configuration';host.append(title);
+ const host=document.getElementById('coreAccountingConfig');if(!host||host.dataset.dirty==='1'||accountingConfigSaving)return;host.replaceChildren();host.onchange=()=>{host.dataset.dirty='1';};
+ const title=document.createElement('h3');title.textContent='Accounting control configuration';host.append(title);const intro=document.createElement('p');intro.className='section-sub';intro.textContent='Map each accounting purpose to a distinct active ledger. Changes apply to future postings; existing journals are not rewritten.';host.append(intro);
  const base=document.createElement('input');base.maxLength=3;base.value=booksFxBase()||'';base.placeholder='Functional currency';const label=document.createElement('label');label.textContent='Functional currency ';label.append(base);host.append(label);
  const types={ar:'asset',ap:'liability',inventory:'asset',grni:'liability',cogs:'expense',revenue:'income',input_tax:'asset',output_tax:'liability',ppv:'expense'};const fields={};
  for(const [role,type] of Object.entries(types)){const row=document.createElement('div');row.className='field';const lab=document.createElement('label');lab.textContent=role.replaceAll('_',' ');const sel=document.createElement('select');sel.add(new Option('Select account',''));for(const a of getCoa().filter(a=>a.type===type&&a.active!==false))sel.add(new Option(a.id+' · '+a.name,String(a.id)));sel.value=db.booksSettings?.controlAccounts?.[role]||(['inventory','grni','cogs','ppv'].includes(role)?booksStockControl(role):'');fields[role]=sel;row.append(lab,sel);host.append(row);}
- const btn=document.createElement('button');btn.type='button';btn.className='button primary';btn.textContent='Save accounting configuration';btn.onclick=()=>{if(typeof canManageBooksSettings==='function'&&!canManageBooksSettings())return toast('Permission required');const cur=booksCurrencyCode(base.value);if(!cur)return toast('Enter a valid functional currency');const old=booksFxBase();if(old&&old!==cur&&(db.journals||[]).length)return toast('Functional currency change requires historical review');const next=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]).filter(([k,v])=>v));if(new Set(Object.values(next)).size!==Object.values(next).length)return toast('Select separate control accounts');const before={...db.booksSettings.controlAccounts};db.booksSettings.controlAccounts=next;db.booksSettings.functionalCurrency=cur;try{appendBooksAudit('controls.updated','books_settings','controls','Accounting configuration updated',before,next,{});}catch(e){}save();queueBooksCloudSync();renderBooksFxRates();toast('Accounting configuration saved');};host.append(btn);
+ const btn=document.createElement('button');btn.type='button';btn.className='button primary';btn.textContent='Save accounting configuration';btn.onclick=async()=>{if(accountingConfigSaving)return;if(typeof canManageBooksSettings==='function'&&!canManageBooksSettings())return toast('Permission required');const cur=booksCurrencyCode(base.value);if(!cur)return toast('Enter a valid functional currency');const old=booksFxBase();if(old&&old!==cur&&(db.journals||[]).length)return toast('Functional currency change requires historical review');const next=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]).filter(([k,v])=>v));if(new Set(Object.values(next)).size!==Object.values(next).length)return toast('Select separate control accounts');const before={...db.booksSettings.controlAccounts};db.booksSettings.controlAccounts=next;db.booksSettings.functionalCurrency=cur;try{appendBooksAudit('controls.updated','books_settings','controls','Accounting configuration updated',before,next,{});}catch(e){}accountingConfigSaving=true;accountingConfigRevision++;btn.disabled=true;try{save();if(cloud?.client&&cloud?.user){await pushCoaSettingsToCloud();}host.dataset.dirty='0';toast(cloud?.client&&cloud?.user?'Accounting configuration saved and synced':'Accounting configuration saved locally');}catch(e){db.booksSettings.controlAccounts=before;db.booksSettings.functionalCurrency=old||null;save();toast('Configuration sync failed: '+(e.message||e),{ms:8000});}finally{accountingConfigSaving=false;btn.disabled=false;}renderBooksFxRates();};host.append(btn);const reset=document.createElement('button');reset.type='button';reset.className='button secondary';reset.textContent='Discard unsaved changes';reset.onclick=()=>{if(accountingConfigSaving)return;host.dataset.dirty='0';renderCoreAccountingConfig();};host.append(reset);
 }
 function renderBooksFxRates() {
   const el = document.getElementById('fxRateList'); if (!el) return;
@@ -29870,6 +29873,7 @@ const BOOKS_PAGES = {
   },
   setup: {
     tabs: [
+      { id: 'controls', label: 'Accounting controls' },
       { id: 'periodlock', label: 'Period lock' },
       { id: 'coa', label: 'Chart of accounts' },
       { id: 'audit', label: 'Audit trail' }
@@ -29997,6 +30001,7 @@ function setBooksTab(tab) {
     arcredits: 'booksPanelReceivables',
     arcollections: 'booksPanelReceivables',
     coa: 'booksPanelCoa',
+    controls: 'booksPanelControls',
     periodlock: 'booksPanelPeriodLock',
     trial: 'booksPanelTrial',
     bytype: 'booksPanelByType',
@@ -30024,6 +30029,7 @@ function setBooksTab(tab) {
       el.setAttribute('hidden', '');
     }
   });
+  if (booksTab === 'controls') renderCoreAccountingConfig();
   if (['payables', 'apqueue', 'apsuppliers', 'appaid'].includes(booksTab)) {
     try {
       _apView = booksTab;
@@ -34399,7 +34405,7 @@ function openArReceivePaymentModal(prefill) {
     curEl.readOnly = currencies.length > 0;
     if (currencies.length === 1) curEl.value = currencies[0];
     list.querySelectorAll('[data-ar-alloc-inv]').forEach(cb => {
-      cb.disabled = currencies.length > 0 && cb.dataset.currency !== currencies[0];
+      const filter=booksCurrencyCode(curEl.value); const mismatch=!!filter&&cb.dataset.currency!==filter; cb.disabled=mismatch; cb.closest('label').style.display=mismatch?'none':'flex';
       const inp = list.querySelector('[data-ar-alloc-amt="'+cb.dataset.arAllocInv+'"]');
       if (inp) inp.disabled = !cb.checked;
     });
@@ -34437,7 +34443,7 @@ function openArReceivePaymentModal(prefill) {
   fxInput.value=''; document.getElementById('arReceiptFxConfirm').checked=false;
   fxInput.oninput=()=>{document.getElementById('arReceiptFxConfirm').checked=false;updateArRecvAllocSummary();};
   dateEl.onchange=()=>{fxInput.value='';document.getElementById('arReceiptFxConfirm').checked=false;updateArRecvAllocSummary();};
-  curEl.onchange = ()=>{fxInput.value='';document.getElementById('arReceiptFxConfirm').checked=false;updateArRecvAllocSummary();};
+  curEl.onchange = ()=>{fxInput.value='';document.getElementById('arReceiptFxConfirm').checked=false;selectedCurrency();};
   refreshAlloc();
   if (preferred) amtInput.oninput();
   modal.classList.add('show');
@@ -38486,7 +38492,7 @@ async function pushCoaSettingsToCloud(organizationId) {
   organizationId = organizationId || (await ensureCloudOrganization());
   if (!organizationId) return;
   const overrides = db.coaOverrides && typeof db.coaOverrides === 'object' ? db.coaOverrides : {};
-  const controls = (db.booksSettings && db.booksSettings.controlAccounts) || {};
+  const controls = {...((db.booksSettings && db.booksSettings.controlAccounts) || {})};
   const settingsSlice = {
     functionalCurrency: db.booksSettings?.functionalCurrency || null,
     fxRates: db.booksSettings?.fxRates || [],
@@ -38520,6 +38526,7 @@ async function pushCoaSettingsToCloud(organizationId) {
  * Cloud wins on conflict for the same account code (org source of truth).
  */
 async function pullCoaSettingsFromCloud(organizationId) {
+  const configRevision=accountingConfigRevision;
   if (!cloud.client || !cloud.user) return;
   ensureBooksDb();
   organizationId = organizationId || (await ensureCloudOrganization());
@@ -38582,7 +38589,7 @@ async function pullCoaSettingsFromCloud(organizationId) {
     });
     db.coaExtra = Array.from(byId.values());
   }
-  if (data.control_accounts && typeof data.control_accounts === 'object') {
+  if (!accountingConfigSaving && configRevision===accountingConfigRevision && data.control_accounts && typeof data.control_accounts === 'object') {
     if (!db.booksSettings) db.booksSettings = {};
     if (!db.booksSettings.controlAccounts) db.booksSettings.controlAccounts = {};
     Object.keys(data.control_accounts).forEach(role => {
