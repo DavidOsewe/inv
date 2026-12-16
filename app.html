@@ -5102,7 +5102,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 @media(prefers-reduced-motion:reduce){.eco-tile,.side,.button{transition:none!important;}}
 }
 </style>
-<meta name="invoicedey-build" content="8B.2">
+<meta name="invoicedey-build" content="8B.3">
 <style>
 .approval-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:16px 0;align-items:stretch}.approval-overview>div{border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--panel)}.approval-overview small{display:block;color:var(--muted);font-size:12px}.approval-overview strong{display:block;font-size:22px;margin-top:8px}.approval-overview>button{align-self:center}#approvals .appr-card{border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:10px;box-shadow:none}#approvals .appr-card-title{font-size:15px;font-weight:700}#approvals .appr-actions{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.approval-kicker{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:8px}#stockTransferModal .modal{max-width:700px!important}#transferApprovalHint{border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:8px;background:var(--panel-2)}#transferApprovalHint p{margin:5px 0 8px}#transferSignModal .modal{max-width:540px!important}#transferSignCanvas{background:linear-gradient(to bottom,white 79%,#d5dbe3 79%,#d5dbe3 80%,white 80%)}
 </style><style>
@@ -5908,7 +5908,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
         <div class="field" style="margin-top:12px">
           <label>How should stock move?</label>
           <select id="transferShipMode">
-            <option value="quick">Direct transfer (one step)</option>
+            
             <option value="transit">Dispatch and confirm receipt</option>
           </select>
           <p class="section-sub" id="transferShipModeHint" style="margin:6px 0 0">
@@ -15352,7 +15352,7 @@ function restoreApprovalSettingsMirror() {
 
 function approvalsEnabledTransfers() {
   restoreApprovalSettingsMirror();
-  return !!(db.profile && db.profile.requireTransferApproval);
+  return true; // Mandatory inventory authorization
 }
 function approvalsEnabledPurchases() {
   restoreApprovalSettingsMirror();
@@ -17583,7 +17583,7 @@ function updateTransferModalHints() {
         : 'Stock leaves the source and arrives at the destination immediately.';
     } else {
       shipHint.textContent = needsAppr
-        ? 'After approval, stock leaves the source. The other store taps Receive when goods arrive.'
+        ? 'Independent manager approval releases stock. The destination confirms receipt.'
         : 'Stock leaves the source now. The other store taps Receive when goods arrive.';
     }
   }
@@ -17617,10 +17617,11 @@ async function saveStockTransfer() {
     }
   }
 
-  const mode = document.getElementById('transferShipMode').value || 'quick';
+  const mode = 'transit';
+  if (!cloud?.user?.id) { toast('Sign in before submitting a transfer'); return; }
   const transfer_number = await allocateTransferNumber();
   const now = new Date().toISOString();
-  const needsApproval = approvalsEnabledTransfers();
+  const needsApproval = true;
   const tr = {
     id: crypto.randomUUID(),
     transfer_number,
@@ -17704,6 +17705,8 @@ async function applyTransferStockMovement(tr, mode) {
   const transfer_number = tr.transfer_number;
   const lines = tr.lines || [];
 
+  if (tr.status !== 'pending_approval' || !tr.submitted_by || !cloud?.user?.id || String(tr.submitted_by) === String(cloud.user.id) || !requireCan('transfers.approve', 'Authorization required')) throw new Error('Independent authorization required before stock release');
+  mode = 'transit';
   // Idempotent: never apply stock twice for the same transfer
   if (tr._stock_shipped) {
     console.warn('transfer stock already applied', transfer_number);
@@ -17993,6 +17996,7 @@ async function approveStockTransfer(transferId, note) {
   if (!requireCan('transfers.approve', 'Only owners and managers can approve')) return;
   const tr = db.stockTransfers.find(x => x.id === transferId);
   if (!tr || tr.status !== 'pending_approval') { toast('Not pending approval'); return; }
+  if (!cloud?.user?.id || !tr.submitted_by) { toast('Requester identity must be verified before approval'); return; }
   if (cloud?.user?.id && [tr.submitted_by, tr.created_by, tr.requested_by].some(id => id && String(id) === String(cloud.user.id))) { toast('Another approver must authorize your request'); return; }
   try {
     await executeTransferShip(tr);
@@ -18617,7 +18621,7 @@ function openTransferDetailModal(transferId) {
   const from=db.locations.find(l=>l.id===t.from_location_id), to=db.locations.find(l=>l.id===t.to_location_id);
   const pending=t.status==='pending_approval', transit=t.status==='in_transit', complete=t.status==='received';
   const maker=[t.submitted_by,t.created_by,t.requested_by].filter(Boolean), uid=cloud?.user?.id;
-  const canAp=pending && !!uid && !maker.some(x=>String(x)===String(uid)) && typeof canApproveApprovals==='function' && canApproveApprovals();
+  const canAp=pending && !!uid && !!t.submitted_by && !maker.some(x=>String(x)===String(uid)) && typeof canApproveApprovals==='function' && canApproveApprovals();
   const date=v=>v?esc(String(v).replace('T',' ').slice(0,16)):'Not recorded';
   document.getElementById('transferDetailTitle').textContent='Stock transfer request';
   document.getElementById('transferDetailSub').innerHTML=esc(t.transfer_number||'Transfer')+' · '+transferStatusBadge(t.status);
@@ -18627,7 +18631,7 @@ function openTransferDetailModal(transferId) {
   const authorized=!!t.approved_at && (!stopped||shipped);
   const steps=[
     ['Submitted',submitted?'done':stopped?'stopped':'active'],
-    ['Authorization',authorized?'done':stopped?'stopped':pending?'active':shipped?(t.submitted_at?'unknown':'skip'):'waiting'],
+    ['Authorization',authorized?'done':stopped?'stopped':pending?'active':shipped?'unknown':'waiting'],
     ['Dispatch',shipped?'done':stopped?'stopped':'waiting'],
     ['Receipt',complete?'done':stopped?'stopped':transit?'active':'waiting']
   ];
@@ -24286,7 +24290,7 @@ function openTransferFromReplenish(items) {
   const toSel = document.getElementById('transferTo');
   if (fromSel) fromSel.value = first.from.id;
   if (toSel) toSel.value = first.to.id;
-  document.getElementById('transferShipMode').value = 'quick';
+  document.getElementById('transferShipMode').value = 'transit';
   document.getElementById('transferNote').value = 'Replenish (suggested)';
   const lines = items.map(s => ({ product_id: s.product.id, qty: s.qty }));
   document.getElementById('transferLinesEditor').innerHTML = transferLineEditorHtml(lines);
