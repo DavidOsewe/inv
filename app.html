@@ -7664,11 +7664,11 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 </div>
 
 <div class="modalback" id="receiveModal">
-  <div class="modal" style="max-width:520px">
+  <div class="modal" style="max-width:1000px;max-height:92vh;overflow:auto">
     <h2>Receive goods</h2>
     <p class="section-sub" id="receiveModalSub">—</p>
     <input type="hidden" id="receivePurchaseId">
-    <div id="receiveLinesEditor"></div>
+    <div id="receiveSummary" style="padding:14px;border:1px solid var(--border);border-radius:10px;margin:12px 0"></div><div style="overflow-x:auto"><div id="receiveLinesEditor" style="min-width:520px"></div></div><div id="receiveValue" style="text-align:right;font-weight:700;padding:12px 0"></div>
     <div class="field" style="margin-top:12px"><label>Receive into location</label>
       <select id="receiveLocation"></select>
     </div>
@@ -14706,14 +14706,22 @@ function openReceiveModal(purchaseId) {
   }
   document.getElementById('receiveLinesEditor').innerHTML = (po.lines || []).map((l, i) => {
     const remaining = Math.max(0, (Number(l.qty) || 0) - (Number(l.received_qty) || 0));
-    return `<div class="receive-line" data-idx="${i}" style="display:grid;grid-template-columns:1fr 80px 80px;gap:8px;margin-bottom:10px;align-items:end;font-size:13px">
-      <div><b>${l.product_name}</b><div class="client-meta">Ordered ${l.qty} · Got ${l.received_qty || 0}</div></div>
+    return `<div class="receive-line" data-idx="${i}" style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);align-items:end;font-size:13px">
+      <div><b>${escapeAuditHtml(l.product_name)}</b></div><div><div class="client-meta">Ordered</div>${Number(l.qty)||0}</div><div><div class="client-meta">Received</div>${Number(l.received_qty)||0}</div>
       <div class="field" style="margin:0"><label style="font-size:11px">Remaining</label><input type="text" readonly value="${remaining}"></div>
       <div class="field" style="margin:0"><label style="font-size:11px">Receiving</label>
-        <input type="number" min="0" step="any" data-recv-qty value="${remaining}" ${remaining <= 0 ? 'disabled' : ''}>
+        <input type="number" min="0" step="any" max="${remaining}" data-recv-qty value="${remaining}" ${remaining <= 0 ? 'disabled' : ''}>
       </div>
     </div>`;
   }).join('');
+  const lines = po.lines || [];
+  const complete = lines.filter(l => Number(l.received_qty || 0) >= Number(l.qty || 0)).length;
+  document.getElementById('receiveSummary').textContent = `${complete} of ${lines.length} product lines fully received · ${po.status === 'partial' ? 'Partial delivery' : 'Awaiting delivery'}`;
+  const update = () => {
+    const value = [...document.querySelectorAll('#receiveLinesEditor .receive-line')].reduce((sum,row,i)=>sum+(Number(row.querySelector('[data-recv-qty]').value)||0)*(Number(lines[i].unit_cost)||0),0);
+    document.getElementById('receiveValue').textContent = 'Receipt value · ' + money(value,po.currency || posCurrency());
+  };
+  document.getElementById('receiveLinesEditor').oninput = update; update();
   document.getElementById('receiveModal').classList.add('show');
 }
 
@@ -14725,9 +14733,16 @@ async function confirmReceiveGoods() {
   ensurePosDb();
   const purchaseId = document.getElementById('receivePurchaseId').value;
   const po = db.purchases.find(p => p.id === purchaseId);
-  if (!po) return;
+  if (!po || !['ordered','partial'].includes(po.status)) { toast('Order is not eligible for receipt'); return; }
 
   const recvRows = [...document.querySelectorAll('#receiveLinesEditor .receive-line')];
+  const location = document.getElementById('receiveLocation').value;
+  if (!db.locations.some(l=>l.id===location && l.active!==false)) { toast('Select an active receiving location'); return; }
+  for (const [i,row] of recvRows.entries()) {
+    const line=po.lines[i], qty=Number(row.querySelector('[data-recv-qty]').value);
+    if (!line || !Number.isFinite(qty) || qty<0 || qty>Math.max(0,Number(line.qty)-Number(line.received_qty||0))+1e-9) { toast('Check receipt quantities against outstanding order quantities'); return; }
+    if(qty>0 && !db.products.some(p=>p.id===line.product_id)) { toast('A receipt product is missing'); return; }
+  }
   const now = new Date().toISOString();
   let receiptValue = 0;
   const receiptLines = [];
@@ -14875,16 +14890,8 @@ async function confirmReceiveGoods() {
   if (receipt.grni_posted && openGrni > 0.009) {
     toast((allDone ? 'Goods in stock. ' : 'Partial receive. ') +
       'Unbilled goods ' + moneyFn(openGrni) + ' — bill the supplier next.');
-    // Offer guided bill after a short beat so toast is visible
-    setTimeout(() => {
-      try {
-        if (confirm('Stock is in. Create supplier bill for ' + moneyFn(openGrni) + ' now?\n\n(This records their invoice — you still pay later.)')) {
-          openBillFromPurchase(po.id);
-          return;
-        }
-      } catch (_) {}
-      purchasesView();
-    }, 200);
+    purchasesView(); // Bill supplier remains available in the purchase workspace.
+
   } else {
     toast(allDone ? 'Fully received' : 'Partial receive saved');
     purchasesView();
@@ -15615,7 +15622,7 @@ function getPpvAccountId() {
 /** Sum of goods receipts for a PO (inventory value already on GRNI). */
 function purchaseReceivedValue(purchaseId) {
   if (!purchaseId) return 0;
-  return (db.purchaseReceipts || []).filter(r => r && r.purchase_id === purchaseId)
+  return (db.purchaseReceipts || []).filter(r => r && r.purchase_id === purchaseId && r.books_mode !== 'cash' && r.grni_posted !== false)
     .reduce((s, r) => s + (Number(r.total_value) || 0), 0);
 }
 
@@ -15630,10 +15637,14 @@ function purchaseBilledAmount(purchaseId) {
     b && b.purchase_id === purchaseId &&
     b.status !== 'rejected' && b.status !== 'cancelled' &&
     b.status !== 'pending_approval' && b.status !== 'pending_review'
-  ).reduce((s, b) => s + (Number(b.amount) || 0), 0);
+  ).reduce((s, b) => s + Math.max(0,(Number(b.amount)||0)-(Number(b.tax)||0)), 0);
 }
 
 /** Unbilled goods value still on GRNI for a PO (received − already billed). */
+function purchaseAvailableToBill(purchaseId) {
+  const reserved = (db.bills || []).filter(b=>b.purchase_id===purchaseId && ['pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
+  return Math.max(0,purchaseOpenGrni(purchaseId)-reserved);
+}
 function purchaseOpenGrni(purchaseId) {
   const received = purchaseReceivedValue(purchaseId);
   const billed = purchaseBilledAmount(purchaseId);
@@ -15676,8 +15687,8 @@ function openBillFromPurchase(purchaseId) {
   const po = (db.purchases || []).find(p => p.id === purchaseId);
   if (!po) { toast('Purchase order not found'); return; }
   const openGrni = purchaseOpenGrni(purchaseId);
-  if (!(openGrni > 0.009) && !(purchaseReceivedValue(purchaseId) > 0)) {
-    toast('Receive goods on this PO first, then bill the supplier');
+  if (!(purchaseAvailableToBill(purchaseId) > 0.009)) {
+    toast('No unbilled receipt balance available on this order');
     return;
   }
   const sup = (db.suppliers || []).find(s => s.id === po.supplier_id);
@@ -15686,7 +15697,7 @@ function openBillFromPurchase(purchaseId) {
     supplierId: po.supplier_id || null,
     supplierName: (sup && sup.name) || po.supplier_name || '',
     purchaseId: po.id,
-    amount: openGrni > 0.009 ? openGrni : purchaseReceivedValue(purchaseId),
+    amount: purchaseAvailableToBill(purchaseId),
     inventoryFlow: true,
     note: 'Supplier invoice for ' + (po.purchase_number || 'PO') + ' (goods already received)'
   });
@@ -15791,11 +15802,11 @@ function matchBillToPurchase(amount, purchaseId) {
   }
 
   // Prefer received value for inventory match; fall back to PO total if nothing received yet
-  const base = receivedTotal > 0.0001 ? receivedTotal : poTotal;
+  const base = purchaseOpenGrni(purchaseId);
   const variancePct = base > 0 ? Math.abs(amt - base) / base * 100 : 100;
   const ok = variancePct <= tol + 1e-9;
   let status = ok ? 'match' : 'variance';
-  if (!(receivedTotal > 0.0001) && amt > 0) status = ok ? 'match' : 'no_receipt';
+  if (!(receivedTotal > 0.0001) && amt > 0) status = 'no_receipt';
 
   return {
     ok,
@@ -15828,7 +15839,7 @@ function evaluateExpenseSubmitPath(opts) {
   const reasons = [];
 
   // PO variance always forces human queue
-  if (purchaseId && match.status === 'variance') {
+  if (purchaseId && ['variance','no_receipt'].includes(match.status)) {
     reasons.push('PO amount variance ' + match.variancePct + '% (tol ' + getApAutomationSettings().poTolerancePct + '%)');
     return { status: 'pending_approval', autoPosted: false, match, reasons };
   }
@@ -31731,14 +31742,17 @@ function accrueSupplierBill(bill) {
     const ppvId = getPpvAccountId();
     const clearGrni = Math.min(receivedTotal, totalRep > 0 ? totalRep : receivedTotal);
     // Use full received GRNI clear when bill covers the receipt; residual GRNI stays if under-billed
-    const grniClear = Math.round(Math.min(receivedTotal, totalRep || receivedTotal) * 100) / 100;
+    const prior = (db.bills||[]).filter(b=>b.id!==bill.id && b.purchase_id===purchaseId && !['rejected','cancelled','pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
+    const available=Math.max(0,receivedTotal-prior);
+    if (!(available>0.009) || net>available+0.009) throw new Error('Bill exceeds outstanding received value');
+    const grniClear = Math.round(Math.min(available, net) * 100) / 100;
     const lines = [];
     if (grniClear > 0.0001) {
       lines.push({ accountId: grniId, debit: grniClear, credit: 0 });
     }
     // Price variance: bill net vs GRNI cleared (excluding tax on bill for variance vs inventory cost)
     const invCompare = grniClear;
-    const billNetForVar = netRep;
+    const billNetForVar = net;
     const variance = Math.round((billNetForVar - invCompare) * 100) / 100;
     if (Math.abs(variance) > 0.009) {
       if (variance > 0) {
@@ -31749,11 +31763,11 @@ function accrueSupplierBill(bill) {
         lines.push({ accountId: ppvId, debit: 0, credit: Math.abs(variance) });
       }
     }
-    if (taxRep > 0.001) {
+    if (taxAmt > 0.001) {
       const inTax = (typeof resolveBooksControlAccount === 'function') ? resolveBooksControlAccount('input_tax') : '1200';
-      lines.push({ accountId: inTax, debit: taxRep, credit: 0 });
+      lines.push({ accountId: inTax, debit: taxAmt, credit: 0 });
     }
-    lines.push(withPartyOnArApLine({ accountId: apId, debit: 0, credit: totalRep }, party));
+    lines.push(withPartyOnArApLine({ accountId: apId, debit: 0, credit: totalAmt }, party));
     // Balance check: Dr should equal Cr
     const dr = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
     const cr = lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
@@ -31778,6 +31792,7 @@ function accrueSupplierBill(bill) {
         (party.partyName || bill.supplier || 'Supplier') +
         (bill.note ? ' · ' + bill.note : ''),
       source: 'bill_accrual',
+      currency: bill.currency,
       sourceKey: 'j:' + key,
       lines,
       documents: Array.isArray(bill.documents) ? bill.documents : []
@@ -42754,6 +42769,15 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   try { docs = await readSupportingDocsFromInput('billDocs'); } catch (_) {}
   const supplier = (document.getElementById('billSupplier')?.value || '').trim() || 'Supplier';
   const purchaseId = (document.getElementById('billPurchaseId')?.value || '').trim();
+  if (purchaseId) {
+    const po = (db.purchases||[]).find(p=>p.id===purchaseId);
+    const tax=Number(document.getElementById('billTax')?.value||0);
+    const currency=String(document.getElementById('billCurrency')?.value||db.profile.reporting||'USD').toUpperCase();
+    if (!po || !(purchaseAvailableToBill(purchaseId)>0.009)) { toast('No unbilled receipt balance available'); return; }
+    if (!Number.isFinite(tax)||tax<0||tax>amount) { toast('Check bill tax amount'); return; }
+    if (currency!==String(po.currency||posCurrency()).toUpperCase()) { toast('Bill currency must match the purchase order'); return; }
+    if (amount-tax>purchaseAvailableToBill(purchaseId)+0.009) { toast('Bill exceeds available receipt value; review the discrepancy before billing'); return; }
+  }
   const path = typeof evaluateExpenseSubmitPath === 'function'
     ? evaluateExpenseSubmitPath({ amount, docs, supplier, purchaseId })
     : { status: (typeof expenseSubmitStatus === 'function' ? expenseSubmitStatus(amount) : 'open'), autoPosted: false, match: { status: 'no_po' }, reasons: [] };
@@ -43466,7 +43490,7 @@ document.getElementById('purchaseLinesEditor')?.addEventListener('click', (e) =>
   }
 });
 document.getElementById('receiveModalCancel')?.addEventListener('click', closeReceiveModal);
-document.getElementById('receiveModalConfirm')?.addEventListener('click', () => { confirmReceiveGoods().catch(e => toast(e.message || 'Receive failed')); });
+document.getElementById('receiveModalConfirm')?.addEventListener('click', async (e) => { const b=e.currentTarget; if(b.disabled)return; b.disabled=true; try { await confirmReceiveGoods(); } catch(err) { toast(err.message || 'Receive failed'); } finally { b.disabled=false; } });
 document.getElementById('purchaseSearch')?.addEventListener('input', () => renderPurchasesList());
 document.getElementById('purchaseStatusFilter')?.addEventListener('change', () => renderPurchasesList());
 
