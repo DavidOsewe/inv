@@ -5789,6 +5789,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
         <select id="transferStatusFilter" class="button small" style="min-width:160px">
           <option value="all">All transfers</option>
           <option value="pending_approval">Waiting for manager</option>
+          <option value="approved">Awaiting dispatch</option>
           <option value="in_transit">On the way</option>
           <option value="received">Complete</option>
           <option value="draft">Not sent yet</option>
@@ -17722,7 +17723,7 @@ async function applyTransferStockMovement(tr, mode) {
   const transfer_number = tr.transfer_number;
   const lines = tr.lines || [];
 
-  if (tr.status !== 'pending_approval' || !tr.submitted_by || !cloud?.user?.id || String(tr.submitted_by) === String(cloud.user.id) || !requireCan('transfers.approve', 'Authorization required')) throw new Error('Independent authorization required before stock release');
+  if (!canDispatchStockTransfer(tr)) throw new Error('Authorized transfer and source dispatch permission required');
   mode = 'transit';
   // Idempotent: never apply stock twice for the same transfer
   if (tr._stock_shipped) {
@@ -18019,23 +18020,33 @@ async function approveStockTransfer(transferId, note) {
   if(liveError || live?.status!=='pending_approval' || !canActOnStockTransfer(live)) { toast('Approval assignment or status changed; refresh first'); return; }
   if (cloud?.user?.id && [tr.submitted_by, tr.created_by, tr.requested_by].some(id => id && String(id) === String(cloud.user.id))) { toast('Another approver must authorize your request'); return; }
   if (!tr.lines?.length || tr.lines.some(l=>!db.products.some(p=>p.id===l.product_id)) || !db.locations.some(l=>l.id===tr.from_location_id) || !db.locations.some(l=>l.id===tr.to_location_id)) { toast('Transfer products or locations are not synchronized; refresh inventory first'); return; }
-  try {
-    await executeTransferShip(tr);
-  } catch (e) {
-    toast(e.message || String(e));
-    return;
-  }
-  tr.approved_by = (cloud.user && cloud.user.id) || null;
-  tr.approved_at = new Date().toISOString();
-  tr.approval_note = (note || '').trim() || null;
-  try { await pushStockTransferToCloud(tr); } catch (e) { console.warn(e); }
-  logStockAudit('approve', 'stock_transfer', tr.id, 'Approved ' + (tr.transfer_number || ''), { status: tr.status, note: tr.approval_note || null });
-  persistDb();
-  try { runLowStockAlertEngine({ reason: 'transfer_approve' }); } catch (_) {}
-  toast('Approved — stock is moving');
-  try { closeTransferDetailModal && closeTransferDetailModal(); } catch (_) {}
-  try { document.getElementById('transferDetailModal')?.classList.remove('show'); } catch (_) {}
-  transfersView();
+  const stamp=new Date().toISOString();
+  const patch={status:'approved',approved_by:cloud.user.id,approved_at:stamp,approval_note:(note||'').trim()||null,updated_at:stamp};
+  const {data,error}=await cloud.client.from('stock_transfers').update(patch).eq('id',tr.cloudId).eq('organization_id',cloud.organizationId).eq('status','pending_approval').eq('assigned_approver_id',cloud.user.id).select('id').maybeSingle();
+  if(error||!data){toast(error?.message||'Transfer changed; refresh first');return;}
+  Object.assign(tr,patch);
+  logStockAudit('approve','stock_transfer',tr.id,'Authorized '+tr.transfer_number,{status:'approved'});
+  persistDb(); toast('Authorized — awaiting physical dispatch');
+  openTransferDetailModal(tr.id); transfersView();
+}
+function canDispatchStockTransfer(t){
+  return !!(t && t.status==='approved' && t.approved_at && t.approved_by && t.submitted_by && t.approved_by!==t.submitted_by && cloud?.user?.id && (can('inventory.manage') || (can('transfers.create') && t.submitted_by===cloud.user.id)));
+}
+const coreDispatchBusy=new Set();
+async function dispatchCoreStockTransfer(id){
+  const t=db.stockTransfers.find(x=>x.id===id);
+  if(!canDispatchStockTransfer(t)||coreDispatchBusy.has(id))return;
+  coreDispatchBusy.add(id);
+  try{
+    const {data,error}=await cloud.client.from('stock_transfers').select('status,approved_at,approved_by,submitted_by,shipped_at').eq('id',t.cloudId).eq('organization_id',cloud.organizationId).single();
+    if(error||!data||data.shipped_at||!canDispatchStockTransfer({...t,...data}))throw new Error('Transfer changed; refresh before dispatch');
+    if(!t.lines?.length)throw new Error('No transfer lines');
+    await executeTransferShip(t);
+    await pushStockTransferToCloud(t);
+    logStockAudit('dispatch','stock_transfer',id,'Dispatched '+t.transfer_number,{});
+    persistDb();toast('Dispatched — awaiting receipt');
+    openTransferDetailModal(id);transfersView();
+  }catch(e){toast(e.message||String(e));}finally{coreDispatchBusy.delete(id);}
 }
 
 async function rejectStockTransfer(transferId, note) {
@@ -18149,7 +18160,8 @@ function renderTransferNeedsAttention() {
   const el = document.getElementById('transferNeedsAttention');
   if (!el) return;
   const { pending, toReceive, canAp } = transferNeedsAttentionCounts();
-  if (!pending && !toReceive) {
+  const awaitingDispatch=(db.stockTransfers||[]).filter(t=>t.status==='approved').length;
+  if (!pending && !toReceive && !awaitingDispatch) {
     el.innerHTML = '';
     return;
   }
@@ -18161,6 +18173,7 @@ function renderTransferNeedsAttention() {
       `</button>`
     );
   }
+  if(awaitingDispatch) chips.push(`<button type="button" class="button small" data-transfer-filter="approved">Awaiting dispatch (${awaitingDispatch})</button>`);
   if (toReceive) {
     chips.push(
       `<button type="button" class="button small" data-transfer-filter="in_transit" style="border-color:#fdba74;background:#fff7ed">` +
@@ -18179,6 +18192,7 @@ function transferStatusLabel(status) {
   const map = {
     draft: 'Not sent yet',
     pending_approval: 'Waiting for manager',
+    approved: 'Awaiting dispatch',
     in_transit: 'On the way',
     received: 'Complete',
     cancelled: 'Stopped'
@@ -18189,7 +18203,8 @@ function transferStatusLabel(status) {
 function transferStatusHint(status) {
   const map = {
     draft: 'Still a draft — not moving stock yet.',
-    pending_approval: 'Stock stays at the source until a manager approves.',
+    pending_approval: 'Stock stays at source until authorized and dispatched.',
+    approved: 'Authorized — stock remains at source until physical dispatch.',
     in_transit: 'Left the source store — destination should receive when it arrives.',
     received: 'Stock is at the destination.',
     cancelled: 'This move was cancelled or rejected.'
@@ -18654,7 +18669,7 @@ function openTransferDetailModal(transferId) {
   const steps=[
     ['Submitted',submitted?'done':stopped?'stopped':'active'],
     ['Authorization',authorized?'done':stopped?'stopped':pending?'active':shipped?'unknown':'waiting'],
-    ['Dispatch',shipped?'done':stopped?'stopped':'waiting'],
+    ['Dispatch',shipped?'done':stopped?'stopped':t.status==='approved'?'active':'waiting'],
     ['Receipt',complete?'done':stopped?'stopped':transit?'active':'waiting']
   ];
   const stepLabels={done:'Complete',active:'In progress',waiting:'Pending',skip:'Not required',unknown:'Not recorded',stopped:'Stopped'};
@@ -18664,12 +18679,15 @@ function openTransferDetailModal(transferId) {
   const activity=audits.map(e=>`<div class="tr-panel"><small>${date(e.at)} · ${esc(typeof actorLabel==='function'?actorLabel(e):e.actorEmail||'Local')}</small><p><b>${esc(e.summary||e.action)}</b></p>${e.meta?.note?`<p>${esc(e.meta.note)}</p>`:''}</div>`).join('')||'<p>No recorded activity.</p>';
   const docs=['driver','receiver'].map(role=>{const sig=t.signatures?.[role];return `<div class="tr-panel"><h3>${role==='driver'?'Driver':'Receiver'} signature</h3>${sig?`<p>${esc(sig.name)} · ${date(sig.at)}</p>${/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(sig.dataUrl||'')?`<img src="${esc(sig.dataUrl)}" alt="Recorded signature" style="max-width:100%;height:72px;object-fit:contain">`:''}`:'<p>Not signed</p>'}${transferSignatureAllowed(t,role)?`<button class="button small" data-sign-transfer="${esc(t.id)}" data-sign-role="${role}">Capture signature</button>`:'<small>Available after stock release.</small>'}</div>`}).join('');
   const body=document.getElementById('transferDetailBody');
-  body.innerHTML=`<div class="tr-route"><div><small>Source location</small><strong>${esc(from?.name||'?')}</strong></div><span aria-hidden="true">→</span><div><small>Destination</small><strong>${esc(to?.name||'?')}</strong></div></div><div class="tr-steps">${timeline}</div><div class="tr-tabs" role="tablist">${['Overview','Activity','Documents'].map((x,i)=>`<button class="button small" role="tab" aria-selected="${i===0}" data-tr-tab="${i}">${x}</button>`).join('')}</div><div data-tr-panel="0"><div class="tr-layout"><div><section class="tr-panel"><h3>Items requested</h3><table class="tr-table"><thead><tr><th>Product</th><th>Requested</th><th>Received</th></tr></thead><tbody>${lines}</tbody></table></section><section class="tr-panel"><h3>Business justification</h3>${esc(t.note||'No justification recorded')}</section></div><aside><section class="tr-panel"><h3>Authorization</h3><p><small>Submitted</small><br>${date(t.submitted_at||t.created_at)}</p><p><small>Requester identity</small><br>${esc(maker[0]||'Not recorded')}</p><p><small>Approval status</small><br>${esc(transferStatusLabel(t.status))}</p>${t.approval_note?`<p>${esc(t.approval_note)}</p>`:''}</section><section class="tr-panel"><h3>Movement control</h3><p>${esc(transferStatusHint(t.status))}</p>${pending?'<small>Approval executes the configured stock movement immediately.</small>':''}</section></aside></div></div><div data-tr-panel="1" hidden>${activity}</div><div data-tr-panel="2" hidden>${docs}</div><section class="tr-panel tr-decision" hidden><h3></h3><p></p><label for="trDecisionNote">Decision note</label><textarea id="trDecisionNote"></textarea><button class="button" data-tr-cancel>Cancel</button><button class="button primary" data-tr-confirm>Confirm</button></section>`;
+  body.innerHTML=`<div class="tr-route"><div><small>Source location</small><strong>${esc(from?.name||'?')}</strong></div><span aria-hidden="true">→</span><div><small>Destination</small><strong>${esc(to?.name||'?')}</strong></div></div><div class="tr-steps">${timeline}</div><div class="tr-tabs" role="tablist">${['Overview','Activity','Documents'].map((x,i)=>`<button class="button small" role="tab" aria-selected="${i===0}" data-tr-tab="${i}">${x}</button>`).join('')}</div><div data-tr-panel="0"><div class="tr-layout"><div><section class="tr-panel"><h3>Items requested</h3><table class="tr-table"><thead><tr><th>Product</th><th>Requested</th><th>Received</th></tr></thead><tbody>${lines}</tbody></table></section><section class="tr-panel"><h3>Business justification</h3>${esc(t.note||'No justification recorded')}</section></div><aside><section class="tr-panel"><h3>Authorization</h3><p><small>Submitted</small><br>${date(t.submitted_at||t.created_at)}</p><p><small>Requester identity</small><br>${esc(maker[0]||'Not recorded')}</p><p><small>Approval status</small><br>${esc(transferStatusLabel(t.status))}</p>${t.approval_note?`<p>${esc(t.approval_note)}</p>`:''}</section><section class="tr-panel"><h3>Movement control</h3><p>${esc(transferStatusHint(t.status))}</p>${pending?'<small>Approval authorizes movement only; dispatch releases stock.</small>':''}</section></aside></div></div><div data-tr-panel="1" hidden>${activity}</div><div data-tr-panel="2" hidden>${docs}</div><section class="tr-panel tr-decision" hidden><h3></h3><p></p><label for="trDecisionNote">Decision note</label><textarea id="trDecisionNote"></textarea><button class="button" data-tr-cancel>Cancel</button><button class="button primary" data-tr-confirm>Confirm</button></section>`;
   body.querySelectorAll('[data-tr-tab]').forEach(btn=>btn.onclick=()=>{body.querySelectorAll('[data-tr-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===btn)));body.querySelectorAll('[data-tr-panel]').forEach(p=>p.hidden=p.dataset.trPanel!==btn.dataset.trTab);});
   const approve=document.getElementById('transferDetailApprove'), reject=document.getElementById('transferDetailReject'), receive=document.getElementById('transferDetailReceive');
   approve.hidden=reject.hidden=!canAp; receive.hidden=!transit;
+  let dispatch=document.getElementById('transferCoreDispatch');
+  if(!dispatch){dispatch=document.createElement('button');dispatch.id='transferCoreDispatch';dispatch.className='button primary';dispatch.type='button';dispatch.textContent='Confirm dispatch';receive.insertAdjacentElement('beforebegin',dispatch);}
+  dispatch.hidden=!canDispatchStockTransfer(t);dispatch.onclick=async()=>{dispatch.disabled=true;try{await dispatchCoreStockTransfer(t.id);}finally{dispatch.disabled=false;}};
   const decision=body.querySelector('.tr-decision');
-  function review(kind){decision.hidden=false;decision.querySelector('h3').textContent=kind==='approve'?'Authorize stock movement':'Reject transfer';decision.querySelector('p').textContent=kind==='approve'?'Approval immediately releases stock using the selected movement mode.':'A rejection reason is required. Stock remains at source.';const note=decision.querySelector('textarea');note.value='';const confirm=decision.querySelector('[data-tr-confirm]');confirm.textContent=kind==='approve'?'Approve and release':'Reject request';confirm.disabled=false;confirm.onclick=async()=>{if(kind==='reject'&&!note.value.trim()){toast('Add a rejection reason');return;}confirm.disabled=true;try{if(kind==='approve')await approveStockTransfer(t.id,note.value);else rejectStockTransfer(t.id,note.value);}catch(e){toast(e.message||String(e));}finally{confirm.disabled=false;}};decision.scrollIntoView({block:'nearest'});note.focus();}
+  function review(kind){decision.hidden=false;decision.querySelector('h3').textContent=kind==='approve'?'Authorize stock movement':'Reject transfer';decision.querySelector('p').textContent=kind==='approve'?'Approval authorizes movement only. Stock remains at source.':'A rejection reason is required. Stock remains at source.';const note=decision.querySelector('textarea');note.value='';const confirm=decision.querySelector('[data-tr-confirm]');confirm.textContent=kind==='approve'?'Authorize transfer':'Reject request';confirm.disabled=false;confirm.onclick=async()=>{if(kind==='reject'&&!note.value.trim()){toast('Add a rejection reason');return;}confirm.disabled=true;try{if(kind==='approve')await approveStockTransfer(t.id,note.value);else rejectStockTransfer(t.id,note.value);}catch(e){toast(e.message||String(e));}finally{confirm.disabled=false;}};decision.scrollIntoView({block:'nearest'});note.focus();}
   decision.querySelector('[data-tr-cancel]').onclick=()=>decision.hidden=true;
   approve.onclick=()=>review('approve');reject.onclick=()=>review('reject');receive.onclick=()=>{document.getElementById('transferDetailModal').classList.remove('show');openTransferReceiveModal(t.id);};
   document.getElementById('transferDetailPrint').onclick=()=>openTransferPrintOptions(t.id);
