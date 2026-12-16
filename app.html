@@ -5208,7 +5208,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
           <button class="button primary" type="button" id="approvalsNewRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
         </div>
       </div>
-      <div id="approvalOverview" class="approval-overview"></div><div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
+      <div class="enterprise-links"><button class="button" onclick="switchTo('books');setBooksPage('ap')">Supplier bills &amp; expenses</button><button class="button" onclick="switchTo('fleet')">Fleet</button><button class="button" onclick="openTransferApprovalSettings()">Policy settings</button></div><div id="approvalOverview" class="approval-overview"></div><div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
         <button type="button" class="inv-tab primary" data-appr-tab="mine" aria-selected="true">My requests</button>
         <button type="button" class="inv-tab" data-appr-tab="action" aria-selected="false">Needs action <span class="nav-badge" id="approvalsActionBadge" hidden></span></button>
         <button type="button" class="inv-tab" data-appr-tab="all" aria-selected="false">In progress</button>
@@ -5447,7 +5447,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="dash-hero-text">
         <div class="dash-greeting">Fleet</div>
         <h1 class="dash-title">Vehicles &amp; running costs</h1>
-        <p class="dash-sub">Log fuel and repairs once. They post to Books with the vehicle attached.</p>
+        <p class="dash-sub">Manage vehicles, fuel, maintenance and expenditure. Review financial authorization before recording costs.</p>
       </div>
       <div class="dash-hero-actions">
         <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
@@ -5462,7 +5462,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <button type="button" class="inv-tab" role="tab" data-fleet-tab="docs">Documents</button>
       <button type="button" class="inv-tab" role="tab" data-fleet-tab="report">Cost report</button>
     </div>
-    <div id="fleetBody"></div>
+    <div class="enterprise-links"><button class="button" onclick="switchTo('approvals')">Approval centre</button><button class="button" onclick="openTransferApprovalSettings()">Approval policies</button><button class="button" onclick="switchTo('books');setBooksPage('ap')">Supplier bills</button></div><div id="fleetBody"></div>
   </section>
 
   <section class="view" id="supply_chain">
@@ -6121,8 +6121,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="dash-hero books-hero">
         <div class="dash-hero-text">
           <div class="dash-greeting">Books</div>
-          <h1 class="dash-title">Ledger &amp; cash</h1>
-          <p class="dash-sub">Money in, money out, bank match, and reports — without drowning in menus.</p>
+          <h1 class="dash-title">Financial management</h1>
+          <p class="dash-sub">General ledger, working capital, treasury and financial reporting.</p>
         </div>
         <div class="dash-hero-actions" id="booksPrimaryActions">
           <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
@@ -6145,8 +6145,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 
       <nav class="books-nav" id="booksPages" aria-label="Books sections">
         <button type="button" class="button small primary" data-books-page="home">Home</button>
-        <button type="button" class="button small" data-books-page="ar">Money in</button>
-        <button type="button" class="button small" data-books-page="ap">Money out</button>
+        <button type="button" class="button small" data-books-page="ar">Receivables</button>
+        <button type="button" class="button small" data-books-page="ap">Payables</button>
         <button type="button" class="button small" data-books-page="banking">Banking</button>
         <button type="button" class="button small" data-books-page="recurring">Recurring</button>
         <button type="button" class="button small" data-books-page="reports">Reports</button>
@@ -6268,14 +6268,14 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div id="booksPanelPayables" hidden>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:4px">
           <div>
-            <h3 class="books-panel-title" style="margin:0">Money out · Payables</h3>
+            <h3 class="books-panel-title" style="margin:0">Supplier bills &amp; expenditure</h3>
             <p class="books-panel-lead" style="margin:6px 0 0">
-              Queue → approve &amp; post → pay from bank. Same path as receivables, for suppliers.
+              Review requests, authorize expenditure, recognize liabilities and settle approved bills.
             </p>
           </div>
           <button type="button" class="button primary" id="booksAddBillBtnTop">+ Expense request</button>
         </div>
-        <div id="booksPayablesList"></div>
+        <div class="enterprise-links"><button class="button" onclick="switchTo('approvals')">Approval centre</button><button class="button" onclick="openTransferApprovalSettings()">Approval policies</button><button class="button" onclick="switchTo('fleet')">Fleet expenditure</button></div><div id="booksPayablesList"></div>
       </div>
       <div id="booksPanelReceivables" hidden>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:8px">
@@ -7004,7 +7004,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
         </div>
 
         <div class="field" style="margin-top:18px" id="approvalsSetupBlock">
-          <label style="font-weight:700">Approvals</label>
+          <label style="font-weight:700">Expenditure &amp; approval policies</label><div class="enterprise-links"><button type="button" class="button" onclick="switchTo('approvals')">Approval centre</button><button type="button" class="button" onclick="switchTo('books');setBooksPage('ap')">Payables</button><button type="button" class="button" onclick="switchTo('fleet')">Fleet</button></div>
           <p class="section-sub" style="margin:4px 0 8px">
             Expense path: <b>line manager</b> → <b>amount levels</b> → last step posts books.
             Optional fast lane skips the queue for small safe bills.
@@ -7030,7 +7030,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
               </label>
               <label class="appr-switch-row">
                 <input type="checkbox" data-p="requireExpenseApproval" id="requireExpenseApproval">
-                <span class="appr-switch-label">Expenses &amp; supplier bills <b>(ladder applies here)</b></span>
+                <span class="appr-switch-label">Expenses &amp; supplier bills <b>(shared ladder)</b></span>
               </label>
               <label class="appr-switch-row">
                 <input type="checkbox" data-p="lowStockAlertsEnabled" id="lowStockAlertsEnabled">
@@ -7039,6 +7039,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
             </div>
           </div>
 
+          <p class="section-sub">Fleet: when expense approval is enabled, new direct cost postings are blocked and fuel/cost requests open the shared expense form. Vehicle cost register linkage is not yet automatic.</p>
           <!-- Tab 2: pyramid + matrix -->
           <div data-profile-appr-panel="ladder" id="expenseApprovalRolesBox" style="display:none;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px">Expense ladder</div>
@@ -33150,6 +33151,7 @@ function fleetCostAccount(type) {
   return FLEET_ACCOUNTS[row ? row[2] : 'other'];
 }
 function fleetPostCost(c) {
+  if (approvalsEnabledExpenses()) { toast('Fleet direct posting is blocked by expense approval policy. Use an expense request; do not post the same cost twice.'); return null; }
   ensureFleetAccounts();
   const v = fleetVehicle(c.vehicleId);
   const tl = (FLEET_COST_TYPES.find(t => t[0] === c.type) || [0, 'Cost'])[1];
@@ -33168,6 +33170,7 @@ function fleetPostCost(c) {
 }
 /** Validate and record a fuel / running cost, then post it to Books. Returns { ok, cost } or { ok:false, error }. */
 function fleetAddCost(o) {
+  if (approvalsEnabledExpenses()) return {ok:false,error:'Expense approval is required. Submit through Approval centre before recording this cost.'};
   if (!fleetCanManage()) return { ok: false, error: roleGateMessage('fleet.manage') };
   const f = ensureFleetDb();
   const v = fleetVehicle(o.vehicleId);
@@ -33362,6 +33365,7 @@ function fleetOpenDriver(id) {
   });
 }
 function fleetOpenCost(type) {
+  if (approvalsEnabledExpenses()) { openBillModal({note:'Fleet expenditure · '+(type || 'running cost')+' · enter vehicle registration and receipt reference'}); return; }
   ensureFleetDb(); ensureFleetAccounts();
   if (!fleetVehicleOptions(true).length) { toast('Add a vehicle first'); return; }
   const pay = fleetPayAccounts().map(a => [a.id, a.id + ' · ' + a.name]);
@@ -47989,6 +47993,22 @@ try {
 #appSide:not(.compact) .nav .nav-badge{position:static!important;inset:auto!important;transform:none!important;flex:0 0 auto;margin:0 0 0 auto!important;width:auto!important;min-width:18px;height:18px;padding:0 5px;font-size:10px;line-height:1}
 #appSide .nav .nav-badge[hidden]{display:none!important}
 #appSide.compact .nav .nav-badge{position:absolute!important;top:0!important;right:0!important;bottom:auto!important;left:auto!important;transform:none!important;margin:0!important;width:auto!important}
+</style>
+<style id="stage8d-enterprise">
+#books .books-hero,#approvals .approvals-hero,#fleet .dash-hero{padding:18px 0!important;background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;border-bottom:1px solid var(--line)!important;margin-bottom:16px!important}
+#books .dash-title,#approvals .dash-title,#fleet .dash-title{font-size:26px!important;letter-spacing:-.035em;line-height:1.2}
+#books .books-nav{display:flex;flex-wrap:wrap;gap:4px;padding:0 0 8px;border-bottom:1px solid var(--line);background:none!important;box-shadow:none!important}
+#books .books-nav .button{border-radius:5px!important;font-weight:600;min-height:36px}
+#books .books-subnav{margin:10px 0!important;gap:5px}
+#books .books-toolbar{border:1px solid var(--line);border-radius:6px!important;padding:10px!important;box-shadow:none!important}
+#books .insight,#books .books-metric,#approvals .appr-card,#fleet .insight{border:1px solid var(--line)!important;border-radius:7px!important;box-shadow:none!important}
+#books .books-metric b{font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+#books table,#fleet table{font-variant-numeric:tabular-nums}
+#books table th,#fleet table th{font-size:11px;letter-spacing:.035em;text-transform:uppercase;background:var(--panel-2);border-bottom:1px solid var(--line)}
+#books table td,#fleet table td{padding-top:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.enterprise-links{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.enterprise-links .button{font-size:12px;border-radius:5px}
+#approvalsSetupBlock .appr-switch-row{padding:12px;border-bottom:1px solid var(--line)}
 </style>
 </body>
 </html>
