@@ -27590,13 +27590,39 @@ function booksPostingValues(lines, currency, functionalCurrency, rate, rateDate,
     functionalDebit: verified ? l.debit * r : null,
     functionalCredit: verified ? l.credit * r : null}));
 }
+// Stage 8C.3.1: read-only report scope, never mutate the journal store.
+let booksStatementBasis = 'functional', booksStatementCurrency = '';
+function booksStatementScope(journals) {
+  const base = booksFxBase();
+  const currency = booksStatementBasis === 'native' ? (booksStatementCurrency || base) : base;
+  const native = booksStatementBasis === 'native';
+  const rows = [], excluded = [];
+  for (const j of journals || []) {
+    const cur = booksCurrencyCode(j.currency);
+    if (!currency || cur !== currency || (!native && (j.lines || []).some(l => l.postingVersion === 3 && l.functionalCurrency !== base))) excluded.push(j);
+    else rows.push(j);
+  }
+  return {currency, native, rows, excluded, ready: !!currency && (native || !excluded.length)};
+}
 function booksFunctionalReportReady(el, journals) {
-  const base = booksCurrencyCode(db.profile?.reporting);
-  const unresolved = (journals || []).filter(j => !base || booksCurrencyCode(j.currency) !== base ||
-    (j.lines || []).some(l => l.postingVersion === 3 && l.functionalCurrency !== base));
-  if (!unresolved.length && base) return true;
-  el.textContent = 'Functional currency report unavailable: ' + unresolved.length + ' journal(s) require currency reconciliation or historical FX normalization. Use the currency-specific ledger for review. No mixed-currency total has been calculated.';
+  const scope = booksStatementScope(journals);
+  if (scope.ready) return true;
+  el.textContent = 'Functional currency report unavailable: '+scope.excluded.length+' journal(s) require review. Select Transaction currency above to inspect a partial report. No mixed-currency total calculated.';
   return false;
+}
+function booksStatementControls(el, scope, rerender) {
+  const bar = document.createElement('div'); bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px';
+  const basis=document.createElement('select'); basis.setAttribute('aria-label','Reporting basis'); basis.add(new Option('Entity-wide (functional currency)','functional')); basis.add(new Option('Transaction currency (partial)','native')); basis.value=booksStatementBasis;
+  const cur=document.createElement('select');cur.setAttribute('aria-label','Report currency');
+  const currencies=[...new Set([booksFxBase(),...(db.journals||[]).map(j=>booksCurrencyCode(j.currency))].filter(Boolean))].sort();
+  currencies.forEach(c=>cur.add(new Option(c,c)));cur.value=scope.currency||currencies[0]||'';cur.disabled=!scope.native;
+  basis.onchange=()=>{booksStatementBasis=basis.value;booksStatementCurrency=cur.value;rerender();};cur.onchange=()=>{booksStatementCurrency=cur.value;rerender();};
+  bar.append(basis,cur);el.prepend(bar);
+}
+function booksStatementNotice(scope) { return scope.native ? 'Partial transaction-currency view · '+scope.currency+' · '+scope.excluded.length+' journal(s) excluded · Not entity-wide financial statements.' : 'Functional currency · '+scope.currency+' · Historical posted amounts; no FX remeasurement.'; }
+function booksStatementFinish(el,scope,rerender,exporting) {
+  const note=document.createElement('p');note.style.cssText='font-size:12px;border:1px solid #94a3b8;padding:10px;border-radius:6px;margin:0 0 12px';note.textContent=booksStatementNotice(scope);el.prepend(note);
+  if(!exporting)booksStatementControls(el,scope,rerender);
 }
 function postJournal({ date, memo, source, sourceKey, lines, currency, reversedFrom, reverseOf, documents, skipPeriodLock, exchangeRate, exchangeRateDate, exchangeRateSource }) {
   ensureBooksDb();
@@ -29634,12 +29660,12 @@ function journalsInPeriod() {
   });
 }
 
-function accountBalances(asOfCut) {
+function accountBalances(asOfCut, reportJournals) {
   ensureBooksDb();
   const balances = {};
   getCoa().forEach(a => { balances[a.id] = 0; });
   const cut = asOfCut ? booksDateOnly(asOfCut) : null;
-  db.journals.forEach(j => {
+  (reportJournals || db.journals).forEach(j => {
     const jd = booksDateOnly(j.date);
     if (cut && jd && jd > cut) return;
     (j.lines || []).forEach(l => {
@@ -29649,8 +29675,8 @@ function accountBalances(asOfCut) {
   return balances;
 }
 
-function periodActivity() {
-  const journals = journalsInPeriod();
+function periodActivity(reportJournals) {
+  const journals = reportJournals || journalsInPeriod();
   const activity = {};
   getCoa().forEach(a => { activity[a.id] = { debit: 0, credit: 0 }; });
   journals.forEach(j => {
@@ -29814,7 +29840,7 @@ function runBooksAction(kind) {
   else if (kind === 'bill') openBillModal();
   else if (kind === 'expense') openCashModal();
   else if (kind === 'export') {
-    const k = booksTab === 'pnl' ? 'pnl' : booksTab === 'balance' ? 'balance' : booksTab === 'trial' ? 'trial' : booksTab === 'sales' ? 'sales' : 'all';
+    const k = booksTab === 'pnl' ? 'pnl' : booksTab === 'balance' ? 'balance' : booksTab === 'cashflow' ? 'cashflow' : booksTab === 'trial' ? 'trial' : booksTab === 'sales' ? 'sales' : 'all';
     if (k === 'sales') { try { openSalesReportPreview(); } catch (_) { exportBooksPdf('all'); } }
     else {
       try {
@@ -30036,12 +30062,14 @@ function expensePeriodAmount(accountId, act) {
   return (Number(row.debit) || 0) - (Number(row.credit) || 0);
 }
 
-function renderBooksPnl() {
-  const el = document.getElementById('booksPnl');
+function renderBooksPnl(target) {
+  const el = target || document.getElementById('booksPnl');
   if (!el) return;
   ensureBooksDb();
-  if (!booksFunctionalReportReady(el, journalsInPeriod())) return;
-  const act = periodActivity();
+  const scope = booksStatementScope(journalsInPeriod());
+  if (!scope.ready) { booksFunctionalReportReady(el, journalsInPeriod()); if(!target)booksStatementControls(el,scope,()=>renderBooksPnl()); return; }
+  const fmt = n => money(n, scope.currency);
+  const act = periodActivity(scope.rows.filter(j=>journalInDateRange(j,booksDateRange())));
   const plAccounts = getCoa().filter(a => a.statement === 'pl' || a.type === 'income' || a.type === 'expense');
   // Group by fsLine
   const groups = {};
@@ -30069,7 +30097,7 @@ function renderBooksPnl() {
         '" style="padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer">' +
         name + '</button>'
       : name) +
-    '</span><span>' + money(amt) + '</span></div>';
+    '</span><span>' + fmt(amt) + '</span></div>';
 
   let html = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">Accrual · reporting currency · grouped by FS line · click account for ledger</div>';
   ordered.forEach(g => {
@@ -30082,17 +30110,20 @@ function renderBooksPnl() {
   const profit = totalIncome - totalExpense;
   html += row('Net profit / (loss)', profit, true, null);
   el.innerHTML = html;
+  booksStatementFinish(el,scope,()=>renderBooksPnl(),!!target);
   el.querySelectorAll('[data-gl-drill]').forEach(btn => {
     btn.addEventListener('click', () => drillToLedger(btn.getAttribute('data-gl-drill')));
   });
 }
 
-function renderBooksBalance() {
-  const el = document.getElementById('booksBalanceSheet');
+function renderBooksBalance(target) {
+  const el = target || document.getElementById('booksBalanceSheet');
   if (!el) return;
   ensureBooksDb();
-  if (!booksFunctionalReportReady(el, db.journals)) return;
-  const bal = accountBalances(null);
+  const scope = booksStatementScope((db.journals || []).filter(j=>!booksDateRange().to || booksDateOnly(j.date || j.entry_date)<=booksDateRange().to));
+  if (!scope.ready) { booksFunctionalReportReady(el, (db.journals || []).filter(j=>!booksDateRange().to || booksDateOnly(j.date || j.entry_date)<=booksDateRange().to)); if(!target)booksStatementControls(el,scope,()=>renderBooksBalance()); return; }
+  const fmt = n => money(n, scope.currency);
+  const bal = accountBalances(booksDateRange().to, scope.rows);
 
   function bsDisplay(a, raw) {
     const v = Number(raw) || 0;
@@ -30156,7 +30187,7 @@ function renderBooksBalance() {
   let equityT = equityAcctT + currentEarnings;
   let balancingRE = Math.round((assetT - liabT - equityT) * 100) / 100;
   if (Math.abs(balancingRE) < 0.02) balancingRE = 0;
-  else equityT += balancingRE;
+  // Do not manufacture retained earnings to force balance.
 
   const ordered = Object.values(groups).sort((a, b) => a.order - b.order);
   const row = (name, amt, bold, accountId) =>
@@ -30167,7 +30198,7 @@ function renderBooksBalance() {
         '" style="padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer">' +
         name + '</button>'
       : name) +
-    '</span><span>' + money(amt) + '</span></div>';
+    '</span><span>' + fmt(amt) + '</span></div>';
 
   let html = '<div style="font-size:12px;color:var(--muted);margin-bottom:8px">As at period end · reporting currency · FS lines · cash auto-detected</div>';
   ordered.filter(g => g.section === 'assets' && (g.lines.length || Math.abs(g.total) >= 0.001)).forEach(g => {
@@ -30191,25 +30222,28 @@ function renderBooksBalance() {
   });
   if (Math.abs(currentEarnings) >= 0.02) html += row('Current year profit / (loss)', currentEarnings, false, null);
   if (Math.abs(balancingRE) >= 0.02) {
-    html += row('Retained earnings (balancing figure)', balancingRE, false, '3200');
-    html += '<p class="section-sub">Plug so Assets = Liabilities + Equity. Post opening equity / retained earnings to clear this.</p>';
+    html += row('Unreconciled balance difference', balancingRE, false, null);
+    html += '<p class="section-sub">Assets and liabilities plus equity differ. Review account mappings and journals; no balancing entry assumed.</p>';
   }
   html += row('Total equity', equityT, true, null);
   html += row('Liabilities + equity', liabT + equityT, true, null);
   el.innerHTML = html;
+  booksStatementFinish(el,scope,()=>renderBooksBalance(),!!target);
   el.querySelectorAll('[data-gl-drill]').forEach(btn => {
     btn.addEventListener('click', () => drillToLedger(btn.getAttribute('data-gl-drill')));
   });
 }
 
-function renderBooksCashflow() {
-  const el = document.getElementById('booksCashflow');
+function renderBooksCashflow(target) {
+  const el = target || document.getElementById('booksCashflow');
   if (!el) return;
   ensureBooksDb();
-  if (!booksFunctionalReportReady(el, db.journals)) return;
+  const scope = booksStatementScope((db.journals || []).filter(j=>!booksDateRange().to || booksDateOnly(j.date || j.entry_date)<=booksDateRange().to));
+  if (!scope.ready) { booksFunctionalReportReady(el, (db.journals || []).filter(j=>!booksDateRange().to || booksDateOnly(j.date || j.entry_date)<=booksDateRange().to)); if(!target)booksStatementControls(el,scope,()=>renderBooksCashflow()); return; }
+  const fmt = n => money(n, scope.currency);
   ensureBooksDb();
   const range = booksDateRange();
-  const act = periodActivity();
+  const act = periodActivity(scope.rows.filter(j=>journalInDateRange(j,booksDateRange())));
   const day = (val) => (typeof booksDateOnly === 'function' ? booksDateOnly(val) : String(val || '').slice(0, 10));
 
   // Net profit from P&L activity (period journals only)
@@ -30228,7 +30262,7 @@ function renderBooksCashflow() {
     const bal = {};
     getCoa().forEach(a => { bal[a.id] = 0; });
     const cut = cutExclusive ? day(cutExclusive) : null;
-    (db.journals || []).forEach(j => {
+    scope.rows.forEach(j => {
       const d = day(j.date || j.entry_date);
       if (!d) return; // skip undated in balance roll-forward
       if (cut && d >= cut) return;
@@ -30254,7 +30288,7 @@ function renderBooksCashflow() {
       endCut = day(range.to);
     }
   }
-  const balStart = balancesAsOf(startCut);
+  const balStart = startCut ? balancesAsOf(startCut) : {};
   const balEnd = balancesAsOf(endCut);
 
   function isCashAcct(a) {
@@ -30337,18 +30371,18 @@ function renderBooksCashflow() {
   const row = (name, amt, bold) =>
     '<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);' +
     (bold ? 'font-weight:700' : '') + '"><span>' + name + '</span><span style="font-variant-numeric:tabular-nums;white-space:nowrap">' +
-    money(amt) + '</span></div>';
+    fmt(amt) + '</span></div>';
 
   let html = '<div style="font-size:12px;color:var(--muted);margin-bottom:10px">Indirect method · ' +
     periodLabel + ' · reporting currency</div>';
 
   // Cash position strip
   html += '<div class="cards" style="margin:0 0 16px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">';
-  html += '<div class="card"><small>Opening cash</small><b>' + money(openingCash) + '</b><span class="mini">' +
+  html += '<div class="card"><small>Opening cash</small><b>' + fmt(openingCash) + '</b><span class="mini">' +
     (range.from ? ('as of ' + range.from) : 'start of books') + '</span></div>';
   html += '<div class="card"><small>Net change</small><b style="color:' +
-    (netChange >= 0 ? 'var(--green)' : 'var(--red)') + '">' + money(netChange) + '</b><span class="mini">From activities</span></div>';
-  html += '<div class="card card-accent"><small>Closing cash</small><b>' + money(closingCash) + '</b><span class="mini">' +
+    (netChange >= 0 ? 'var(--green)' : 'var(--red)') + '">' + fmt(netChange) + '</b><span class="mini">From activities</span></div>';
+  html += '<div class="card card-accent"><small>Closing cash</small><b>' + fmt(closingCash) + '</b><span class="mini">' +
     (range.to ? ('through ' + range.to) : 'to date') + '</span></div>';
   html += '</div>';
 
@@ -30379,18 +30413,19 @@ function renderBooksCashflow() {
       html += '<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;font-size:12px;border-bottom:1px solid var(--line)">' +
         '<span>' + d.name + '</span>' +
         '<span style="font-variant-numeric:tabular-nums;color:var(--muted)">' +
-        money(d.open) + ' → ' + money(d.close) + '</span></div>';
+        fmt(d.open) + ' → ' + fmt(d.close) + '</span></div>';
     });
   }
 
   const bridge = Math.round((netChange - cashChange) * 100) / 100;
   if (Math.abs(bridge) > 1) {
-    html += '<p class="section-sub" style="margin-top:12px;color:var(--muted)">Bridge difference ' + money(bridge) +
+    html += '<p class="section-sub" style="margin-top:12px;color:var(--muted)">Bridge difference ' + fmt(bridge) +
       ' — often non-cash equity, mistagged COA <code>cfSection</code>, or journals outside the period tags. Check Settings → Chart of accounts.</p>';
   } else {
     html += '<p class="section-sub" style="margin-top:12px">Activities reconcile to ledger cash change.</p>';
   }
   el.innerHTML = html;
+  booksStatementFinish(el,scope,()=>renderBooksCashflow(),!!target);
 }
 
 
@@ -33770,7 +33805,7 @@ function renderBooksTrial() {
   const el = document.getElementById('booksTrial');
   if (!el) return;
   ensureBooksDb();
-  if (!booksFunctionalReportReady(el, db.journals)) { renderNativeTrial(el); return; }
+  if (booksStatementBasis === 'native' || !booksFunctionalReportReady(el, db.journals)) { el.textContent = 'Transaction currency trial balance'; renderNativeTrial(el); return; }
   const bal = accountBalances(null);
   let dr = 0, cr = 0;
   const rows = getCoa().map(a => {
@@ -36046,6 +36081,19 @@ function booksReportPeriodLabel() {
 
 function buildBooksReportHtml(kind) {
   ensureBooksDb();
+  if (['pnl','balance','cashflow','all','trial'].includes(kind)) {
+    const kinds=kind==='all'?['pnl','balance','cashflow','trial']:[kind];
+    const titles={pnl:'Profit & Loss',balance:'Balance Sheet',cashflow:'Cash Flow',trial:'Trial Balance'};
+    const renderers={pnl:renderBooksPnl,balance:renderBooksBalance,cashflow:renderBooksCashflow};
+    const host=document.createElement('div');host.style.cssText='font-family:Arial;color:#111;background:#fff;--line:#ddd;--muted:#555';
+    const heading=document.createElement('h2');heading.textContent=db.profile.name||'Business';host.append(heading);
+    for(const k of kinds){const h=document.createElement('h3');h.textContent=titles[k];host.append(h);const panel=document.createElement('div');host.append(panel);
+      if(k==='trial'){const scope=booksStatementScope(db.journals);if(!scope.ready){panel.textContent='Trial balance unavailable on functional basis. Select transaction currency.';continue;}const note=document.createElement('p');note.textContent=booksStatementNotice(scope);panel.append(note);const table=document.createElement('table');table.style.width='100%';const add=vs=>{const r=table.insertRow();vs.forEach(v=>r.insertCell().textContent=v);};add(['Account','Debit','Credit']);const map=new Map();for(const j of scope.rows)for(const l of j.lines||[])map.set(l.accountId,(map.get(l.accountId)||0)+Number(l.debit||0)-Number(l.credit||0));let dr=0,cr=0;for(const [id,n] of map){dr+=Math.max(n,0);cr+=Math.max(-n,0);add([id,money(Math.max(n,0),scope.currency),money(Math.max(-n,0),scope.currency)]);}add(['Total',money(dr,scope.currency),money(cr,scope.currency)]);panel.append(table);}
+      else renderers[k](panel);
+    }
+    return {title:kind==='all'?'Financial reports pack':titles[kind],filename:'invoicedey-'+kind+'-'+(booksStatementCurrency||booksFxBase())+'.pdf',html:host.outerHTML};
+  }
+
   const biz = db.profile.name || 'Business';
   const logo = db.profile.logo || '';
   const period = booksReportPeriodLabel();
