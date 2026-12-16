@@ -32055,7 +32055,7 @@ function openPayBillModal(billId, opts) {
     m.className = 'modalback';
     m.id = 'payBillModal';
     m.innerHTML =
-      '<div class="modal" style="max-width:480px;max-height:90vh;overflow:auto">' +
+      '<div class="modal" style="width:min(760px,95vw);max-width:760px;max-height:90vh;overflow:auto">' +
       '<h2 style="margin:0 0 6px">Post payment</h2>' +
       '<p class="section-sub" id="payBillSub" style="margin:0 0 12px">Clears accounts payable into the bank/cash account you choose.</p>' +
       '<div id="payBillMeta" style="font-size:13px;margin-bottom:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)"></div>' +
@@ -32075,22 +32075,26 @@ function openPayBillModal(billId, opts) {
     document.getElementById('payBillCancel')?.addEventListener('click', closePayBillModal);
     document.getElementById('payBillConfirm')?.addEventListener('click', () => {
       const id = m.dataset.billId;
+      const bill = (db.bills || []).find(b => b.id === id);
+      if (!bill) return toast("Bill not found");
       const accountId = document.getElementById('payBillAccount')?.value || '';
       const date = document.getElementById('payBillDate')?.value || today;
       const amount = Number(document.getElementById('payBillAmount')?.value || 0);
-      closePayBillModal();
+      if (!accountId || bankAccountCurrency(accountId) !== booksCurrencyCode(bill.currency)) { toast("Select a payment account configured in " + bill.currency); return; }
+      const before = billBalanceDue(bill);
       paySupplierBill(id, { accountId, date, amount });
+      if (billBalanceDue(bill) < before) closePayBillModal();
     });
   }
   m.dataset.billId = billId;
-  const banks = typeof listPayFromAccounts === 'function' ? listPayFromAccounts() : [];
+  const banks = (typeof listPayFromAccounts === 'function' ? listPayFromAccounts() : []).filter(a => bankAccountCurrency(a.id) === booksCurrencyCode(bill.currency));
   const prefer = opts.accountId || bill.payFromAccountId || (banks[0] && banks[0].id) || '1000';
   const sel = document.getElementById('payBillAccount');
   if (sel) {
     sel.innerHTML = banks.map(a =>
       '<option value="' + a.id + '"' + (String(a.id) === String(prefer) ? ' selected' : '') + '>' +
-      a.id + ' · ' + String(a.name || '').replace(/</g, '') + '</option>'
-    ).join('') || '<option value="1000">1000 · Cash</option>';
+      a.id + ' · ' + String(a.name || '').replace(/</g, '') + ' · ' + bill.currency + '</option>'
+    ).join('') || '<option value="">No compatible account — configure in Banking</option>';
   }
   const dateEl = document.getElementById('payBillDate');
   if (dateEl) dateEl.value = typeof today === 'string' ? today : new Date().toISOString().slice(0, 10);
@@ -32214,6 +32218,7 @@ function paySupplierBill(billId, opts) {
     const banks = typeof listPayFromAccounts === 'function' ? listPayFromAccounts() : [];
     bankId = (banks[0] && banks[0].id) || '1000';
   }
+  if (bankAccountCurrency(bankId) !== booksCurrencyCode(bill.currency)) { toast('Select a payment account configured in ' + bill.currency); return; }
   const payDate = opts.date || (typeof today === 'string' ? today : new Date().toISOString().slice(0, 10));
   const payId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now());
   const key = 'billpay:' + bill.id + ':' + payId;
