@@ -6497,7 +6497,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
               <label>Bank / cash account</label>
               <select id="bankTxAccount" style="min-width:200px"></select>
             </div>
-            <button type="button" class="button small" id="bankTxAddAccount" title="Add a bank account to the chart">+ Bank account</button>
+            <button type="button" class="button small" id="bankTxAddAccount" title="Add a bank account to the chart">+ Bank account</button><button type="button" class="button small" onclick="openBankCurrencyModal(document.getElementById('bankTxAccount').value)">Configure currency</button>
             <div class="field" style="margin:0">
               <label>Import CSV</label>
               <input id="bankTxCsvFile" type="file" accept=".csv,text/csv,.txt,text/plain">
@@ -7428,6 +7428,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 
 
 <!-- AR desk modals (modalback = centered overlay, same as rest of app) -->
+<div class="modalback" id="bankCurrencyModal" style="z-index:10000"><div class="modal" style="max-width:640px"><h2>Bank / cash account</h2><p class="section-sub">Configure the native currency of a ledger account. Historical entries are not converted.</p><div class="field"><label>Ledger code</label><input id="bankCfgCode"></div><div class="field"><label>Account name</label><input id="bankCfgName"></div><div class="field"><label>Account currency</label><select id="bankCfgCurrency"></select></div><p id="bankCfgHint" class="section-sub"></p><div style="display:flex;justify-content:flex-end;gap:8px"><button class="button" onclick="hideModal('bankCurrencyModal')">Cancel</button><button class="button primary" id="bankCfgSave" onclick="saveBankCurrencyModal()">Save account</button></div></div></div>
 <div class="modalback" id="arReceiveModal">
   <div class="modal" style="max-width:560px;max-height:90vh;overflow:auto">
     <h2 id="arReceiveTitle">Receive payment</h2>
@@ -7450,7 +7451,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     </div>
     <div class="field">
       <label>Deposit to</label>
-      <select id="arRecvDeposit" class="searchable" data-searchable="1"></select>
+      <select id="arRecvDeposit"></select><button type="button" class="button small" onclick="openBankCurrencyModal(null,document.getElementById('arRecvCurrency').value)">Add compatible bank / cash account</button>
     </div>
     <div class="field">
       <label>Note / reference</label>
@@ -34450,6 +34451,7 @@ function openArReceivePaymentModal(prefill) {
 }
 
 function updateArRecvAllocSummary() {
+ refreshReceiptBankChoices();
   const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value), base=booksFxBase();
   const box=document.getElementById('arReceiptFxBox'), input=document.getElementById('arReceiptFxRate');
   if(box && input){box.hidden=!(cur&&base&&cur!==base);const date=document.getElementById('arRecvDate')?.value;const key=cur+':'+date;if(input.dataset.key!==key){input.dataset.key=key;input.value=booksFxRate(cur,date)?.rate||'';document.getElementById('arReceiptFxConfirm').checked=false;}const rate=Number(input.value);document.getElementById('arReceiptFxHint').textContent=base+' per '+cur+' · Functional receipt: '+(rate>0?money(Number(document.getElementById('arRecvAmount')?.value||0)*rate,base):'Enter rate');}
@@ -34474,7 +34476,7 @@ function submitArReceivePayment() {
   const clientId = document.getElementById('arRecvClient')?.value;
   const amount = Number(document.getElementById('arRecvAmount')?.value) || 0;
   const date = document.getElementById('arRecvDate')?.value || today;
-  const depositId = document.getElementById('arRecvDeposit')?.value || defaultCashAccountId() || '1000';
+  const depositId = document.getElementById('arRecvDeposit')?.value; if(!depositId)return toast('Select a compatible deposit account or add one');
   const note = (document.getElementById('arRecvNote')?.value || '').trim();
   if (!clientId) { toast('Select a customer'); return; }
   if (!(amount > 0)) { toast('Enter amount received'); return; }
@@ -36973,12 +36975,37 @@ function bankNativeBalance(id, date, clearedOnly=false) {
  return (db.journals||[]).reduce((sum,j)=>sum+(j.currency===cur && (!date||j.date<=date)?(j.lines||[]).filter(l=>l.accountId===id && (!clearedOnly||db.clearedJournalLines[reconKey(j.id,l.accountId,l.debit,l.credit)])).reduce((v,l)=>v+Number(l.debit||0)-Number(l.credit||0),0):0),0);
 }
 function configureBankCurrency(id) {
- console.info("InvoiceDey 7B.5.3: strict bank posting validation", id);
- const existing=bankAccountCurrency(id); if(existing) return existing;
- if((db.journals||[]).some(j=>(j.lines||[]).some(l=>l.accountId===id))) {toast('Bank account has mixed or unknown journal currencies; reconcile historical data first');return null;}
- const cur=booksCurrencyCode(prompt('Currency of this bank account (ISO code)',db.profile.reporting||'NGN')); if(!cur)return null;
- db.booksSettings.bankCurrencies ||= {}; db.booksSettings.bankCurrencies[id]=cur; save(); return cur;
+ const existing=bankAccountCurrency(id); if(existing)return existing;
+ openBankCurrencyModal(id); return null;
 }
+let bankCfgExisting=null, bankCfgBusy=false, bankCfgRevision=0;
+function openBankCurrencyModal(id, preferred) {
+ ensureBooksDb(); if(typeof canManageBooksSettings==='function'&&!canManageBooksSettings())return toast('Permission required');
+ const a=id?getCoa().find(x=>x.id===id):null; if(id&&(!a||a.type!=='asset'))return toast('Select an asset ledger account');
+ bankCfgExisting=id||null;
+ const code=document.getElementById('bankCfgCode'), name=document.getElementById('bankCfgName'), cur=document.getElementById('bankCfgCurrency');
+ code.value=id||''; code.readOnly=!!id; name.value=a?.name||''; name.readOnly=!!id;
+ const codes=typeof Intl.supportedValuesOf==='function'?Intl.supportedValuesOf('currency'):'NGN USD GBP EUR CAD ZAR GHS KES JPY CHF AUD CNY INR AED'.split(' ');
+ cur.replaceChildren(...codes.map(c=>new Option(c,c))); cur.value=bankAccountCurrency(id)||booksCurrencyCode(preferred)||booksFxBase()||'NGN';
+ document.getElementById('bankCfgHint').textContent='Existing journal and bank feed currencies must agree with this selection.';
+ document.getElementById('bankCurrencyModal').classList.add('show');
+}
+async function saveBankCurrencyModal(){
+ if(bankCfgBusy)return; if(typeof canManageBooksSettings==='function'&&!canManageBooksSettings())return toast('Permission required');
+ const id=document.getElementById('bankCfgCode').value.trim(), name=document.getElementById('bankCfgName').value.trim(), cur=booksCurrencyCode(document.getElementById('bankCfgCurrency').value), hint=document.getElementById('bankCfgHint');
+ if(!/^[A-Za-z0-9_.-]+$/.test(id)||!name||!cur)return hint.textContent='Enter a valid ledger code, name and currency.';
+ if(!bankCfgExisting&&getCoa().some(a=>a.id===id))return hint.textContent='Ledger code already exists. Select it in Banking and configure currency.';
+ if(Object.values(db.booksSettings.controlAccounts||{}).includes(id))return hint.textContent='Choose a separate bank / cash ledger, not an accounting control account.';
+ const history=[...(db.journals||[]).filter(j=>(j.lines||[]).some(l=>l.accountId===id)),...(db.bankTransactions||[]).filter(t=>t.accountId===id)];
+ if(history.some(j=>booksCurrencyCode(j.currency)!==cur))return hint.textContent='Historical currencies conflict. Review history or create a new ledger.';
+ bankCfgBusy=true;bankCfgRevision++; const btn=document.getElementById('bankCfgSave');btn.disabled=true;
+ try{db.booksSettings.bankCurrencies||={};db.booksSettings.bankCurrencies[id]=cur;
+ if(!bankCfgExisting){db.coaExtra||=[];db.coaExtra.push({id,name,type:'asset',fsLine:'cash_and_equivalents'});bankCfgExisting=id;}
+ db.booksSettings.lastBankAccountId=id;save(); if(cloud.client&&cloud.user)await pushCoaSettingsToCloud();
+ hideModal('bankCurrencyModal');renderBankTransactions();const sel=document.getElementById('bankTxAccount');if(sel)sel.value=id;renderBankTransactions();refreshReceiptBankChoices();toast('Bank account saved · '+cur);
+ }catch(e){hint.textContent='Saved locally; cloud sync failed. Retry save: '+String(e.message||e);}finally{bankCfgBusy=false;btn.disabled=false;}
+}
+function refreshReceiptBankChoices(){const sel=document.getElementById('arRecvDeposit');if(!sel)return;const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value), prev=sel.value;const accounts=getCoa().filter(a=>a.type==='asset'&&!a.archived&&bankAccountCurrency(a.id)===cur&&(db.booksSettings.bankCurrencies?.[a.id]||a.fsLine==='cash_and_equivalents'||/cash|bank/i.test(a.name)));sel.replaceChildren(new Option(accounts.length?'Select deposit account':'No compatible account — add one',''),...accounts.map(a=>new Option(a.id+' · '+a.name+' · '+cur,a.id)));if(accounts.some(a=>a.id===prev))sel.value=prev;else if(accounts.length===1)sel.value=accounts[0].id;}
 function clearedBalanceForAccount(accountId) {
   return bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today,true);
 }
@@ -38494,6 +38521,7 @@ async function pushCoaSettingsToCloud(organizationId) {
   const overrides = db.coaOverrides && typeof db.coaOverrides === 'object' ? db.coaOverrides : {};
   const controls = {...((db.booksSettings && db.booksSettings.controlAccounts) || {})};
   const settingsSlice = {
+    bankCurrencies: db.booksSettings?.bankCurrencies || {},
     functionalCurrency: db.booksSettings?.functionalCurrency || null,
     fxRates: db.booksSettings?.fxRates || [],
     periodLockedThrough: (db.booksSettings && db.booksSettings.periodLockedThrough) || null,
@@ -38526,7 +38554,7 @@ async function pushCoaSettingsToCloud(organizationId) {
  * Cloud wins on conflict for the same account code (org source of truth).
  */
 async function pullCoaSettingsFromCloud(organizationId) {
-  const configRevision=accountingConfigRevision;
+  const configRevision=accountingConfigRevision; const bankRevision=bankCfgRevision;
   if (!cloud.client || !cloud.user) return;
   ensureBooksDb();
   organizationId = organizationId || (await ensureCloudOrganization());
@@ -38603,6 +38631,7 @@ async function pullCoaSettingsFromCloud(organizationId) {
   if (data.books_settings && typeof data.books_settings === 'object') {
     if (!db.booksSettings) db.booksSettings = {};
     const bs = data.books_settings;
+    if(!bankCfgBusy && bankRevision===bankCfgRevision && bs.bankCurrencies && typeof bs.bankCurrencies==='object'){const merged={...db.booksSettings.bankCurrencies,...bs.bankCurrencies};if(JSON.stringify(merged)!==JSON.stringify(db.booksSettings.bankCurrencies)){db.booksSettings.bankCurrencies=merged;changed=true;}}
     if (booksCurrencyCode(bs.functionalCurrency) && !db.booksSettings.functionalCurrency) { db.booksSettings.functionalCurrency = bs.functionalCurrency; changed = true; }
     if (Array.isArray(bs.fxRates)) { const rows = db.booksSettings.fxRates || (db.booksSettings.fxRates = []); for (const x of bs.fxRates) { if (!rows.some(y=>y.currency===x.currency && y.base===x.base && y.date===x.date)) { rows.push(x); changed=true; } } }
     if (bs.periodLockedThrough != null && db.booksSettings.periodLockedThrough !== bs.periodLockedThrough) {
@@ -39786,27 +39815,7 @@ function excludeSelectedBankRulesReview() {
   toast('Excluded ' + n + ' line(s)');
 }
 
-function promptAddBankAccount() {
-  ensureBooksDb();
-  const code = (prompt('New bank account code (e.g. 1010)', '1010') || '').trim();
-  if (!code) return;
-  if (getCoa().some(a => a.id === code)) {
-    toast('Account code already exists — select it from the list');
-    const sel = document.getElementById('bankTxAccount');
-    if (sel) { sel.value = code; sel.dispatchEvent(new Event('change')); }
-    return;
-  }
-  const name = (prompt('Account name (e.g. Moniepoint Business)', 'Bank account') || '').trim() || 'Bank account';
-  db.coaExtra = db.coaExtra || [];
-  db.coaExtra.push({ id: code, name, type: 'asset' });
-  if (!db.booksSettings) db.booksSettings = {};
-  db.booksSettings.lastBankAccountId = code;
-  save();
-  toast('Added ' + code + ' · ' + name);
-  renderBankTransactions();
-  const sel = document.getElementById('bankTxAccount');
-  if (sel) sel.value = code;
-}
+function promptAddBankAccount(){openBankCurrencyModal(null);}
 
 /** Bulk journal import: CSV columns Date, Memo, Account, Debit, Credit
  *  Rows with the same Date+Memo are grouped into one balanced journal. */
@@ -42191,7 +42200,7 @@ function renderBankTransactions() {
   if (accSel) {
     const saved = (db.booksSettings && db.booksSettings.lastBankAccountId) || '';
     const cur = accSel.value || saved || '1000';
-    accSel.innerHTML = banks.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${a.id} · ${a.name}</option>`).join('');
+    accSel.innerHTML = banks.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${a.id} · ${a.name} · ${bankAccountCurrency(a.id)||'Unconfigured / review'}</option>`).join('');
     if (!accSel.value && banks.length) accSel.value = banks[0].id;
     if (!accSel.dataset.bound) {
       accSel.dataset.bound = '1';
