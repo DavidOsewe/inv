@@ -5062,6 +5062,7 @@ body:has(.modalback.show) .notif-panel {
   #editor .preview-rail-heading { margin-top: 4px; }
 }
 
+#approvalDetailModal .tr-review{width:min(1100px,96vw);max-width:1100px;max-height:92vh;padding:0;display:flex;flex-direction:column;overflow:hidden;border-radius:16px}#approvalDetailModal [hidden]{display:none!important}#approvalDetailModal .tr-review-foot:empty{display:none}#approvalDetailModal .tr-steps{overflow-x:auto}#approvalDetailModal .tr-step{min-width:72px}#approvalDetailModal .tr-panel{min-width:0}#approvalDetailModal .tr-route{overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="/assets/css/brand-system.css">
 
@@ -16557,6 +16558,7 @@ function apprChainDetailHtml(entity) {
 
 function openApprovalDetail(kind, id) {
   if (kind === 'transfer') { openTransferDetailModal(id); return; }
+  if (kind === 'purchase') { openPurchaseDetailModal(id); return; }
   let entity = null;
   if (kind === 'bill') entity = (db.bills || []).find(b => b.id === id);
   else if (kind === 'cash') entity = (db.cashEntries || []).find(c => c.id === id);
@@ -16569,12 +16571,12 @@ function openApprovalDetail(kind, id) {
     m = document.createElement('div');
     m.className = 'modalback';
     m.id = 'approvalDetailModal';
-    m.innerHTML = '<div class="modal" style="max-width:560px">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">' +
-      '<h2 style="margin:0" id="approvalDetailTitle">Request</h2>' +
+    m.innerHTML = '<div class="modal tr-review" role="dialog" aria-modal="true" aria-labelledby="approvalDetailTitle">' +
+      '<div class="tr-review-head">' +
+      '<div><small>APPROVAL WORKSPACE</small><h2 id="approvalDetailTitle">Request</h2></div>' +
       '<button type="button" class="button small" id="approvalDetailClose">Close</button></div>' +
-      '<div id="approvalDetailBody" style="margin-top:12px"></div>' +
-      '<div class="buttons" style="margin-top:16px;justify-content:flex-end" id="approvalDetailActions"></div></div>';
+      '<div id="approvalDetailBody" class="tr-review-body"></div>' +
+      '<div class="tr-review-foot" style="justify-content:flex-end" id="approvalDetailActions"></div></div>';
     document.body.appendChild(m);
     m.addEventListener('click', (e) => { if (e.target === m) { m.classList.remove('show'); m.style.display = ''; } });
     document.getElementById('approvalDetailClose')?.addEventListener('click', () => {
@@ -16591,21 +16593,18 @@ function openApprovalDetail(kind, id) {
   if (title) title.textContent = label;
   const docs = apprEntityDocs(entity);
   const amt = entity.amount != null ? (typeof money === 'function' ? money(entity.amount, entity.currency) : entity.amount) : '';
-  let html = '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">' +
-    apprStatusBadge(entity.status) +
-    (amt ? '<b>' + amt + '</b>' : '') + '</div>';
-  html += '<p class="section-sub" style="margin:8px 0">' + String(kind).toUpperCase() +
-    (entity.date ? (' · ' + entity.date) : '') +
-    (entity.note && kind !== 'cash' ? (' · ' + String(entity.note).replace(/</g, '')) : '') + '</p>';
-  html += apprChainDetailHtml(entity);
-  html += expenseChainProgressHtml(entity);
-  if (docs.length) {
-    html += '<div style="margin-top:14px"><div style="font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Supporting documents</div>' +
-      supportingDocsHtml(docs, true) + '</div>';
-  } else {
-    html += '<p class="section-sub" style="margin-top:12px">No supporting documents attached.</p>';
+  const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const chainHtml = apprChainDetailHtml(entity);
+  const chain = entity.approval_chain || [];
+  const idx = Number(entity.approval_level_index || 0);
+  const terminal = ['open','posted','paid','approved'].includes(entity.status);
+  const steps = [{label:'Submitted',state:'done'}, ...chain.map((l,i)=>({label:l.label || `Level ${i+1}`,state:entity.status==='rejected' && i===idx?'stopped':l.status==='approved'||i<idx||terminal?'done':i===idx?'active':'waiting'}))];
+  const timeline = steps.map((l,i)=>`<div class="tr-step ${l.state}"><span class="tr-step-marker">${l.state==='done'?'✓':l.state==='stopped'?'×':i+1}</span><span class="tr-step-name">${esc(l.label)}</span><small>${({done:'Complete',active:'In progress',waiting:'Pending',stopped:'Rejected'})[l.state]}</small></div>`).join('');
+  const html = `<div class="tr-route"><div><small>${kind==='bill'?'Supplier bill':'Cash expense'}</small><strong>${esc(label)}</strong><small>${esc(entity.date || 'Date not recorded')}</small></div><div style="text-align:right"><small>Request amount</small><strong>${esc(amt || 'Not recorded')}</strong>${apprStatusBadge(entity.status)}</div></div>${chain.length?`<div class="tr-steps">${timeline}</div>`:''}<div class="tr-tabs" role="tablist">${['Overview','Documents'].map((l,i)=>`<button type="button" class="button small" role="tab" aria-selected="${i===0}" data-ad-tab="${i}">${l}${i===1?' ('+docs.length+')':''}</button>`).join('')}</div><div data-ad-panel="0"><div class="tr-layout"><section class="tr-panel"><h3>Request details</h3><small>Business justification</small><p>${esc(entity.note || 'No justification recorded')}</p><small>Supporting documents</small><p>${docs.length} attached</p></section><aside class="tr-panel"><h3>Authorization</h3>${chainHtml}</aside></div></div><div data-ad-panel="1" hidden><section class="tr-panel"><h3>Supporting documents</h3>${docs.length?supportingDocsHtml(docs,true):'<p>No supporting documents attached.</p>'}</section></div>`;
+  if (body) {
+    body.innerHTML=html;
+    body.querySelectorAll('[data-ad-tab]').forEach(btn=>btn.onclick=()=>{body.querySelectorAll('[data-ad-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===btn)));body.querySelectorAll('[data-ad-panel]').forEach(p=>p.hidden=p.dataset.adPanel!==btn.dataset.adTab);});
   }
-  if (body) body.innerHTML = html;
   // Bind doc open buttons
   if (body) {
     try { bindAuditDocButtons(body, docs); } catch (_) {
