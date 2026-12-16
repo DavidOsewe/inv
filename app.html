@@ -7452,7 +7452,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     </div>
     <div class="field">
       <label>Deposit to</label>
-      <select id="arRecvDeposit"></select><button type="button" class="button small" onclick="openBankCurrencyModal(null,document.getElementById('arRecvCurrency').value)">Add compatible bank / cash account</button>
+      <select id="arRecvDeposit"></select><button type="button" class="button small" onclick="openBankCurrencyModal(null,document.getElementById('arRecvCurrency').value)">Add compatible bank / cash account</button><div style="display:flex;gap:8px;margin-top:8px;align-items:center"><select id="arRecvExistingConfig" aria-label="Existing bank or cash ledger"></select><button type="button" class="button small" onclick="configureReceiptExistingAccount()">Configure existing</button></div>
     </div>
     <div class="field">
       <label>Note / reference</label>
@@ -8436,7 +8436,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" style="z-index:2147483647;filter:none;backdrop-filter:none;max-width:min(480px,calc(100vw - 32px));white-space:normal"></div>
 
 
 <script>
@@ -11728,11 +11728,12 @@ function toast(msg, opts) {
   if (toast._last === msg && Date.now() - (toast._at || 0) < 1200) return;
   toast._last = msg;
   toast._at = Date.now();
+  document.body.appendChild(el);
   el.textContent = msg;
   if (msg.startsWith('Conflicting control accounts:')) { const b=document.createElement('button'); b.type='button'; b.textContent='Open accounting controls'; b.style.cssText='display:block;margin-top:8px;color:inherit;text-decoration:underline;cursor:pointer;background:none;border:0;font:inherit'; b.onclick=()=>{el.classList.remove('show');closeArModals();switchTo('books');setBooksPage('setup','controls');};el.append(b);opts={...opts,ms:15000}; }
   el.classList.add('show');
   clearTimeout(toast._t);
-  const ms = (opts && opts.ms) || (msg.length > 80 ? 3200 : 2200);
+  const ms = (opts && opts.ms) || (msg.length > 80 ? 6500 : 4000);
   toast._t = setTimeout(() => el.classList.remove('show'), ms);
 }
 function status(i) {
@@ -32080,14 +32081,14 @@ function openPayBillModal(billId, opts) {
       const accountId = document.getElementById('payBillAccount')?.value || '';
       const date = document.getElementById('payBillDate')?.value || today;
       const amount = Number(document.getElementById('payBillAmount')?.value || 0);
-      if (!accountId || bankAccountCurrency(accountId) !== booksCurrencyCode(bill.currency)) { toast("Select a payment account configured in " + bill.currency); return; }
+      if (!accountId || settlementBankCurrency(settlementBankCandidates().find(a=>String(a.id)===String(accountId))||{}) !== booksCurrencyCode(bill.currency)) { toast("Select a payment account configured in " + bill.currency); return; }
       const before = billBalanceDue(bill);
       paySupplierBill(id, { accountId, date, amount });
       if (billBalanceDue(bill) < before) closePayBillModal();
     });
   }
   m.dataset.billId = billId;
-  const banks = (typeof listPayFromAccounts === 'function' ? listPayFromAccounts() : []).filter(a => bankAccountCurrency(a.id) === booksCurrencyCode(bill.currency));
+  const banks = settlementBankCandidates().filter(a => settlementBankCurrency(a) === booksCurrencyCode(bill.currency));
   const prefer = opts.accountId || bill.payFromAccountId || (banks[0] && banks[0].id) || '1000';
   const sel = document.getElementById('payBillAccount');
   if (sel) {
@@ -34532,6 +34533,7 @@ function submitArReceivePayment() {
   if (selectedCurrencies.length>1 || (selectedCurrencies.length && !selectedCurrencies[0])) { toast("Invalid or mixed invoice currencies"); return; }
   const receiptCurrency = String(selectedCurrencies[0] || document.getElementById("arRecvCurrency")?.value || "").trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(receiptCurrency) || receiptCurrency === "XXX") { toast("Enter actual receipt currency"); return; }
+  const depositAccount=settlementBankCandidates().find(a=>String(a.id)===String(depositId));if(!depositAccount||settlementBankCurrency(depositAccount)!==receiptCurrency)return toast('Select a bank or cash ledger compatible with '+receiptCurrency);
   const allocations = [];
   let currencyMismatch = false;
   let allocSum = 0;
@@ -37050,7 +37052,12 @@ async function saveBankCurrencyModal(){
  hideModal('bankCurrencyModal');renderBankTransactions();const sel=document.getElementById('bankTxAccount');if(sel)sel.value=id;renderBankTransactions();refreshReceiptBankChoices();toast('Bank account saved · '+cur);
  }catch(e){hint.textContent='Saved locally; cloud sync failed. Retry save: '+String(e.message||e);}finally{bankCfgBusy=false;btn.disabled=false;}
 }
-function refreshReceiptBankChoices(){const sel=document.getElementById('arRecvDeposit');if(!sel)return;const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value), prev=sel.value;const accounts=getCoa().filter(a=>a.type==='asset'&&!a.archived&&bankAccountCurrency(a.id)===cur&&(db.booksSettings.bankCurrencies?.[a.id]||a.fsLine==='cash_and_equivalents'||/cash|bank/i.test(a.name)));sel.replaceChildren(new Option(accounts.length?'Select deposit account':'No compatible account — add one',''),...accounts.map(a=>new Option(a.id+' · '+a.name+' · '+cur,a.id)));if(accounts.some(a=>a.id===prev))sel.value=prev;else if(accounts.length===1)sel.value=accounts[0].id;}
+function settlementBankCandidates(){return getCoa().filter(a=>a.type==='asset'&&!a.archived&&(isCashEquivalentAccount(a)||!!db.booksSettings?.bankCurrencies?.[a.id]));}
+function settlementBankCurrency(a){if(!a?.id)return null;const known=bankAccountCurrency(a.id);if(known)return known;const configured=db.booksSettings?.bankCurrencies?.[a.id];const history=(db.journals||[]).some(j=>(j.lines||[]).some(l=>String(l.accountId)===String(a.id)));if(!configured&&!history)return booksFxBase();return null;}
+function refreshReceiptBankChoices(){refreshReceiptExistingAccounts();const sel=document.getElementById('arRecvDeposit');if(!sel)return;const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value),prev=sel.value;const accounts=settlementBankCandidates();const eligible=accounts.filter(a=>settlementBankCurrency(a)===cur);sel.replaceChildren(new Option(eligible.length?'Select deposit account':'Select or configure an existing account',''));for(const a of accounts){const c=settlementBankCurrency(a);const o=new Option(a.id+' · '+a.name+' · '+(c||'Currency review required'),a.id);o.disabled=c!==cur;sel.add(o);}if(eligible.some(a=>String(a.id)===prev))sel.value=prev;else if(eligible.length===1)sel.value=eligible[0].id;}
+function configureReceiptExistingAccount(){const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value);const sel=document.getElementById('arRecvExistingConfig');if(sel?.value)openBankCurrencyModal(sel.value,cur);else toast('Select an existing bank or cash ledger to configure');}
+function refreshReceiptExistingAccounts(){const sel=document.getElementById('arRecvExistingConfig');if(!sel)return;const prev=sel.value;sel.replaceChildren(new Option('Choose existing bank / cash ledger',''),...settlementBankCandidates().map(a=>new Option(a.id+' · '+a.name,a.id)));if([...sel.options].some(o=>o.value===prev))sel.value=prev;}
+
 function clearedBalanceForAccount(accountId) {
   return bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today,true);
 }
