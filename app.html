@@ -15167,7 +15167,9 @@ function getExpenseMatrixLevels() {
 }
 
 /** Levels required for this amount (Odoo: amount ≥ level.min_amount). */
-function expenseLevelsForAmount(amount) {
+function expenseLevelsForAmount(amount, currency) {
+  const cur = booksCurrencyCode(currency);
+  if (cur && cur !== booksFxBase()) return getExpenseMatrixLevels();
   const amt = Number(amount) || 0;
   const levels = getExpenseMatrixLevels().filter(l => amt >= l.min_amount);
   return levels.length ? levels : getExpenseMatrixLevels().slice(0, 1);
@@ -15519,7 +15521,7 @@ function canApproveExpense() {
 /** Can current user act on this bill's current matrix level? */
 function canActOnExpenseLevel(bill) {
   if (!bill) return false;
-  const levels = bill.approval_chain || expenseLevelsForAmount(bill.amount);
+  const levels = bill.approval_chain || expenseLevelsForAmount(bill.amount, bill.currency);
   const idx = Math.max(0, Number(bill.approval_level_index) || 0);
   const cur = levels[idx];
   if (!cur) return canApproveExpense();
@@ -15540,7 +15542,7 @@ function canActOnExpenseLevel(bill) {
 /** Does this amount need the approval chain? */
 function expenseNeedsApproval(amount, currency) {
   if (!approvalsEnabledExpenses()) return false;
-  const levels = expenseLevelsForAmount(amount);
+  const levels = expenseLevelsForAmount(amount, currency);
   // If only one level and min is very high and amount below — still need if any level matches
   return levels.length > 0;
 }
@@ -15871,7 +15873,7 @@ function evaluateExpenseSubmitPath(opts) {
   }
 
   const ap = getApAutomationSettings();
-  let eligible = ap.autoPostMax > 0 && amount > 0 && amount <= ap.autoPostMax;
+  let eligible = !!canPost && !!booksFxBase() && booksCurrencyCode(opts.currency) === booksFxBase() && ap.autoPostMax > 0 && amount > 0 && amount <= ap.autoPostMax;
   if (!eligible) {
     if (!(ap.autoPostMax > 0)) reasons.push('fast lane off (max = 0)');
     else reasons.push('amount above auto-post max');
@@ -15976,7 +15978,7 @@ function buildLineManagerLevel(requesterUserId, requesterEmail) {
 
 /** Attach matrix chain metadata on submit (resolves dept line managers per requester). */
 function attachExpenseApprovalChain(entity, amount) {
-  const matrix = expenseLevelsForAmount(amount);
+  const matrix = expenseLevelsForAmount(amount, entity.currency);
   const actor = entity.requested_by || entity.requested_by_user_id
     ? { userId: entity.requested_by || entity.requested_by_user_id, email: entity.requested_by_email }
     : expenseActorMeta();
@@ -43015,7 +43017,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
     if (amount-tax>purchaseAvailableToBill(purchaseId)+0.009) { toast('Bill exceeds available receipt value; review the discrepancy before billing'); return; }
   }
   const path = typeof evaluateExpenseSubmitPath === 'function'
-    ? evaluateExpenseSubmitPath({ amount, docs, supplier, purchaseId })
+    ? evaluateExpenseSubmitPath({ amount, docs, supplier, purchaseId, currency: document.getElementById('billCurrency')?.value || db.profile.reporting })
     : { status: (typeof expenseSubmitStatus === 'function' ? expenseSubmitStatus(amount) : 'open'), autoPosted: false, match: { status: 'no_po' }, reasons: [] };
   const status = path.status || 'pending_approval';
   // Receipt required when this amount goes through approval queue (not fast-lane)
@@ -43024,6 +43026,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
     return;
   }
   const actor = typeof expenseActorMeta === 'function' ? expenseActorMeta() : {};
+  if (status !== 'open' && !actor.userId) { toast('Sign in before submitting an approval request'); return; }
   // Link directory supplier when launched from Suppliers app or name matches
   let supplierId = '';
   try {
@@ -43277,7 +43280,7 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
   try { docs = await readSupportingDocsFromInput('cashDocs'); } catch (_) {}
   const id = crypto.randomUUID();
   const actor = typeof expenseActorMeta === 'function' ? expenseActorMeta() : {};
-  const needsAppr = type === 'out' && typeof expenseNeedsApproval === 'function' && expenseNeedsApproval(amount);
+  const needsAppr = type === 'out' && typeof expenseNeedsApproval === 'function' && expenseNeedsApproval(amount, currency);
   if (needsAppr && typeof expenseRequireReceipt === 'function' && expenseRequireReceipt() && !(docs && docs.length)) {
     toast('Attach a receipt before submitting this expense to the accountant');
     return;
@@ -43285,6 +43288,7 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
   const status = needsAppr
     ? (typeof expenseSubmitStatus === 'function' ? expenseSubmitStatus(amount) : 'pending_approval')
     : 'posted';
+  if (needsAppr && !actor.userId) { toast('Sign in before submitting an approval request'); return; }
   const cashEntry = {
     id, type, category, amount, currency, date, note, source: 'manual',
     documents: docs,
@@ -48009,6 +48013,25 @@ try {
 .enterprise-links{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;margin:0 0 10px;border-bottom:1px solid var(--line)}
 .enterprise-links .button{font-size:12px;border-radius:5px}
 #approvalsSetupBlock .appr-switch-row{padding:12px;border-bottom:1px solid var(--line)}
+</style>
+<style id="stage8d1-modal-system">
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) {padding:clamp(10px,3vw,32px);backdrop-filter:blur(3px)}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal {width:min(100%,760px)!important;max-width:100%!important;max-height:calc(100dvh - 64px)!important;overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:12px!important;padding:24px!important;box-shadow:0 20px 65px #0003!important;scrollbar-gutter:stable}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal > h2 {font-size:22px!important;letter-spacing:-.025em;margin:0 0 8px!important;line-height:1.25}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .section-sub {line-height:1.5}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .field {margin-bottom:16px;min-width:0}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .field > label {font-size:12px;font-weight:650;display:block;margin-bottom:6px}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .field :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {min-height:40px;border-radius:6px;max-width:100%;box-sizing:border-box}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .two {gap:16px}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .button {border-radius:6px;min-height:36px}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) table {font-variant-numeric:tabular-nums}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) th {font-size:11px;letter-spacing:.03em;background:var(--panel-2)}
+:is(#reportPreviewModal,#bankMapModal,#bankRulesReviewModal,#journalModal,#openingModal,#partyLedgerModal,#approvalDetailModal,#docViewerModal) > .modal {width:min(100%,1100px)!important}
+:is(#expenseRejectModal,#reverseJournalModal,#bankUndoPostedModal) > .modal {width:min(100%,560px)!important}
+#billModal .bill-modal-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+#billModal .bill-modal-body > :is(.two,#billPoField,#billGrniBanner),#billModal .bill-modal-body > .field:has(textarea),#billModal .bill-modal-body > .field:has(input[type=file]) {grid-column:1/-1}
+#billModal .bill-modal-actions {position:sticky;bottom:-24px;background:var(--panel);border-top:1px solid var(--line);padding:14px 0;z-index:2}
+@media(max-width:640px){:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal {padding:16px!important;max-height:calc(100dvh - 24px)!important}#billModal .bill-modal-body {grid-template-columns:1fr}#billModal .bill-modal-actions {bottom:-16px}}
 </style>
 </body>
 </html>
