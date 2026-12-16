@@ -16220,6 +16220,19 @@ function mergeExpenseApprovalFromCloud(existing, row) {
   return changed;
 }
 
+function canActOnStockTransfer(t) {
+  const uid=cloud?.user?.id;
+  return !!(uid && t?.submitted_by && t?.assigned_approver_id && String(t.assigned_approver_id)===String(uid) && String(t.submitted_by)!==String(uid) && can('transfers.approve'));
+}
+async function resolveStockTransferManager() {
+  const uid=cloud?.user?.id, org=cloud?.organizationId;
+  if (!uid || !org || !cloud?.client) throw new Error('Connect to your organization before submitting');
+  const {data,error}=await cloud.client.from('organization_members').select('user_id,reports_to').eq('organization_id',org);
+  if(error) throw error;
+  const manager=data?.find(m=>String(m.user_id)===String(uid))?.reports_to;
+  if(!manager || manager===uid || !data.some(m=>m.user_id===manager)) throw new Error('Assign an independent line manager in Team settings before submitting');
+  return manager;
+}
 function isInventoryRequester(t) { return !!cloud?.user?.id && [t.submitted_by,t.requested_by,t.created_by].some(id=>id && String(id)===String(cloud.user.id)); }
 function openTransferApprovalSettings() { document.getElementById('stockTransferModal')?.classList.remove('show'); switchTo('profile'); setProfileApprovalsTab('switches'); document.getElementById('approvalsSetupBlock')?.scrollIntoView({block:'center'}); }
 function listPendingApprovalItems() {
@@ -16231,9 +16244,9 @@ function listPendingApprovalItems() {
           kind: 'transfer',
           id: t.id,
           isMine: isInventoryRequester(t),
-          canAct: !!t.submitted_by && !isInventoryRequester(t) && can('transfers.approve'),
+          canAct: canActOnStockTransfer(t),
           title: t.transfer_number || 'Stock transfer', levelLabel: 'Inventory approver',
-          label: (t.transfer_number || 'Transfer') + ' · waiting for manager',
+          label: (t.transfer_number || 'Transfer') + (t.assigned_approver_id ? ' · waiting for manager' : ' · routing exception'),
           go: () => { try { _invTab = 'move'; switchTo('inventory'); } catch (_) { switchTo('inventory'); } }
         });
       }
@@ -16443,7 +16456,7 @@ function listApprovalHistoryItems() {
     });
   } catch (_) {}
   try {
-    (db.transfers || []).forEach(t => {
+    (db.stockTransfers || []).forEach(t => {
       if (t.status === 'pending_approval') return;
       if (!(t.approved_at || t.status === 'in_transit' || t.status === 'received' ||
             t.status === 'cancelled' || t.status === 'rejected')) return;
@@ -17098,7 +17111,7 @@ function logStockAudit(action, entityType, entityId, summary, meta) {
 }
 function pendingApprovalsCount() {
   ensurePosDb();
-  const t = (db.stockTransfers || []).filter(x => x.status === 'pending_approval').length;
+  const t = (db.stockTransfers || []).filter(x => x.status === 'pending_approval' && canActOnStockTransfer(x)).length;
   const p = (db.purchases || []).filter(x => x.status === 'pending_approval').length;
   const exp = (db.bills || []).filter(x => x.status === 'pending_review' || x.status === 'pending_approval').length
     + (db.cashEntries || []).filter(x => x.status === 'pending_review' || x.status === 'pending_approval').length;
@@ -17619,6 +17632,8 @@ async function saveStockTransfer() {
 
   const mode = 'transit';
   if (!cloud?.user?.id) { toast('Sign in before submitting a transfer'); return; }
+  let assignedManager;
+  try { assignedManager=await resolveStockTransferManager(); } catch(e) { toast(e.message || String(e)); return; }
   const transfer_number = await allocateTransferNumber();
   const now = new Date().toISOString();
   const needsApproval = true;
@@ -17635,6 +17650,8 @@ async function saveStockTransfer() {
     received_at: (!needsApproval && mode === 'quick') ? now : null,
     submitted_by: (cloud.user && cloud.user.id) || null,
     submitted_at: needsApproval ? now : null,
+    assigned_approver_id: assignedManager,
+    assigned_at: now,
     cloudId: null,
     created_at: now,
     updated_at: now
@@ -17649,8 +17666,8 @@ async function saveStockTransfer() {
     }
   }
 
+  try { await pushStockTransferToCloud(tr); } catch (e) { console.warn(e); toast('Transfer submission not confirmed: '+(e.message || e)); return; }
   db.stockTransfers.push(tr);
-  try { await pushStockTransferToCloud(tr); } catch (e) { console.warn(e); }
   try {
     logStockAudit(
       needsApproval ? 'submit_approval' : 'create',
@@ -17792,10 +17809,10 @@ async function applyTransferStockMovement(tr, mode) {
 }
 
 async function pushStockTransferToCloud(tr) {
-  if (!cloud?.client || !cloud?.organizationId) return;
+  if (!cloud?.client || !cloud?.organizationId) throw new Error('Cloud connection required');
   const from = db.locations.find(l => l.id === tr.from_location_id);
   const to = db.locations.find(l => l.id === tr.to_location_id);
-  if (!from?.cloudId || !to?.cloudId) return;
+  if (!from?.cloudId || !to?.cloudId) throw new Error('Both locations must be synchronized');
   const payload = {
     organization_id: cloud.organizationId,
     local_id: tr.id,
@@ -17811,12 +17828,13 @@ async function pushStockTransferToCloud(tr) {
   try {
     if (tr.approval_note !== undefined) payload.approval_note = tr.approval_note;
     if (tr.approved_at) payload.approved_at = tr.approved_at;
+    for (const k of ['submitted_by','approved_by','assigned_approver_id','assigned_at']) if (tr[k]) payload[k]=tr[k];
     if (tr.submitted_at) payload.submitted_at = tr.submitted_at;
     if (tr.ship_mode) payload.ship_mode = tr.ship_mode;
   } catch (_) {}
   if (tr.cloudId) {
-    const { error } = await cloud.client.from('stock_transfers').update(payload).eq('id', tr.cloudId);
-    if (error) console.warn('transfer update', error.message || error);
+    const { error } = await cloud.client.from('stock_transfers').update(payload).eq('id', tr.cloudId).eq('organization_id',cloud.organizationId);
+    if (error) throw error;
     return;
   }
   const { data, error } = await cloud.client.from('stock_transfers').insert(payload).select('id').single();
@@ -17833,7 +17851,7 @@ async function pushStockTransferToCloud(tr) {
       qty_received: l.qty_received || 0
     };
   });
-  if (lineRows.length) await cloud.client.from('stock_transfer_lines').insert(lineRows);
+  if (lineRows.length) { const {error:lineError}=await cloud.client.from('stock_transfer_lines').insert(lineRows); if(lineError) { throw new Error('Transfer header saved but lines failed; contact administrator before retrying: '+lineError.message); } }
 }
 
 function openTransferReceiveModal(transferId) {
@@ -17996,8 +18014,11 @@ async function approveStockTransfer(transferId, note) {
   if (!requireCan('transfers.approve', 'Only owners and managers can approve')) return;
   const tr = db.stockTransfers.find(x => x.id === transferId);
   if (!tr || tr.status !== 'pending_approval') { toast('Not pending approval'); return; }
-  if (!cloud?.user?.id || !tr.submitted_by) { toast('Requester identity must be verified before approval'); return; }
+  if (!canActOnStockTransfer(tr)) { toast('Only the assigned independent approver can authorize this request'); return; }
+  const {data:live,error:liveError}=await cloud.client.from('stock_transfers').select('status,submitted_by,assigned_approver_id').eq('id',tr.cloudId).eq('organization_id',cloud.organizationId).single();
+  if(liveError || live?.status!=='pending_approval' || !canActOnStockTransfer(live)) { toast('Approval assignment or status changed; refresh first'); return; }
   if (cloud?.user?.id && [tr.submitted_by, tr.created_by, tr.requested_by].some(id => id && String(id) === String(cloud.user.id))) { toast('Another approver must authorize your request'); return; }
+  if (!tr.lines?.length || tr.lines.some(l=>!db.products.some(p=>p.id===l.product_id)) || !db.locations.some(l=>l.id===tr.from_location_id) || !db.locations.some(l=>l.id===tr.to_location_id)) { toast('Transfer products or locations are not synchronized; refresh inventory first'); return; }
   try {
     await executeTransferShip(tr);
   } catch (e) {
@@ -18017,11 +18038,12 @@ async function approveStockTransfer(transferId, note) {
   transfersView();
 }
 
-function rejectStockTransfer(transferId, note) {
+async function rejectStockTransfer(transferId, note) {
   ensurePosDb();
   if (!requireCan('transfers.approve', 'Only owners and managers can reject transfers')) return;
   const tr = db.stockTransfers.find(x => x.id === transferId);
   if (!tr || tr.status !== 'pending_approval') { toast('Not pending approval'); return; }
+  if (!canActOnStockTransfer(tr)) { toast('Only the assigned independent approver can reject'); return; }
   const n = (note || '').trim();
   if (!n) { toast('Add a reject reason'); return; }
   tr.status = 'cancelled';
@@ -18621,7 +18643,7 @@ function openTransferDetailModal(transferId) {
   const from=db.locations.find(l=>l.id===t.from_location_id), to=db.locations.find(l=>l.id===t.to_location_id);
   const pending=t.status==='pending_approval', transit=t.status==='in_transit', complete=t.status==='received';
   const maker=[t.submitted_by,t.created_by,t.requested_by].filter(Boolean), uid=cloud?.user?.id;
-  const canAp=pending && !!uid && !!t.submitted_by && !maker.some(x=>String(x)===String(uid)) && typeof canApproveApprovals==='function' && canApproveApprovals();
+  const canAp=pending && canActOnStockTransfer(t);
   const date=v=>v?esc(String(v).replace('T',' ').slice(0,16)):'Not recorded';
   document.getElementById('transferDetailTitle').textContent='Stock transfer request';
   document.getElementById('transferDetailSub').innerHTML=esc(t.transfer_number||'Transfer')+' · '+transferStatusBadge(t.status);
@@ -37876,12 +37898,31 @@ function refreshActiveViewAfterSync(reason) {
 }
 
 /** Fast path: bills + cash only — what Approvals / dashboard badges need. */
+async function pullStockTransfersForApproval(org) {
+  const {data:rows,error}=await cloud.client.from('stock_transfers').select('*').eq('organization_id',org).order('created_at',{ascending:false}).limit(500);
+  if(error) throw error;
+  if(!rows?.length) return false;
+  const {data:lines,error:le}=await cloud.client.from('stock_transfer_lines').select('*').eq('organization_id',org).in('transfer_id',rows.map(r=>r.id));
+  if(le) throw le;
+  if(cloud.organizationId!==org) return false;
+  ensurePosDb(); let changed=false;
+  for(const row of rows) {
+    const old=db.stockTransfers.find(t=>t.cloudId===row.id || t.id===(row.local_id||row.id));
+    const from=db.locations.find(l=>l.cloudId===row.from_location_id || l.id===row.from_location_id);
+    const to=db.locations.find(l=>l.cloudId===row.to_location_id || l.id===row.to_location_id);
+    const mapped=(lines||[]).filter(l=>l.transfer_id===row.id).map(l=>({product_id:db.products.find(p=>p.cloudId===l.product_id || p.id===l.product_id)?.id || l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0}));
+    const next={...old,...row,id:row.local_id||row.id,cloudId:row.id,from_location_id:from?.id||row.from_location_id,to_location_id:to?.id||row.to_location_id,lines:mapped,_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
+    if(JSON.stringify(old)!==JSON.stringify(next)) { if(old) Object.assign(old,next); else db.stockTransfers.push(next); changed=true; }
+  }
+  return changed;
+}
 async function pullApprovalsSliceFromCloud() {
   if (!cloud?.client || !cloud?.user) return false;
   ensureBooksDb();
   const organizationId = cloud.organizationId || (typeof ensureCloudOrganization === 'function' ? await ensureCloudOrganization() : null);
   if (!organizationId) return false;
   let changed = false;
+  try { changed=await pullStockTransfersForApproval(organizationId) || changed; } catch(e) { console.warn('transfer approval sync',e); }
   try {
     const { data: bills, error } = await cloud.client.from('books_bills')
       .select('*').eq('organization_id', organizationId).limit(500);
