@@ -6313,7 +6313,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
             <button type="button" class="button small secondary" id="booksLockPrevMonth">Lock through last month</button>
             <button type="button" class="button small secondary" id="booksLockClear">Unlock all</button>
           </div>
-          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
+          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Register only verified rates. Unmeasured journals use these rates in functional reports; existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
           <div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2);font-size:13px;line-height:1.5">
             <div style="font-weight:700;margin-bottom:6px">How locked dates are used</div>
             <ul style="margin:0;padding-left:18px;color:var(--muted)">
@@ -27580,16 +27580,9 @@ function booksFxReviewRun(){
 
 function booksFxTrialPreview() {
   const el = document.getElementById('fxTrialResult'); const base=booksFxBase();
-  const balances = new Map(); let missing=0;
-  for (const j of db.journals || []) {
-    const lines=j.lines || []; const values=lines.map(l=>{
-      if (l.functionalCurrency === base && l.functionalDebit != null && l.functionalCredit != null && Number.isFinite(Number(l.functionalDebit)) && Number.isFinite(Number(l.functionalCredit))) return [Number(l.functionalDebit),Number(l.functionalCredit)];
-      if (!l.postingVersion && j.currency === base) return [Number(l.debit)||0,Number(l.credit)||0];
-      return null;
-    });
-    if (!base || !lines.length || values.some(v=>!v) || Math.abs(values.reduce((n,v)=>n+v[0]-v[1],0))>0.02) { missing++; continue; }
-    lines.forEach((l,i)=>balances.set(l.accountId,(balances.get(l.accountId)||0)+values[i][0]-values[i][1]));
-  }
+  const previousBasis=booksStatementBasis; let scope; try {booksStatementBasis='functional';scope=booksStatementScope(db.journals);} finally {booksStatementBasis=previousBasis;}
+  const balances=new Map(), missing=scope.excluded.length;
+  for(const j of scope.rows)for(const l of j.lines)balances.set(l.accountId,(balances.get(l.accountId)||0)+l.debit-l.credit);
   el.replaceChildren();
   const msg=document.createElement('p'); msg.textContent=missing ? missing+' journal(s) unresolved. Consolidated trial balance blocked.' : 'Historical-cost functional trial balance preview ('+base+'). Excludes unposted FX remeasurement.'; el.append(msg); if(missing || !base)return;
   const table=document.createElement('table'); table.className='table';
@@ -27631,39 +27624,46 @@ function booksStatementScope(journals) {
   const native = booksStatementBasis === 'native';
   const currency = native ? (booksStatementCurrency || base) : base;
   const rows = [], excluded = [];
+  let translated = 0;
   for (const j of journals || []) {
     const cur = booksCurrencyCode(j.currency);
     if (native) { if(currency && cur === currency) rows.push(j); else excluded.push(j); continue; }
     const lines = j.lines || [];
+    const date = booksDateOnly(j.date || j.entry_date);
+    const registered = booksFxRate(cur,date);
+    const rate = Number(registered?.rate);
+    // Only translate entirely unmeasured journals; never replace existing carrying amounts.
+    const eligible = cur !== base && !!date && Number.isFinite(rate) && rate > 0 && !!registered?.source && lines.every(l=>l.functionalDebit == null && l.functionalCredit == null && (l.functionalCurrency == null || l.functionalCurrency === base) && (l.transactionCurrency == null || l.transactionCurrency === cur) && l.exchangeRate == null);
     const converted = lines.map(l => {
       const explicit = l.functionalCurrency === base && l.functionalDebit != null && l.functionalCredit != null;
       const legacy = !l.postingVersion && cur === base;
-      if (!explicit && !legacy) return null;
-      const debit = Number(explicit ? l.functionalDebit : l.debit || 0), credit = Number(explicit ? l.functionalCredit : l.credit || 0);
+      if (!explicit && !legacy && !eligible) return null;
+      const debit = Number(explicit ? l.functionalDebit : l.debit || 0)*(eligible?rate:1), credit = Number(explicit ? l.functionalCredit : l.credit || 0)*(eligible?rate:1);
       if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0 || (debit && credit)) return null;
       return {...l, debit, credit};
     });
     if (!base || !cur || lines.length < 2 || converted.some(l=>!l) || Math.abs(converted.reduce((n,l)=>n+l.debit-l.credit,0))>0.02) excluded.push(j);
-    else rows.push({...j, currency:base, lines:converted});
+    else { rows.push({...j, currency:base, lines:converted}); if(eligible)translated++; }
   }
-  return {currency, native, rows, excluded, ready: !!currency && (native || !excluded.length)};
+  return {currency, native, rows, excluded, translated, ready: !!currency && (native || !excluded.length)};
 }
 function booksFunctionalReportReady(el, journals) {
   const scope = booksStatementScope(journals);
   if (scope.ready) return true;
-  el.textContent = 'Functional currency report unavailable: '+scope.excluded.length+' journal(s) require review. Select Transaction currency above to inspect a partial report. No mixed-currency total calculated.';
+  el.textContent = 'Functional currency report unavailable: '+scope.excluded.length+' journal(s) require review. Register verified transaction-date rates in Books Settings → Period lock → Historical exchange rates. No mixed-currency total calculated.';
+  const details=document.createElement('details'); const summary=document.createElement('summary');summary.textContent='View unresolved journals';details.append(summary);for(const j of scope.excluded){const p=document.createElement('p');p.textContent=[j.date||j.entry_date,j.currency,j.memo||j.sourceKey||j.id,booksFxRate(booksCurrencyCode(j.currency),booksDateOnly(j.date||j.entry_date))?'Rate registered; journal metadata requires review':'Check transaction currency and exact-date rate'].join(' · ');details.append(p);}el.append(details);
   return false;
 }
 function booksStatementControls(el, scope, rerender) {
   const bar = document.createElement('div'); bar.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px';
-  const basis=document.createElement('select'); basis.setAttribute('aria-label','Reporting basis'); basis.add(new Option('Entity-wide (functional currency)','functional')); basis.add(new Option('Transaction currency (partial)','native')); basis.value=booksStatementBasis;
+  const basis=document.createElement('select'); basis.setAttribute('aria-label','Reporting basis'); basis.add(new Option('Entity-wide (functional currency)','functional')); basis.add(new Option('Supplementary currency analysis (partial)','native')); basis.value=booksStatementBasis;
   const cur=document.createElement('select');cur.setAttribute('aria-label','Report currency');
   const currencies=[...new Set([booksFxBase(),...(db.journals||[]).map(j=>booksCurrencyCode(j.currency))].filter(Boolean))].sort();
   currencies.forEach(c=>cur.add(new Option(c,c)));cur.value=scope.currency||currencies[0]||'';cur.disabled=!scope.native;
   basis.onchange=()=>{booksStatementBasis=basis.value;booksStatementCurrency=cur.value;rerender();};cur.onchange=()=>{booksStatementCurrency=cur.value;rerender();};
   bar.append(basis,cur);el.prepend(bar);
 }
-function booksStatementNotice(scope) { return scope.native ? 'Partial transaction-currency view · '+scope.currency+' · '+scope.excluded.length+' journal(s) excluded · Not entity-wide financial statements.' : 'Functional currency · '+scope.currency+' · Historical posted amounts; no FX remeasurement.'; }
+function booksStatementNotice(scope) { return scope.native ? 'Partial transaction-currency view · '+scope.currency+' · '+scope.excluded.length+' journal(s) excluded · Not entity-wide financial statements.' : 'Functional currency · '+scope.currency+' · Historical-cost view; '+scope.translated+' journal(s) translated at registered transaction-date rates. No FX remeasurement.'; }
 function booksStatementFinish(el,scope,rerender,exporting) {
   const note=document.createElement('p');note.style.cssText='font-size:12px;border:1px solid #94a3b8;padding:10px;border-radius:6px;margin:0 0 12px';note.textContent=booksStatementNotice(scope);el.prepend(note);
   if(!exporting)booksStatementControls(el,scope,rerender);
@@ -33885,7 +33885,8 @@ function renderBooksTrial() {
   const el = document.getElementById('booksTrial');
   if (!el) return;
   ensureBooksDb();
-  if (booksStatementBasis === 'native' || !booksFunctionalReportReady(el, db.journals)) { el.textContent = 'Transaction currency trial balance'; renderNativeTrial(el); booksStatementControls(el,booksStatementScope(db.journals),renderBooksTrial); return; }
+  if (booksStatementBasis === 'native') { el.textContent = 'Supplementary transaction currency trial balance'; renderNativeTrial(el); booksStatementControls(el,booksStatementScope(db.journals),renderBooksTrial); return; }
+  if (!booksFunctionalReportReady(el,db.journals)) { booksStatementControls(el,booksStatementScope(db.journals),renderBooksTrial); return; }
   const scope = booksStatementScope(db.journals);
   const bal = accountBalances(null, scope.rows);
   let dr = 0, cr = 0;
