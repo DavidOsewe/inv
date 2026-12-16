@@ -5208,7 +5208,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
           <button class="button primary" type="button" id="approvalsNewRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
         </div>
       </div>
-      <div class="enterprise-links"><button class="button" onclick="switchTo('books');setBooksPage('ap')">Supplier bills &amp; expenses</button><button class="button" onclick="switchTo('fleet')">Fleet</button><button class="button" onclick="openTransferApprovalSettings()">Policy settings</button></div><div id="approvalOverview" class="approval-overview"></div><div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
+      <div class="enterprise-links"><button class="button" onclick="switchTo('books');setBooksPage('ap')">Supplier bills &amp; expenses</button><button class="button" onclick="switchTo('fleet')">Fleet</button><button class="button" onclick="openTransferApprovalSettings()">Policy settings</button></div><div class="field" style="max-width:280px;margin:12px 0"><label for="stage8dModule">Workstream</label><select id="stage8dModule" onchange="stage8dModuleFilter=this.value;renderApprovalsWorkspace()"><option value="all">All requests</option><option value="cash">Cash expenses</option><option value="bill">Supplier bills</option><option value="fleet">Fleet expenditure</option><option value="purchase">Purchase orders</option><option value="transfer">Stock transfers</option></select></div><div id="approvalOverview" class="approval-overview"></div><div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
         <button type="button" class="inv-tab primary" data-appr-tab="mine" aria-selected="true">My requests</button>
         <button type="button" class="inv-tab" data-appr-tab="action" aria-selected="false">Needs action <span class="nav-badge" id="approvalsActionBadge" hidden></span></button>
         <button type="button" class="inv-tab" data-appr-tab="all" aria-selected="false">In progress</button>
@@ -7030,16 +7030,16 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
               </label>
               <label class="appr-switch-row">
                 <input type="checkbox" data-p="requireExpenseApproval" id="requireExpenseApproval">
-                <span class="appr-switch-label">Expenses &amp; supplier bills <b>(shared ladder)</b></span>
+                <span class="appr-switch-label">Cash expenses</span>
               </label>
               <label class="appr-switch-row">
-                <input type="checkbox" data-p="lowStockAlertsEnabled" id="lowStockAlertsEnabled">
+                <input type="checkbox" data-p="requireBillApproval" id="requireBillApproval"><span class="appr-switch-label">Supplier bills</span></label><label class="appr-switch-row"><input type="checkbox" data-p="requireFleetApproval" id="requireFleetApproval"><span class="appr-switch-label">Fleet expenditure</span></label><label class="appr-switch-row"><input type="checkbox" data-p="lowStockAlertsEnabled" id="lowStockAlertsEnabled">
                 <span class="appr-switch-label">Low-stock alerts (toast + badge)</span>
               </label>
             </div>
           </div>
 
-          <p class="section-sub">Fleet: when expense approval is enabled, new direct cost postings are blocked and fuel/cost requests open the shared expense form. Vehicle cost register linkage is not yet automatic.</p>
+          <p class="section-sub">Fleet: when its own approval policy is enabled, new direct cost postings are blocked and fuel/cost requests open the shared expense form. Vehicle cost register linkage is not yet automatic.</p>
           <!-- Tab 2: pyramid + matrix -->
           <div data-profile-appr-panel="ladder" id="expenseApprovalRolesBox" style="display:none;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px">Expense ladder</div>
@@ -10733,7 +10733,7 @@ function applyRoleGates() {
 
   // --- Explicit controls ---
   [
-    'requireTransferApproval', 'requirePurchaseApproval', 'requireExpenseApproval',
+    'requireTransferApproval', 'requirePurchaseApproval', 'requireExpenseApproval', 'requireBillApproval', 'requireFleetApproval',
     'expenseRequesterRole', 'expenseBlockSelfApprove', 'expenseRequireReceipt',
     'expenseMatrixAddLevel',
     'expenseAutoPostMax', 'expenseAutoPostRequireReceipt', 'expenseAutoPostKnownSupplier',
@@ -15108,7 +15108,7 @@ async function refreshCloudMemberRole() {
 
 /* ---------- Approvals (transfers + POs + expenses) ---------- */
 const APPROVAL_SETTING_KEYS = [
-  'requireTransferApproval', 'requirePurchaseApproval', 'requireExpenseApproval',
+  'requireTransferApproval', 'requirePurchaseApproval', 'requireExpenseApproval', 'requireBillApproval', 'requireFleetApproval',
   'expenseRequesterRole', 'expenseBlockSelfApprove', 'expenseRequireReceipt',
   'expenseAutoPostMax', 'expenseAutoPostRequireReceipt', 'expenseAutoPostKnownSupplier',
   'expensePoMatchTolerancePct',
@@ -15382,9 +15382,9 @@ function approvalsEnabledPurchases() {
   restoreApprovalSettingsMirror();
   return !!(db.profile && db.profile.requirePurchaseApproval);
 }
-function approvalsEnabledExpenses() {
+function approvalsEnabledExpenses(kind) {
   restoreApprovalSettingsMirror();
-  return !!(db.profile && db.profile.requireExpenseApproval);
+  const p=db.profile||{}; const key=kind==='fleet'?'requireFleetApproval':kind==='bill'?'requireBillApproval':'requireExpenseApproval'; return !!(p[key] ?? p.requireExpenseApproval);
 }
 function expenseApprovalThreshold() {
   // Legacy helper: lowest non-zero min_amount in matrix (or 0)
@@ -15486,7 +15486,7 @@ function roleMeetsMinimum(minRole) {
   return roleRank(currentOrgRole()) >= roleRank(min);
 }
 function canRequestExpense() {
-  if (!approvalsEnabledExpenses()) return can('books.write') || can('expenses.request');
+  if (!(approvalsEnabledExpenses() || approvalsEnabledExpenses('bill') || approvalsEnabledExpenses('fleet'))) return can('books.write') || can('expenses.request');
   const need = (db.profile && db.profile.expenseRequesterRole) || 'member';
   return roleMeetsMinimum(need);
 }
@@ -15501,7 +15501,7 @@ function expenseActorIsNamedApprover(level) {
   return false;
 }
 function canReviewExpense() {
-  if (!approvalsEnabledExpenses()) return false;
+  if (!(approvalsEnabledExpenses() || approvalsEnabledExpenses('bill') || approvalsEnabledExpenses('fleet'))) return false;
   return getExpenseMatrixLevels().some(l => {
     if (l.approver_type === 'user' && (l.approver_user_ids || []).length) {
       return expenseActorIsNamedApprover(l);
@@ -15510,7 +15510,7 @@ function canReviewExpense() {
   });
 }
 function canApproveExpense() {
-  if (!approvalsEnabledExpenses()) return can('books.write');
+  if (!(approvalsEnabledExpenses() || approvalsEnabledExpenses('bill') || approvalsEnabledExpenses('fleet'))) return can('books.write');
   return getExpenseMatrixLevels().some(l => {
     if (l.approver_type === 'user' && (l.approver_user_ids || []).length) {
       return expenseActorIsNamedApprover(l);
@@ -15863,7 +15863,7 @@ function evaluateExpenseSubmitPath(opts) {
   }
 
   // Fast lane only when approvals are on (otherwise accountant path already posts)
-  if (!approvalsEnabledExpenses()) {
+  if (!approvalsEnabledExpenses(opts.kind || 'bill')) {
     return {
       status: canPost ? 'open' : 'pending_approval',
       autoPosted: false,
@@ -15873,7 +15873,7 @@ function evaluateExpenseSubmitPath(opts) {
   }
 
   const ap = getApAutomationSettings();
-  let eligible = !!canPost && !!booksFxBase() && booksCurrencyCode(opts.currency) === booksFxBase() && ap.autoPostMax > 0 && amount > 0 && amount <= ap.autoPostMax;
+  let eligible = opts.kind !== 'fleet' && !!canPost && !!booksFxBase() && booksCurrencyCode(opts.currency) === booksFxBase() && ap.autoPostMax > 0 && amount > 0 && amount <= ap.autoPostMax;
   if (!eligible) {
     if (!(ap.autoPostMax > 0)) reasons.push('fast lane off (max = 0)');
     else reasons.push('amount above auto-post max');
@@ -16708,16 +16708,21 @@ function approvalsRequestCardHtml(r, showActions) {
   return html;
 }
 
+let stage8dModuleFilter = 'all';
+function stage8dApprovalModule(item) {
+ const e=item.entity || (db.bills||[]).find(b=>b.id===item.id);
+ return item.kind==='bill' && /^\[Fleet vehicle:/.test(e?.note||'') ? 'fleet' : item.kind;
+}
 function renderApprovalsWorkspace() {
   const mineEl = document.getElementById('approvalsPanelMine');
   const actionEl = document.getElementById('approvalsPanelAction');
   const allEl = document.getElementById('approvalsPanelAll');
-  const items = typeof listPendingApprovalItems === 'function' ? listPendingApprovalItems() : [];
+  const items = (typeof listPendingApprovalItems === 'function' ? listPendingApprovalItems() : []).filter(i=>stage8dModuleFilter==='all'||stage8dApprovalModule(i)===stage8dModuleFilter);
   const actionItems = items.filter(i => i.canAct);
   const waitingItems = items.filter(i => !i.canAct);
   const overview = document.getElementById('approvalOverview');
   if (overview) overview.innerHTML = [['Awaiting your review',actionItems.length],['Other pending requests',waitingItems.length],['Stock transfer policy',approvalsEnabledTransfers()?'Required':'Direct movement']].map(([label,value])=>`<div><small>${label}</small><strong>${value}</strong></div>`).join('') + '<button class="button" type="button" onclick="openTransferApprovalSettings()">Approval policies</button>';
-  const mine = typeof listMyExpenseRequests === 'function' ? listMyExpenseRequests() : [];
+  const mine = (typeof listMyExpenseRequests === 'function' ? listMyExpenseRequests() : []).filter(i=>stage8dModuleFilter==='all'||stage8dApprovalModule(i)===stage8dModuleFilter);
 
   const badge = document.getElementById('approvalsActionBadge');
   if (badge) {
@@ -16797,7 +16802,7 @@ function renderApprovalsWorkspace() {
 
   const histEl = document.getElementById('approvalsPanelHistory');
   if (histEl) {
-    const hist = typeof listApprovalHistoryItems === 'function' ? listApprovalHistoryItems() : [];
+    const hist = (typeof listApprovalHistoryItems === 'function' ? listApprovalHistoryItems() : []).filter(i=>stage8dModuleFilter==='all'||stage8dApprovalModule(i)===stage8dModuleFilter);
     if (!hist.length) {
       histEl.innerHTML = '<div class="empty" style="padding:24px">' +
         '<h3 style="margin:0 0 6px">No approval history yet</h3>' +
@@ -26469,6 +26474,7 @@ function profile() {
   document.querySelectorAll('[data-p]').forEach(e => {
     const key = e.dataset.p;
     let val = db.profile[key];
+    if (val === undefined && ['requireBillApproval','requireFleetApproval'].includes(key)) val = !!db.profile.requireExpenseApproval;
     if (e.type === 'checkbox') {
       // Defaults ON when never set
       if (key === 'lowStockAlertsEnabled' && val === undefined) val = true;
@@ -32345,7 +32351,9 @@ function openBillModal(opts) {
     toast('Bill form missing — hard-refresh');
     return;
   }
-  const needsQueue = typeof approvalsEnabledExpenses === 'function' && approvalsEnabledExpenses();
+  m.dataset.expenseKind = opts.kind === 'fleet' ? 'fleet' : 'bill';
+  m.dataset.fleetVehicleId=opts.vehicleId||''; m.dataset.fleetType=opts.fleetType||'';
+  const needsQueue = approvalsEnabledExpenses(m.dataset.expenseKind);
   const isAccountant = (typeof canApproveExpense === 'function' && canApproveExpense())
     || (typeof can === 'function' && can('books.write'));
   const isRequesterOnly = needsQueue && !isAccountant;
@@ -32355,7 +32363,7 @@ function openBillModal(opts) {
   const catLabel = document.getElementById('billCategoryLabel');
   const catHint = document.getElementById('billCategoryHint');
   opts = opts || {};
-  if (title) title.textContent = isRequesterOnly ? 'Expense request' : 'Supplier bill';
+  if (title) title.textContent = m.dataset.expenseKind==='fleet'?'Fleet expenditure request':isRequesterOnly ? 'Expense request' : 'Supplier bill';
   if (sub) {
     sub.textContent = isRequesterOnly
       ? 'Who · amount · receipt. No journal skills needed. Track status under Approvals → My requests (no Books access required).'
@@ -33153,7 +33161,7 @@ function fleetCostAccount(type) {
   return FLEET_ACCOUNTS[row ? row[2] : 'other'];
 }
 function fleetPostCost(c) {
-  if (approvalsEnabledExpenses()) { toast('Fleet direct posting is blocked by expense approval policy. Use an expense request; do not post the same cost twice.'); return null; }
+  if (approvalsEnabledExpenses('fleet')) { toast('Fleet direct posting is blocked by expense approval policy. Use an expense request; do not post the same cost twice.'); return null; }
   ensureFleetAccounts();
   const v = fleetVehicle(c.vehicleId);
   const tl = (FLEET_COST_TYPES.find(t => t[0] === c.type) || [0, 'Cost'])[1];
@@ -33172,7 +33180,7 @@ function fleetPostCost(c) {
 }
 /** Validate and record a fuel / running cost, then post it to Books. Returns { ok, cost } or { ok:false, error }. */
 function fleetAddCost(o) {
-  if (approvalsEnabledExpenses()) return {ok:false,error:'Expense approval is required. Submit through Approval centre before recording this cost.'};
+  if (approvalsEnabledExpenses('fleet')) return {ok:false,error:'Expense approval is required. Submit through Approval centre before recording this cost.'};
   if (!fleetCanManage()) return { ok: false, error: roleGateMessage('fleet.manage') };
   const f = ensureFleetDb();
   const v = fleetVehicle(o.vehicleId);
@@ -33266,10 +33274,28 @@ function fleetPeriodRange(p) {
   if (p.period === 'custom') return { from: p.from, to: p.to };
   return { from: y + '-' + pad(m) + '-01', to: y + '-' + pad(m) + '-' + last(y, m) };
 }
+function fleetLinkedBillCosts() {
+  const f=ensureFleetDb(), base=booksFxBase(), out=[];
+  for(const b of db.bills||[]) {
+    const m=String(b.note||'').match(/^\[Fleet vehicle:([^;\]]+); type:([^\]]+)\]/);
+    if(!m || !f.vehicles.some(v=>v.id===m[1]) || !FLEET_COST_TYPES.some(t=>t[0]===m[2])) continue;
+    if(!['open','approved','partial','paid'].includes(b.status)) continue;
+    const js=(db.journals||[]).filter(j=>j.sourceKey==='j:bill:'+b.id&&!j.reversed);
+    if(js.length!==1) continue;
+    const j=js[0], net=Number(b.amount)-Number(b.tax||0);
+    const cur=booksCurrencyCode(b.currency);
+    if(!base||!cur||j.currency!==cur||!(net>0)) continue;
+    const rates=(j.lines||[]).filter(l=>Number(l.debit)>0).map(l=>l.functionalCurrency===base&&l.functionalDebit!=null?Number(l.functionalDebit)/Number(l.debit):cur===base?1:NaN);
+    if(!rates.length||rates.some(r=>!Number.isFinite(r)||r<=0||Math.abs(r-rates[0])>1e-8)) continue;
+    out.push({id:'bill:'+b.id,billId:b.id,vehicleId:m[1],type:m[2],date:b.date,createdAt:b.requested_at||'',amount:Math.round(net*rates[0]*100)/100,currency:base,supplierName:b.supplier,ref:'Supplier bill · '+b.status,status:'posted',journalId:j.id,linkedBill:true});
+  }
+  return out;
+}
+function fleetRegisterCosts(){return [...ensureFleetDb().costs,...fleetLinkedBillCosts()];}
 function fleetReportRows(from, to) {
   const f = ensureFleetDb(); const rows = [];
   f.vehicles.forEach(v => {
-    const all = f.costs.filter(c => c.vehicleId === v.id && c.status !== 'void');
+    const all = fleetRegisterCosts().filter(c => c.vehicleId === v.id && c.status !== 'void');
     const cs = all.filter(c => c.date >= from && c.date <= to);
     const sum = ts => cs.filter(c => ts.includes(c.type)).reduce((s, c) => s + (Number(c.amount) || 0), 0);
     const fuel = sum(['fuel']), service = sum(['service', 'tyres']), other = sum(['insurance', 'licence', 'toll', 'other']);
@@ -33367,7 +33393,14 @@ function fleetOpenDriver(id) {
   });
 }
 function fleetOpenCost(type) {
-  if (approvalsEnabledExpenses()) { openBillModal({note:'Fleet expenditure · '+(type || 'running cost')+' · enter vehicle registration and receipt reference'}); return; }
+  if (approvalsEnabledExpenses('fleet')) {
+    if (!fleetCanManage()) return toast(roleGateMessage('fleet.manage'));
+    if (!fleetVehicleOptions(true).length) return toast('Add a vehicle first');
+    fleetForm('Fleet expenditure request', [{k:'vehicleId',label:'Vehicle',type:'select',req:true,options:fleetVehicleOptions(true)},{k:'type',label:'Cost type',type:'select',options:FLEET_COST_TYPES.map(t=>[t[0],t[1]]),def:type||'fuel'}],{},vals=>{
+      const v=fleetVehicle(vals.vehicleId); if(!v)return 'Choose a vehicle';
+      setTimeout(()=>openBillModal({kind:'fleet',vehicleId:v.id,fleetType:vals.type,note:'Fleet expenditure · '+fleetVName(v)}),0); return '';
+    },'Continue to request'); return;
+  }
   ensureFleetDb(); ensureFleetAccounts();
   if (!fleetVehicleOptions(true).length) { toast('Add a vehicle first'); return; }
   const pay = fleetPayAccounts().map(a => [a.id, a.id + ' · ' + a.name]);
@@ -33457,7 +33490,7 @@ function fleetRender() {
   let h = '';
   if (_fleetTab === 'overview') {
     const t = fleetToday(), ms = t.slice(0, 8) + '01';
-    const month = f.costs.filter(c => c.status !== 'void' && c.date >= ms && c.date <= t);
+    const month = fleetRegisterCosts().filter(c => c.status !== 'void' && c.date >= ms && c.date <= t);
     const fuelM = month.filter(c => c.type === 'fuel').reduce((s, c) => s + c.amount, 0), runM = month.reduce((s, c) => s + c.amount, 0);
     const docs = fleetAllDocs().filter(d => d.st.k === 'overdue' || d.st.k === 'due');
     const svc = f.schedules.map(s => ({ s, st: fleetScheduleStatus(s) })).filter(x => x.st.k !== 'ok');
@@ -33480,13 +33513,13 @@ function fleetRender() {
     h += '<div class="insight"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Drivers</h3>' + act('addDriver', '', '+ Add driver') + '</div>' +
       fleetTable(['Driver', 'Phone', 'Licence', 'Expiry', ''], f.drivers.map(d => '<tr><td>' + fleetEsc(d.name) + '</td><td>' + fleetEsc(d.phone) + '</td><td>' + fleetEsc(d.licenceNo) + '</td><td>' + (d.licenceExpiry ? fleetBadge(fleetDocStatus(d.licenceExpiry).k, d.licenceExpiry) : '') + '</td><td>' + act('editDriver', d.id, 'Edit') + '</td></tr>'), 'No drivers yet.') + '</div>';
   } else if (_fleetTab === 'costs') {
-    const rows = f.costs.slice().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 200).map(c => {
+    const rows = fleetRegisterCosts().sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).slice(0, 200).map(c => {
       const v = fleetVehicle(c.vehicleId), tl = (FLEET_COST_TYPES.find(t => t[0] === c.type) || [0, c.type])[1];
       const flags = []; if (c.type === 'fuel' && v && v.tank && c.litres > v.tank) flags.push('⚠ above tank size');
-      return '<tr' + (c.status === 'void' ? ' style="opacity:.5"' : '') + '><td>' + fleetEsc(c.date) + '</td><td>' + fleetEsc(v ? v.reg : '—') + '</td><td>' + fleetEsc(tl) + (c.litres ? '<div style="font-size:12px;color:var(--muted)">' + c.litres + ' L' + (c.price ? ' @ ' + fm(c.price) : '') + '</div>' : '') + '</td><td>' + fleetEsc(c.supplierName) + (c.ref ? '<div style="font-size:12px;color:var(--muted)">' + fleetEsc(c.ref) + '</div>' : '') + '</td><td class="right">' + (c.odometer ? Number(c.odometer).toLocaleString() : '') + '</td><td class="right">' + fm(c.amount) + '</td><td>' + fleetBadge(c.status, c.status === 'posted' ? 'In Books' : (c.status === 'void' ? 'Voided' : 'Not posted')) + (flags.length ? '<div style="font-size:11px;color:#92400e">' + flags.join(' · ') + '</div>' : '') + '</td><td>' + (c.status === 'unposted' ? act('retry', c.id, 'Retry post') : '') + (c.status !== 'void' ? act('void', c.id, 'Void', ';color:#991b1b') : '') + '</td></tr>';
+      return '<tr' + (c.status === 'void' ? ' style="opacity:.5"' : '') + '><td>' + fleetEsc(c.date) + '</td><td>' + fleetEsc(v ? v.reg : '—') + '</td><td>' + fleetEsc(tl) + (c.litres ? '<div style="font-size:12px;color:var(--muted)">' + c.litres + ' L' + (c.price ? ' @ ' + fm(c.price) : '') + '</div>' : '') + '</td><td>' + fleetEsc(c.supplierName) + (c.ref ? '<div style="font-size:12px;color:var(--muted)">' + fleetEsc(c.ref) + '</div>' : '') + '</td><td class="right">' + (c.odometer ? Number(c.odometer).toLocaleString() : '') + '</td><td class="right">' + fm(c.amount) + '</td><td>' + fleetBadge(c.status, c.status === 'posted' ? 'In Books' : (c.status === 'void' ? 'Voided' : 'Not posted')) + (flags.length ? '<div style="font-size:11px;color:#92400e">' + flags.join(' · ') + '</div>' : '') + '</td><td>' + (c.status === 'unposted' ? act('retry', c.id, 'Retry post') : '') + (c.linkedBill ? '<span class="muted">Managed in Payables</span>' : c.status !== 'void' ? act('void', c.id, 'Void', ';color:#991b1b') : '') + '</td></tr>';
     });
     h += '<div class="insight"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Fuel &amp; costs</h3><div>' + act('addFuel', '', '+ Fuel') + act('addCost', '', '+ Other cost') + '</div></div>' +
-      '<p class="section-sub" style="margin:6px 0">Every entry posts to Books against the vehicle. Posted entries cannot be edited: void and re-enter (the reversal is dated today).</p>' +
+      '<p class="section-sub" style="margin:6px 0">Approved Fleet supplier bills appear here from their existing accrual, net of input tax, in functional currency. Manage linked bills in Payables; no second journal is created. Direct costs retain their existing void workflow.</p>' +
       fleetTable(['Date', 'Vehicle', 'Type', 'Supplier', '#Odometer', '#Amount', 'Books', ''], rows, 'No costs logged yet.') + '</div>';
   } else if (_fleetTab === 'service') {
     const rows = f.schedules.map(s => { const st = fleetScheduleStatus(s), v = fleetVehicle(s.vehicleId); return '<tr><td>' + fleetEsc(s.task) + '</td><td>' + fleetEsc(v ? v.reg : '—') + '</td><td>' + (s.everyKm ? s.everyKm.toLocaleString() + ' km ' : '') + (s.everyMonths ? s.everyMonths + ' mo' : '') + '</td><td>' + (s.lastDate ? fleetEsc(s.lastDate) : '') + (s.lastKm ? ' · ' + s.lastKm.toLocaleString() + ' km' : '') + '</td><td>' + fleetBadge(st.k, st.label) + '</td><td>' + act('done', s.id, 'Mark done') + act('editSched', s.id, 'Edit') + act('delSched', s.id, 'Delete', ';color:#991b1b') + '</td></tr>'; });
@@ -43017,7 +43050,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
     if (amount-tax>purchaseAvailableToBill(purchaseId)+0.009) { toast('Bill exceeds available receipt value; review the discrepancy before billing'); return; }
   }
   const path = typeof evaluateExpenseSubmitPath === 'function'
-    ? evaluateExpenseSubmitPath({ amount, docs, supplier, purchaseId, currency: document.getElementById('billCurrency')?.value || db.profile.reporting })
+    ? evaluateExpenseSubmitPath({ kind: document.getElementById('billModal')?.dataset.expenseKind || 'bill', amount, docs, supplier, purchaseId, currency: document.getElementById('billCurrency')?.value || db.profile.reporting })
     : { status: (typeof expenseSubmitStatus === 'function' ? expenseSubmitStatus(amount) : 'open'), autoPosted: false, match: { status: 'no_po' }, reasons: [] };
   const status = path.status || 'pending_approval';
   // Receipt required when this amount goes through approval queue (not fast-lane)
@@ -43038,6 +43071,10 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
       if (hit) supplierId = hit.id;
     }
   } catch (_) {}
+  const fleetModal=document.getElementById('billModal');
+  const fleetRequest=fleetModal?.dataset.expenseKind==='fleet';
+  const fleetV=fleetRequest?fleetVehicle(fleetModal.dataset.fleetVehicleId):null;
+  if(fleetRequest && (!fleetV || purchaseId)) return toast('Select a valid vehicle; fleet requests cannot be linked to a purchase order');
   const bill = {
     id: crypto.randomUUID(),
     supplier,
@@ -43048,7 +43085,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
     currency: String(document.getElementById('billCurrency')?.value || db.profile.reporting || 'USD').toUpperCase(),
     date: document.getElementById('billDate')?.value || today,
     due: document.getElementById('billDue')?.value || today,
-    note: (document.getElementById('billNote')?.value || '').trim(),
+    note: (fleetRequest?'[Fleet vehicle:'+fleetV.id+'; type:'+fleetModal.dataset.fleetType+'] ':'')+(document.getElementById('billNote')?.value || '').trim(),
     status,
     documents: docs,
     purchase_id: purchaseId || null,
@@ -43280,13 +43317,14 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
   try { docs = await readSupportingDocsFromInput('cashDocs'); } catch (_) {}
   const id = crypto.randomUUID();
   const actor = typeof expenseActorMeta === 'function' ? expenseActorMeta() : {};
-  const needsAppr = type === 'out' && typeof expenseNeedsApproval === 'function' && expenseNeedsApproval(amount, currency);
+  if (type === 'in' && !can('books.write')) { toast('Books posting permission required'); return; }
+  const needsAppr = type === 'out' && (!can('books.write') || approvalsEnabledExpenses());
   if (needsAppr && typeof expenseRequireReceipt === 'function' && expenseRequireReceipt() && !(docs && docs.length)) {
     toast('Attach a receipt before submitting this expense to the accountant');
     return;
   }
   const status = needsAppr
-    ? (typeof expenseSubmitStatus === 'function' ? expenseSubmitStatus(amount) : 'pending_approval')
+    ? 'pending_approval'
     : 'posted';
   if (needsAppr && !actor.userId) { toast('Sign in before submitting an approval request'); return; }
   const cashEntry = {
@@ -44262,7 +44300,7 @@ function saveProfileField(el) {
       if (val && typeof setProfileApprovalsTab === 'function') setProfileApprovalsTab('ladder');
       toast(val
         ? 'Expense approval ON — open Ladder tab for pyramid + levels'
-        : 'Expense approval OFF — bills post to ledger immediately');
+        : 'Cash expense approval OFF — authorized cash postings may post directly');
     } catch (_) {}
   }
   if (key === 'reporting') {
