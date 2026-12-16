@@ -6312,7 +6312,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
             <button type="button" class="button small secondary" id="booksLockPrevMonth">Lock through last month</button>
             <button type="button" class="button small secondary" id="booksLockClear">Unlock all</button>
           </div>
-          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
+          <div class="insight" style="margin:12px 0"><h3>Historical exchange rates</h3><p class="section-sub">Enter functional currency units per one foreign currency unit. Exact transaction date only. Existing postings are not changed.</p><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><div class="field"><label for="fxCurrency">Foreign currency</label><input id="fxCurrency" maxlength="3" placeholder="USD"></div><div class="field"><label for="fxDate">Rate date</label><input id="fxDate" type="date"></div><div class="field"><label for="fxRate">Rate</label><input id="fxRate" type="number" min="0" step="any"></div><button type="button" class="button primary" id="fxSave">Save rate</button></div><div id="coreAccountingConfig"></div><p id="fxRateList" class="section-sub"></p><button type="button" class="button small" id="fxTrial">Preview functional trial balance</button><div id="fxTrialResult" style="overflow:auto;margin-top:10px"></div><h3>FX and historical journal review</h3><div class="field"><label for="fxReviewDate">Review date</label><input type="date" id="fxReviewDate"></div><button type="button" class="button small" id="fxReviewRun">Review FX exposure and exceptions</button><div id="fxReviewResult" style="overflow:auto;margin-top:10px"></div></div><p id="booksLockStatus" class="section-sub" style="margin:0 0 12px"></p>
           <div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2);font-size:13px;line-height:1.5">
             <div style="font-weight:700;margin-bottom:6px">How locked dates are used</div>
             <ul style="margin:0;padding-left:18px;color:var(--muted)">
@@ -14736,6 +14736,7 @@ async function confirmReceiveGoods() {
   const po = db.purchases.find(p => p.id === purchaseId);
   if (!po || !['ordered','partial'].includes(po.status)) { toast('Order is not eligible for receipt'); return; }
 
+  if(document.getElementById('receivePostBooks')?.checked){const issue=booksControlIssue(); if(issue||!stockInventoryAccountId()||!getGrniAccountId()||!booksCurrencyCode(po.currency)){toast(issue||'Configure inventory, GRNI and purchase currency before receiving');return;}}
   const recvRows = [...document.querySelectorAll('#receiveLinesEditor .receive-line')];
   const location = document.getElementById('receiveLocation').value;
   if (!db.locations.some(l=>l.id===location && l.active!==false)) { toast('Select an active receiving location'); return; }
@@ -15613,11 +15614,11 @@ function ensureGrniCoaAccounts() {
 
 function getGrniAccountId() {
   ensureGrniCoaAccounts();
-  return GRNI_ACCOUNT_ID;
+  return booksStockControl('grni');
 }
 function getPpvAccountId() {
   ensureGrniCoaAccounts();
-  return PPV_ACCOUNT_ID;
+  return booksStockControl('ppv');
 }
 
 /** Sum of goods receipts for a PO (inventory value already on GRNI). */
@@ -21484,23 +21485,24 @@ function stockSetQty(productId, locationId, qty, meta) {
 }
 
 /** L1: Inventory control account (balance sheet). */
-function stockInventoryAccountId() {
-  try {
-    if (typeof resolveBooksControlAccount === 'function') {
-      const id = resolveBooksControlAccount('inventory');
-      if (id) return id;
-    }
-  } catch (_) {}
-  const coa = (typeof getCoa === 'function' ? getCoa() : (db.coa || []));
-  const hit = coa.find(a => a && (a.fsLine === 'inventory' || /inventory/i.test(a.name || '')));
-  return (hit && hit.id) || '1300';
+function booksStockControl(role) {
+  const specs={inventory:['asset','inventory',/inventory|stock/i],cogs:['expense','cogs',/cost of sales|cost of goods|cogs/i],grni:['liability',null,/grni|goods received not invoiced/i],ppv:['expense',null,/purchase price variance/i]};
+  const [type,fs,pattern]=specs[role];
+  const controls=db.booksSettings?.controlAccounts||{};
+  const pool=getCoa().filter(a=>a.type===type && a.active!==false);
+  if(controls[role]) return pool.some(a=>String(a.id)===String(controls[role])) ? String(controls[role]) : '';
+  const hits=pool.filter(a=>pattern.test(a.name||'') || (fs && a.fsLine===fs && role==='inventory'));
+  return hits.length===1?String(hits[0].id):'';
 }
-/** L1: COGS / cost of sales. */
-function stockCogsAccountId() {
-  const coa = (typeof getCoa === 'function' ? getCoa() : (db.coa || []));
-  const hit = coa.find(a => a && (a.fsLine === 'cogs' || /^cost of/i.test(a.name || '')));
-  return (hit && hit.id) || '5000';
+function booksControlIssue() {
+  const c=db.booksSettings?.controlAccounts||{};
+  const roles=['ar','ap','inventory','grni','cogs','revenue','input_tax','output_tax','ppv'];
+  const seen=new Map();
+  for(const role of roles){const id=c[role];if(!id)continue;if(seen.has(String(id)))return 'Conflicting control accounts: '+seen.get(String(id))+' and '+role+'. Open Books settings.';seen.set(String(id),role);}
+  return '';
 }
+function stockInventoryAccountId() { return booksStockControl('inventory'); }
+function stockCogsAccountId() { return booksStockControl('cogs'); }
 /** L1: Inventory adjustment (P&L or other expense). */
 function stockAdjustmentAccountId() {
   const coa = (typeof getCoa === 'function' ? getCoa() : (db.coa || []));
@@ -25774,8 +25776,8 @@ function backfillPosSalesToBooks() {
         sourceKey: 'j:pos_cogs:' + sale.id,
         currency,
         lines: [
-          { accountId: '5000', debit: costTotal, credit: 0 },
-          { accountId: '1300', debit: 0, credit: costTotal }
+          { accountId: stockCogsAccountId(), debit: costTotal, credit: 0 },
+          { accountId: stockInventoryAccountId(), debit: 0, credit: costTotal }
         ]
       });
       if (cogs) {
@@ -27563,8 +27565,17 @@ function booksFxTrialPreview() {
   for(const [id,n] of balances){if(Math.abs(n)<0.001)continue;dr+=Math.max(n,0);cr+=Math.max(-n,0);add([id,money(Math.max(n,0),base),money(Math.max(-n,0),base)]);}
   add(['Total',money(dr,base),money(cr,base)]);el.append(table);
 }
+function renderCoreAccountingConfig(){
+ const host=document.getElementById('coreAccountingConfig');if(!host)return;host.replaceChildren();
+ const title=document.createElement('h3');title.textContent='Accounting control configuration';host.append(title);
+ const base=document.createElement('input');base.maxLength=3;base.value=booksFxBase()||'';base.placeholder='Functional currency';const label=document.createElement('label');label.textContent='Functional currency ';label.append(base);host.append(label);
+ const types={ar:'asset',ap:'liability',inventory:'asset',grni:'liability',cogs:'expense',revenue:'income',input_tax:'asset',output_tax:'liability',ppv:'expense'};const fields={};
+ for(const [role,type] of Object.entries(types)){const row=document.createElement('div');row.className='field';const lab=document.createElement('label');lab.textContent=role.replaceAll('_',' ');const sel=document.createElement('select');sel.add(new Option('Select account',''));for(const a of getCoa().filter(a=>a.type===type&&a.active!==false))sel.add(new Option(a.id+' · '+a.name,String(a.id)));sel.value=db.booksSettings?.controlAccounts?.[role]||(['inventory','grni','cogs','ppv'].includes(role)?booksStockControl(role):'');fields[role]=sel;row.append(lab,sel);host.append(row);}
+ const btn=document.createElement('button');btn.type='button';btn.className='button primary';btn.textContent='Save accounting configuration';btn.onclick=()=>{if(typeof canManageBooksSettings==='function'&&!canManageBooksSettings())return toast('Permission required');const cur=booksCurrencyCode(base.value);if(!cur)return toast('Enter a valid functional currency');const old=booksFxBase();if(old&&old!==cur&&(db.journals||[]).length)return toast('Functional currency change requires historical review');const next=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]).filter(([k,v])=>v));if(new Set(Object.values(next)).size!==Object.values(next).length)return toast('Select separate control accounts');const before={...db.booksSettings.controlAccounts};db.booksSettings.controlAccounts=next;db.booksSettings.functionalCurrency=cur;try{appendBooksAudit('controls.updated','books_settings','controls','Accounting configuration updated',before,next,{});}catch(e){}save();queueBooksCloudSync();renderBooksFxRates();toast('Accounting configuration saved');};host.append(btn);
+}
 function renderBooksFxRates() {
   const el = document.getElementById('fxRateList'); if (!el) return;
+  renderCoreAccountingConfig();
   el.textContent = 'Functional currency: '+(booksFxBase() || 'Not set')+' | '+(db.booksSettings?.fxRates || []).map(x=>x.date+' '+x.currency+' → '+x.base+' '+x.rate).join(' · ');
 }
 function booksPostingValues(lines, currency, functionalCurrency, rate, rateDate, rateSource) {
@@ -27605,7 +27616,8 @@ function postJournal({ date, memo, source, sourceKey, lines, currency, reversedF
       return null;
     }
   }
-  const rep = booksFxBase() || 'NGN';
+  const issue=booksControlIssue(); if(issue && ['purchase_receive','bill_accrual','ar_receipt','pos_sale','pos_cogs','stock_movement'].includes(source)){toast(issue);return null;}
+  const rep = booksFxBase();
   const cur = booksCurrencyCode(currency || rep);
   const registered = booksFxRate(cur, entryDate);
   if (exchangeRate == null && registered && !reverseOf) { exchangeRate = registered.rate; exchangeRateDate = registered.date; exchangeRateSource = registered.source; }
@@ -27868,6 +27880,7 @@ function resolveBooksControlAccount(role) {
   if (!db.booksSettings) db.booksSettings = {};
   if (!db.booksSettings.controlAccounts) db.booksSettings.controlAccounts = {};
   const pinned = db.booksSettings.controlAccounts[role];
+  if (['inventory','cogs','grni','ppv'].includes(role)) return booksStockControl(role);
   const all = (typeof getCoaAll === 'function' ? getCoaAll() : getCoa()) || [];
   const visible = (typeof getCoa === 'function' ? getCoa() : all) || [];
   const pool = visible.length ? visible : all;
@@ -33746,11 +33759,18 @@ function renderAgeingReport() {
   host.innerHTML = h;
 }
 
+function renderNativeTrial(el) {
+ const msg=el.textContent;el.replaceChildren();const p=document.createElement('p');p.textContent=msg;el.append(p);
+ const sel=document.createElement('select');const currencies=[...new Set((db.journals||[]).map(j=>booksCurrencyCode(j.currency)).filter(Boolean))].sort();
+ currencies.forEach(c=>sel.add(new Option(c,c)));if(currencies.includes(booksFxBase()))sel.value=booksFxBase();el.append(sel);
+ const out=document.createElement('div');el.append(out);
+ const draw=()=>{out.replaceChildren();const c=sel.value;const note=document.createElement('p');note.textContent='Partial transaction-currency trial balance · '+c+' · not entity-wide financial statements';out.append(note);const map=new Map();for(const j of db.journals||[]){if(booksCurrencyCode(j.currency)!==c)continue;for(const l of j.lines||[])map.set(l.accountId,(map.get(l.accountId)||0)+Number(l.debit||0)-Number(l.credit||0));}const t=document.createElement('table');t.className='table';const add=vs=>{const row=t.insertRow();vs.forEach(v=>row.insertCell().textContent=v);};add(['Account','Debit','Credit']);let dr=0,cr=0;for(const [id,n] of map){dr+=Math.max(n,0);cr+=Math.max(-n,0);add([id+' · '+(getCoaAll().find(a=>String(a.id)===String(id))?.name||'Unknown account'),money(Math.max(n,0),c),money(Math.max(-n,0),c)]);}add(['Total',money(dr,c),money(cr,c)]);out.append(t);};sel.onchange=draw;draw();
+}
 function renderBooksTrial() {
   const el = document.getElementById('booksTrial');
   if (!el) return;
   ensureBooksDb();
-  if (!booksFunctionalReportReady(el, db.journals)) return;
+  if (!booksFunctionalReportReady(el, db.journals)) { renderNativeTrial(el); return; }
   const bal = accountBalances(null);
   let dr = 0, cr = 0;
   const rows = getCoa().map(a => {
