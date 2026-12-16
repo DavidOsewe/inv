@@ -5940,7 +5940,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     <section class="view" id="purchases" hidden aria-hidden="true">
       <div class="section-head">
         <div>
-          <h2>Buy stock</h2>
+          <h2>Purchase orders</h2>
           <div class="client-count" id="purchaseCount">Suppliers, orders &amp; receiving</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -5956,12 +5956,13 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
           <option value="all">All statuses</option>
           <option value="draft">Draft</option>
           <option value="pending_approval">Pending approval</option>
-          <option value="ordered">Ordered</option>
+          <option value="approved">Awaiting issue</option><option value="ordered">Ordered</option>
           <option value="partial">Partial</option>
           <option value="received">Received</option>
           <option value="cancelled">Cancelled</option>
         </select>
       </div>
+      <div id="purchaseOverview" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:12px 0"></div>
       <div id="purchaseGrniStrip" class="insight" style="display:none;margin:0 0 12px;padding:10px 12px"></div>
       <p class="section-sub" style="margin:0 0 10px">Flow: <b>Order</b> → <b>Receive goods</b> (stock in) → <b>Bill supplier</b> (you owe them) → <b>Pay</b>.</p>
       <div id="purchaseList" style="margin-bottom:24px"></div>
@@ -7690,7 +7691,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 </div>
 
 <div class="modalback" id="purchaseDetailModal">
-  <div class="modal" style="max-width:560px;max-height:92vh;overflow:auto">
+  <div class="modal" style="max-width:900px;max-height:92vh;overflow:auto">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
       <div>
         <h2 id="purchaseDetailTitle" style="margin:0">Purchase order</h2>
@@ -14615,6 +14616,7 @@ async function savePurchase(status) {
   const lines = readPurchaseLinesFromEditor().filter(l => l.product_id);
   if (!lines.length) { toast('Add at least one product line'); return; }
   const total = lines.reduce((s, l) => s + l.line_total, 0);
+  let manager=null; if(status==='ordered' && approvalsEnabledPurchases()){try{manager=await resolveStockTransferManager();}catch(e){toast(e.message);return;}}
   const purchase_number = await allocatePurchaseNumber();
   const now = new Date().toISOString();
   const po = {
@@ -14633,11 +14635,12 @@ async function savePurchase(status) {
     lines,
     cloudId: null,
     submitted_by: cloud?.user?.id || null,
+    assigned_approver_id: manager, submitted_at: manager ? now : null,
     created_at: now,
     updated_at: now
   };
+  try { await pushPurchaseToCloud(po); } catch (e) { toast("Purchase sync failed: "+e.message); return; }
   db.purchases.push(po);
-  try { await pushPurchaseToCloud(po); } catch (e) { console.warn(e); }
   persistDb();
   closePurchaseModal();
   toast(po.status === 'pending_approval' ? 'Submitted for approval' : (po.status === 'ordered' ? 'Purchase ordered' : 'Draft saved'));
@@ -14657,7 +14660,7 @@ async function pushPurchaseToCloud(po) {
     expected_date: po.expected_date,
     currency: po.currency,
     total: po.total,
-    note: po.note
+    note: po.note, submitted_by: po.submitted_by, assigned_approver_id: po.assigned_approver_id, submitted_at: po.submitted_at
   }).select('id').single();
   if (error) throw error;
   po.cloudId = data.id;
@@ -14675,14 +14678,14 @@ async function pushPurchaseToCloud(po) {
     };
   });
   if (lineRows.length) {
-    await cloud.client.from('purchase_lines').insert(lineRows);
+    const {error:lineError}=await cloud.client.from('purchase_lines').insert(lineRows); if(lineError) throw lineError;
   }
 }
 
 function openReceiveModal(purchaseId) {
   ensurePosDb();
   const po = db.purchases.find(p => p.id === purchaseId);
-  if (!po || ['cancelled','received','draft','pending_approval'].includes(po.status)) {
+  if (!po || !['ordered','partial'].includes(po.status)) {
     toast('Cannot receive this order');
     return;
   }
@@ -14920,11 +14923,12 @@ async function pushPurchaseReceiptToCloud(po, receipt) {
 
 async function updatePurchaseCloudStatus(po) {
   if (!cloud?.client || !po.cloudId) return;
-  await cloud.client.from('purchases').update({
+  const {error}=await cloud.client.from('purchases').update({
+    submitted_by: po.submitted_by || null, assigned_approver_id: po.assigned_approver_id || null, submitted_at: po.submitted_at || null, approved_by: po.approved_by || null, approved_at: po.approved_at || null, approval_note: po.approval_note || null,
     status: po.status,
     received_at: po.received_at || null,
     updated_at: po.updated_at || new Date().toISOString()
-  }).eq('id', po.cloudId);
+  }).eq('id', po.cloudId).eq('organization_id',cloud.organizationId); if(error) throw error;
 }
 
 function cancelPurchaseOrder(purchaseId) {
@@ -14946,10 +14950,12 @@ function cancelPurchaseOrder(purchaseId) {
   });
 }
 
-function markPurchaseOrdered(purchaseId) {
+async function markPurchaseOrdered(purchaseId) {
   ensurePosDb();
   const po = db.purchases.find(p => p.id === purchaseId);
-  if (!po || po.status !== 'draft') return;
+  if (!po || !can('purchases.create')) return;
+  if(po.status==='approved'){try{await purchaseTransition(po,{status:'ordered'},'approved');toast('Purchase order issued');purchasesView();}catch(e){toast(e.message);}return;}
+  if(po.status!=='draft')return;
   if (typeof approvalsEnabledPurchases === 'function' && approvalsEnabledPurchases()) {
     submitPurchaseForApproval(purchaseId);
     return;
@@ -15648,6 +15654,7 @@ function purchasePipelineLabel(po) {
   if (st === 'cancelled') return 'Cancelled';
   if (st === 'draft') return 'Draft';
   if (st === 'pending_approval') return 'Awaiting approval';
+  if(st==='approved')return 'Awaiting issue';
   const received = purchaseReceivedValue(po.id);
   const openGrni = purchaseOpenGrni(po.id);
   const billed = purchaseBilledAmount(po.id);
@@ -16259,7 +16266,7 @@ function listPendingApprovalItems() {
         items.push({
           kind: 'purchase',
           id: p.id,
-          isMine: isSelfExpenseRequest(p),
+          isMine: isSelfExpenseRequest(p), canAct:canActOnPurchase(p), title:p.purchase_number, amount:p.total,currency:p.currency,
           label: (p.purchase_number || 'PO') + ' · waiting for approval',
           go: () => { try { _invTab = 'buy'; switchTo('inventory'); } catch (_) { switchTo('inventory'); } }
         });
@@ -17113,7 +17120,7 @@ function logStockAudit(action, entityType, entityId, summary, meta) {
 function pendingApprovalsCount() {
   ensurePosDb();
   const t = (db.stockTransfers || []).filter(x => x.status === 'pending_approval' && canActOnStockTransfer(x)).length;
-  const p = (db.purchases || []).filter(x => x.status === 'pending_approval').length;
+  const p = (db.purchases || []).filter(x => x.status === 'pending_approval' && canActOnPurchase(x)).length;
   const exp = (db.bills || []).filter(x => x.status === 'pending_review' || x.status === 'pending_approval').length
     + (db.cashEntries || []).filter(x => x.status === 'pending_review' || x.status === 'pending_approval').length;
   return t + p + exp;
@@ -18070,61 +18077,15 @@ async function rejectStockTransfer(transferId, note) {
   transfersView();
 }
 
-async function approvePurchaseOrder(purchaseId, note) {
-  ensurePosDb();
-  if (!requireCan('purchases.approve', 'Only owners and managers can approve purchases')) return;
-  const po = db.purchases.find(x => x.id === purchaseId);
-  if (!po || po.status !== 'pending_approval') { toast('Not pending approval'); return; }
-  if (cloud?.user?.id && [po.submitted_by, po.created_by, po.requested_by].some(id => id && String(id) === String(cloud.user.id))) { toast('Another approver must authorize your request'); return; }
-  po.status = 'ordered';
-  po.approved_by = (cloud.user && cloud.user.id) || null;
-  po.approved_at = new Date().toISOString();
-  po.approval_note = (note || '').trim() || null;
-  po.updated_at = new Date().toISOString();
-  try { await updatePurchaseCloudStatus(po); } catch (e) { console.warn(e); }
-  try { await pushPurchaseToCloud(po); } catch (e) { console.warn(e); }
-  logStockAudit('approve', 'purchase', po.id, 'Approved PO ' + (po.purchase_number || ''), { note: po.approval_note || null });
-  persistDb();
-  try { await refreshPublicPurchaseLinkIfEnabled(po.id); } catch (_) {}
-  toast('Purchase approved (ordered)');
-  purchasesView();
+function canActOnPurchase(po){const uid=cloud?.user?.id;return !!(uid && po?.submitted_by && po.assigned_approver_id===uid && po.submitted_by!==uid && can('purchases.approve'));}
+async function purchaseTransition(po, patch, expected){
+ if(!cloud?.client || !po.cloudId) throw new Error('Purchase must be synced first');
+ const {data,error}=await cloud.client.from('purchases').update({...patch,updated_at:new Date().toISOString()}).eq('organization_id',cloud.organizationId).eq('id',po.cloudId).eq('status',expected).select('*').single();
+ if(error || !data) throw new Error(error?.message || 'Order changed; refresh and retry'); Object.assign(po,data,{id:po.id,cloudId:data.id,supplier_id:po.supplier_id});persistDb();
 }
-
-function rejectPurchaseOrder(purchaseId, note) {
-  ensurePosDb();
-  if (!requireCan('purchases.approve', 'Only owners and managers can reject purchases')) return;
-  const po = db.purchases.find(x => x.id === purchaseId);
-  if (!po || po.status !== 'pending_approval') { toast('Not pending approval'); return; }
-  const n = (note || '').trim();
-  if (!n) { toast('Add a reject reason'); return; }
-  po.status = 'draft';
-  po.approval_note = n;
-  po.approved_by = (cloud.user && cloud.user.id) || null;
-  po.approved_at = new Date().toISOString();
-  po.updated_at = new Date().toISOString();
-  try { updatePurchaseCloudStatus(po); } catch (e) { console.warn(e); }
-  logStockAudit('reject', 'purchase', po.id, 'Rejected PO ' + (po.purchase_number || '') + ': ' + n, { note: n });
-  persistDb();
-  try { refreshPublicPurchaseLinkIfEnabled(po.id); } catch (_) {}
-  toast('Purchase returned to draft');
-  purchasesView();
-}
-
-function submitPurchaseForApproval(purchaseId) {
-  ensurePosDb();
-  const po = db.purchases.find(x => x.id === purchaseId);
-  if (!po || (po.status !== 'draft' && po.status !== 'pending_approval')) return;
-  po.status = 'pending_approval';
-  po.submitted_by = (cloud.user && cloud.user.id) || null;
-  po.submitted_at = new Date().toISOString();
-  po.updated_at = new Date().toISOString();
-  try { updatePurchaseCloudStatus(po); } catch (e) { console.warn(e); }
-  logStockAudit('submit_approval', 'purchase', po.id, 'PO ' + (po.purchase_number || '') + ' submitted for approval', {});
-  persistDb();
-  try { refreshPublicPurchaseLinkIfEnabled(po.id); } catch (_) {}
-  toast('Submitted for approval');
-  purchasesView();
-}
+async function approvePurchaseOrder(id,note){const po=db.purchases.find(x=>x.id===id);if(!po || po.status!=='pending_approval'||!canActOnPurchase(po))return toast('Assigned independent manager required');try{await purchaseTransition(po,{status:'approved',approved_by:cloud.user.id,approved_at:new Date().toISOString(),approval_note:note||null},'pending_approval');logStockAudit('approve','purchase',id,'Authorized '+po.purchase_number,{});toast('Authorized — awaiting issue');purchasesView();}catch(e){toast(e.message);}}
+async function rejectPurchaseOrder(id,note){const po=db.purchases.find(x=>x.id===id);if(!po || po.status!=='pending_approval'||!canActOnPurchase(po)||!String(note||'').trim())return toast('Assigned manager and rejection reason required');try{await purchaseTransition(po,{status:'draft',approval_note:note,approved_by:null,approved_at:null},'pending_approval');logStockAudit('reject','purchase',id,'Rejected '+po.purchase_number,{note});toast('Returned to draft');purchasesView();}catch(e){toast(e.message);}}
+async function submitPurchaseForApproval(id){const po=db.purchases.find(x=>x.id===id);if(!po||po.status!=='draft'||!can('purchases.create'))return;try{const manager=await resolveStockTransferManager();await purchaseTransition(po,{status:'pending_approval',submitted_by:cloud.user.id,assigned_approver_id:manager,submitted_at:new Date().toISOString(),approved_by:null,approved_at:null,approval_note:null},'draft');toast('Submitted for approval');purchasesView();}catch(e){toast(e.message);}}
 
 
 function transfersView() {
@@ -19591,13 +19552,13 @@ function openPurchaseDetailModal(purchaseId) {
   if (!lines.length) {
     linesEl.innerHTML = '<div class="client-meta">No lines</div>';
   } else {
-    linesEl.innerHTML = '<table class="table" style="font-size:13px"><thead><tr><th>Item</th><th class="right">Qty</th><th class="right">Cost</th><th class="right">Line</th></tr></thead><tbody>' +
+    linesEl.innerHTML = '<table class="table" style="font-size:13px"><thead><tr><th>Item</th><th class="right">Ordered</th><th class="right">Received</th><th class="right">Outstanding</th><th class="right">Cost</th><th class="right">Line</th></tr></thead><tbody>' +
       lines.map(l => {
         const name = l.product_name || (db.products || []).find(p => p.id === l.product_id)?.name || '—';
         const qty = Number(l.qty) || 0;
         const cost = Number(l.unit_cost) || 0;
-        return '<tr><td>' + name + '</td><td class="right">' + qty + '</td><td class="right">' +
-          formatPosMoney(cost) + '</td><td class="right">' + formatPosMoney(qty * cost) + '</td></tr>';
+        return '<tr><td>' + name + '</td><td class="right">' + qty + '</td><td class="right">'+(Number(l.received_qty)||0)+'</td><td class="right">'+Math.max(0,qty-(Number(l.received_qty)||0))+'</td><td class="right">' +
+          money(cost,po.currency) + '</td><td class="right">' + formatPosMoney(qty * cost) + '</td></tr>';
       }).join('') + '</tbody></table>';
   }
 
@@ -19695,16 +19656,16 @@ function openPurchaseDetailModal(purchaseId) {
   } catch (_) {}
 
   // Context actions
-  const canRecv = po.status === 'ordered' || po.status === 'partial' || po.status === 'draft';
+  const canRecv = po.status === 'ordered' || po.status === 'partial';
   const canBill = openGrni > 0.009;
-  const canOrder = po.status === 'draft';
-  const canApprovePo = po.status === 'pending_approval' && (typeof canApproveApprovals === 'function' ? canApproveApprovals() : true);
+  const canOrder = ['draft','approved'].includes(po.status) && can('purchases.create');
+  const canApprovePo = po.status === 'pending_approval' && canActOnPurchase(po);
   const actions = document.getElementById('purchaseDetailActions');
   actions.innerHTML = [
     canRecv ? '<button type="button" class="button small" data-receive-po="' + po.id + '">Receive</button>' : '',
     canBill ? '<button type="button" class="button small primary" data-bill-po="' + po.id + '">Bill supplier</button>' : '',
     canOrder ? '<button type="button" class="button small" data-order-po="' + po.id + '">' +
-      (typeof approvalsEnabledPurchases === 'function' && approvalsEnabledPurchases() ? 'Submit' : 'Order') + '</button>' : '',
+      (po.status==='approved'?'Issue order':approvalsEnabledPurchases() ? 'Submit' : 'Order') + '</button>' : '',
     canApprovePo ? '<button type="button" class="button small primary" data-approve-po="' + po.id + '">Approve</button>' : '',
     canApprovePo ? '<button type="button" class="button small danger" data-reject-po="' + po.id + '">Reject</button>' : ''
   ].filter(Boolean).join('');
@@ -19812,6 +19773,7 @@ function renderPurchasesList() {
     });
   }
   list.sort((a, b) => String(b.order_date || '').localeCompare(String(a.order_date || '')));
+  const overview=document.getElementById('purchaseOverview'); if(overview)overview.innerHTML=[['Awaiting approval','pending_approval'],['Awaiting issue','approved'],['Awaiting delivery','ordered'],['Part received','partial']].map(([label,status])=>`<button class="button" style="text-align:left;display:block;padding:14px;border:1px solid var(--line);background:var(--panel)" onclick="document.getElementById('purchaseStatusFilter').value='${status}';renderPurchasesList()"><span class="client-meta">${label}</span><br><strong style="font-size:24px">${db.purchases.filter(p=>p.status===status).length}</strong></button>`).join('');
   const el = document.getElementById('purchaseList');
   const countEl = document.getElementById('purchaseCount');
   if (countEl) countEl.textContent = db.purchases.length + ' purchase order' + (db.purchases.length === 1 ? '' : 's');
@@ -19832,10 +19794,10 @@ function renderPurchasesList() {
     <thead><tr><th>PO</th><th>Supplier</th><th>Date</th><th>Status</th><th class="right">Total</th><th></th></tr></thead>
     <tbody>${list.map(p => {
       const sup = db.suppliers.find(s => s.id === p.supplier_id);
-      const canRecv = p.status === 'ordered' || p.status === 'partial' || p.status === 'draft';
+      const canRecv = p.status === 'ordered' || p.status === 'partial';
       const canCancel = p.status === 'draft' || p.status === 'ordered' || p.status === 'pending_approval';
-      const canOrder = p.status === 'draft';
-      const canApprovePo = p.status === 'pending_approval' && (typeof canApproveApprovals === 'function' ? canApproveApprovals() : true);
+      const canOrder = ['draft','approved'].includes(p.status) && can('purchases.create');
+      const canApprovePo = p.status === 'pending_approval' && canActOnPurchase(p);
       const canSubmitPo = p.status === 'draft' && approvalsEnabledPurchases();
       const openGrni = purchaseOpenGrni(p.id);
       const canBill = openGrni > 0.009;
@@ -19844,7 +19806,7 @@ function renderPurchasesList() {
         `<button class="button small" type="button" data-open-po="${p.id}">Open</button>`,
         canRecv ? `<button class="button small" type="button" data-receive-po="${p.id}">Receive</button>` : '',
         canBill ? `<button class="button small primary" type="button" data-bill-po="${p.id}">Bill supplier</button>` : '',
-        canOrder ? `<button class="button small" type="button" data-order-po="${p.id}">${approvalsEnabledPurchases() ? 'Submit' : 'Order'}</button>` : '',
+        canOrder ? `<button class="button small" type="button" data-order-po="${p.id}">${p.status==='approved'?'Issue order':approvalsEnabledPurchases() ? 'Submit' : 'Order'}</button>` : '',
         canApprovePo ? `<button class="button small primary" type="button" data-approve-po="${p.id}">Approve</button>` : '',
         canApprovePo ? `<button class="button small danger" type="button" data-reject-po="${p.id}">Reject</button>` : '',
         canCancel ? `<button class="button small" type="button" data-cancel-po="${p.id}">Cancel</button>` : ''
@@ -19860,10 +19822,10 @@ function renderPurchasesList() {
     }).join('')}</tbody></table>
     <div class="mobile-list">${list.map(p => {
       const sup = db.suppliers.find(s => s.id === p.supplier_id);
-      const canRecv = p.status === 'ordered' || p.status === 'partial' || p.status === 'draft';
+      const canRecv = p.status === 'ordered' || p.status === 'partial';
       const canCancel = p.status === 'draft' || p.status === 'ordered' || p.status === 'pending_approval';
-      const canOrder = p.status === 'draft';
-      const canApprovePo = p.status === 'pending_approval' && (typeof canApproveApprovals === 'function' ? canApproveApprovals() : true);
+      const canOrder = ['draft','approved'].includes(p.status) && can('purchases.create');
+      const canApprovePo = p.status === 'pending_approval' && canActOnPurchase(p);
       const canSubmitPo = p.status === 'draft' && approvalsEnabledPurchases();
       const openGrni = purchaseOpenGrni(p.id);
       const canBill = openGrni > 0.009;
@@ -19875,7 +19837,7 @@ function renderPurchasesList() {
           <button class="button small" type="button" data-open-po="${p.id}">Open</button>
           ${canRecv ? `<button class="button small" type="button" data-receive-po="${p.id}">Receive</button>` : ''}
           ${canBill ? `<button class="button small primary" type="button" data-bill-po="${p.id}">Bill supplier</button>` : ''}
-          ${canOrder ? `<button class="button small" type="button" data-order-po="${p.id}">${approvalsEnabledPurchases() ? 'Submit' : 'Order'}</button>` : ''}
+          ${canOrder ? `<button class="button small" type="button" data-order-po="${p.id}">${p.status==='approved'?'Issue order':approvalsEnabledPurchases() ? 'Submit' : 'Order'}</button>` : ''}
           ${canApprovePo ? `<button class="button small primary" type="button" data-approve-po="${p.id}">Approve</button>
           <button class="button small danger" type="button" data-reject-po="${p.id}">Reject</button>` : ''}
           ${canCancel ? `<button class="button small" type="button" data-cancel-po="${p.id}">Cancel</button>` : ''}
@@ -20037,6 +19999,7 @@ async function pullPurchasesFromCloud() {
       cloudId: row.id,
       supplier_id: sup?.id || po.supplier_id || null,
       purchase_number: row.purchase_number,
+      submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,
       status: row.status,
       order_date: row.order_date,
       expected_date: row.expected_date,
@@ -37940,6 +37903,7 @@ async function pullApprovalsSliceFromCloud() {
   const organizationId = cloud.organizationId || (typeof ensureCloudOrganization === 'function' ? await ensureCloudOrganization() : null);
   if (!organizationId) return false;
   let changed = false;
+  try { await pullPurchasesFromCloud(); changed=true; } catch(e){console.warn('purchase approval sync',e);}
   try { changed=await pullStockTransfersForApproval(organizationId) || changed; } catch(e) { console.warn('transfer approval sync',e); }
   try {
     const { data: bills, error } = await cloud.client.from('books_bills')
