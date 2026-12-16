@@ -7439,6 +7439,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="field" style="margin:0">
         <label>Amount received</label>
         <input id="arRecvCurrency" placeholder="Currency (on-account only)" maxlength="3" style="margin-bottom:6px" aria-label="Receipt currency">
+        <div id="arReceiptFxBox" hidden><label for="arReceiptFxRate">Settlement rate (functional currency per receipt currency)</label><input id="arReceiptFxRate" type="number" min="0" step="any" placeholder="Verified settlement rate"><label><input type="checkbox" id="arReceiptFxConfirm"> I confirm the settlement-date rate</label><p id="arReceiptFxHint" class="section-sub"></p></div>
         <input type="number" id="arRecvAmount" min="0" step="0.01" placeholder="0.00">
       </div>
       <div class="field" style="margin:0">
@@ -34432,13 +34433,21 @@ function openArReceivePaymentModal(prefill) {
     }
     updateArRecvAllocSummary();
   };
-  curEl.onchange = updateArRecvAllocSummary;
+  const fxInput=document.getElementById('arReceiptFxRate');
+  fxInput.value=''; document.getElementById('arReceiptFxConfirm').checked=false;
+  fxInput.oninput=()=>{document.getElementById('arReceiptFxConfirm').checked=false;updateArRecvAllocSummary();};
+  dateEl.onchange=()=>{fxInput.value='';document.getElementById('arReceiptFxConfirm').checked=false;updateArRecvAllocSummary();};
+  curEl.onchange = ()=>{fxInput.value='';document.getElementById('arReceiptFxConfirm').checked=false;updateArRecvAllocSummary();};
   refreshAlloc();
   if (preferred) amtInput.oninput();
   modal.classList.add('show');
 }
 
 function updateArRecvAllocSummary() {
+  const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value), base=booksFxBase();
+  const box=document.getElementById('arReceiptFxBox'), input=document.getElementById('arReceiptFxRate');
+  if(box && input){box.hidden=!(cur&&base&&cur!==base);const date=document.getElementById('arRecvDate')?.value;const key=cur+':'+date;if(input.dataset.key!==key){input.dataset.key=key;input.value=booksFxRate(cur,date)?.rate||'';document.getElementById('arReceiptFxConfirm').checked=false;}const rate=Number(input.value);document.getElementById('arReceiptFxHint').textContent=base+' per '+cur+' · Functional receipt: '+(rate>0?money(Number(document.getElementById('arRecvAmount')?.value||0)*rate,base):'Enter rate');}
+
   const total = Number(document.getElementById('arRecvAmount')?.value) || 0;
   let allocated = 0;
   document.querySelectorAll('#arRecvAllocList [data-ar-alloc-inv]:checked').forEach(cb => {
@@ -34491,7 +34500,22 @@ function submitArReceivePayment() {
   const onAccount = Math.round((amount - allocSum) * 100) / 100;
   const receiptId = crypto.randomUUID();
   const party = { partyType: 'client', partyId: String(clientId), partyName: clientName };
-  const arId = getArControlId();
+  let arId = getArControlId();
+  const base=booksFxBase();
+  if(!base) return toast('Configure functional currency in Books settings');
+  const conflict=booksControlIssue(); if(conflict) return toast(conflict);
+  const lock=assertBooksDateOpen(date); if(!lock.ok) return toast(lock.message);
+  let settlementRate=1;
+  if(receiptCurrency!==base){
+    settlementRate=Number(document.getElementById('arReceiptFxRate')?.value);
+    if(!Number.isFinite(settlementRate)||settlementRate<=0||!document.getElementById('arReceiptFxConfirm')?.checked) return toast('Enter and confirm the settlement-date exchange rate');
+    const bankCur=bankAccountCurrency(depositId);
+    if(bankCur!==receiptCurrency) return toast('Select a deposit account configured in '+receiptCurrency+'; unknown or mixed bank currency requires review');
+    if(onAccount>0.001||!allocations.length) return toast('Foreign currency on-account receipts require separate review');
+    const accounts=new Set();
+    for(const a of allocations){const inv=db.invoices.find(i=>i.id===a.invoiceId);const account=booksOriginalArAccount(inv);if(!account)return toast('Original AR journal missing or ambiguous: '+a.number);accounts.add(account);const keys=['j:inv:'+inv.id,'j:inv:'+inv.cloudId];const j=db.journals.find(x=>keys.includes(x.sourceKey)&&!x.reversed);const line=j?.lines?.find(l=>l.accountId===account&&Number(l.debit)>0);if(!line||line.functionalCurrency!==base||line.functionalDebit==null||!Number.isFinite(Number(line.functionalDebit)))return toast('Original functional carrying value missing: '+a.number);if(Math.abs(Number(line.functionalDebit)/Number(line.debit)-settlementRate)>1e-8)return toast('Settlement rate differs from original carrying rate; realized FX posting requires review');if((inv.payments||[]).length)return toast('Prior settlements require carrying-value review: '+a.number);}
+    if(accounts.size!==1)return toast('Selected invoices use different AR accounts');arId=[...accounts][0];
+  }
   const amtRep = amount;
 
   // One bank receipt journal for the full amount
@@ -34502,13 +34526,14 @@ function submitArReceivePayment() {
     source: 'ar_receipt',
     sourceKey: 'j:arrecv:' + receiptId,
     currency: receiptCurrency,
+    exchangeRate: settlementRate, exchangeRateDate: date, exchangeRateSource: receiptCurrency===base?'same_currency':'manual_settlement',
     lines: [
       { accountId: depositId, debit: amtRep, credit: 0 },
       withPartyOnArApLine({ accountId: arId, debit: 0, credit: amtRep }, party)
     ]
   });
 
-  if (!posted) { toast("Receipt not posted: journal rejected"); return; }
+  if (!posted) { toast("Receipt not posted: check accounting controls, period lock and journal accounts"); return; }
   db.cashEntries.push({
     id: crypto.randomUUID(),
     type: 'in',
