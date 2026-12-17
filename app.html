@@ -34512,7 +34512,7 @@ function submitArReceivePayment() {
   const clientId = document.getElementById('arRecvClient')?.value;
   const amount = Number(document.getElementById('arRecvAmount')?.value) || 0;
   const date = document.getElementById('arRecvDate')?.value || today;
-  const depositId = document.getElementById('arRecvDeposit')?.value; if(!depositId)return toast('Select a compatible deposit account or add one');
+  const depositId = document.getElementById('arRecvDeposit')?.value; if(!depositId)return toast('Select a compatible deposit account');
   const note = (document.getElementById('arRecvNote')?.value || '').trim();
   if (!clientId) { toast('Select a customer'); return; }
   if (!(amount > 0)) { toast('Enter amount received'); return; }
@@ -37041,17 +37041,23 @@ async function saveBankCurrencyModal(){
  hideModal('bankCurrencyModal');renderBankTransactions();const sel=document.getElementById('bankTxAccount');if(sel)sel.value=id;renderBankTransactions();refreshReceiptBankChoices();toast('Bank account saved · '+cur);
  }catch(e){hint.textContent='Saved locally; cloud sync failed. Retry save: '+String(e.message||e);}finally{bankCfgBusy=false;btn.disabled=false;}
 }
-function settlementBankCandidates(){return getCoa().filter(a=>a.type==='asset'&&!a.archived&&(isCashEquivalentAccount(a)||!!db.booksSettings?.bankCurrencies?.[a.id]));}
+function settlementBankCandidates(){return getCoa().filter(a=>a.type==='asset'&&!a.archived&&(a.fsLine==='cash_and_equivalents'||a.cfSection==='cash'));}
 function settlementBankCurrency(a){if(!a?.id)return null;const known=bankAccountCurrency(a.id);if(known)return known;const configured=db.booksSettings?.bankCurrencies?.[a.id];const history=(db.journals||[]).some(j=>(j.lines||[]).some(l=>String(l.accountId)===String(a.id)));if(!configured&&!history&&!(db.bankTransactions||[]).some(t=>String(t.accountId)===String(a.id)))return booksFxBase();return null;}
 function refreshReceiptBankChoices(){
  const sel=document.getElementById('arRecvDeposit');if(!sel)return;
  const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value),prev=sel.value;
- const eligible=settlementBankCandidates().filter(a=>settlementBankCurrency(a)===cur);
- sel.replaceChildren(new Option('Select deposit account',''));
- for(const a of eligible)sel.add(new Option(a.id+' · '+a.name+' · '+cur,a.id));
- sel.value=eligible.some(a=>String(a.id)===prev)?prev:eligible.length===1?eligible[0].id:'';
+ const accounts=settlementBankCandidates();
+ const eligible=accounts.filter(a=>cur&&settlementBankCurrency(a)===cur);
+ const placeholder=new Option('Select cash or bank account',''); placeholder.disabled=true;
+ sel.replaceChildren(placeholder);
+ for(const a of accounts){
+   const currency=settlementBankCurrency(a), compatible=!!cur&&currency===cur;
+   const option=new Option(a.id+' · '+a.name+' · '+(currency||'Currency review required')+(compatible?'':!cur?' · Select receipt currency':currency?' · Incompatible currency':''),a.id);
+   option.disabled=!compatible;sel.add(option);
+ }
+ sel.value=eligible.some(a=>String(a.id)===prev)?prev:'';
  enhanceSearchableSelect(sel);
- const hint=document.getElementById('arDepositHint');if(hint)hint.textContent=eligible.length?'Cash and bank accounts in '+cur+'.': 'No compatible account. Review cash and bank account currency in Banking settings.';
+ const hint=document.getElementById('arDepositHint');if(hint)hint.textContent=!cur?'Select receipt currency to enable matching accounts.':eligible.length?'Select a cash or bank account in '+cur+'. Other currencies or unresolved accounts cannot be selected.':'No compatible account. Review account currencies in Banking settings.';
 }
 
 function clearedBalanceForAccount(accountId) {
