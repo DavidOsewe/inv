@@ -10959,7 +10959,7 @@ function guardViewAccess(view) {
     if (currentOrgRole() === 'none' && view !== 'dashboard') { toast('Organization membership must be verified.'); return false; }
     const app = appRegistryEntry(_appId);
     if (app && !appRoleVisible(app)) { toast('You do not have access to this application.'); return false; }
-  } catch (_) {}
+  } catch (_) { return false; }
   const need = VIEW_ROLE_REQUIREMENTS[view];
   if (!need) return true;
   if (can(need)) return true;
@@ -12843,7 +12843,8 @@ function appRoleVisible(app) {
     if (app.id === 'chat') return !!(cloud && cloud.user);
   } catch (_) {}
   if (app.need) return can(app.need);
-  return true;
+  const need = VIEW_ROLE_REQUIREMENTS[app.view];
+  return !need || can(need);
 }
 
 function appBadge(app) {
@@ -12907,9 +12908,10 @@ function openEcoApp(tile) {
     toast('Install ' + (tile.name || 'this app') + ' from Manage apps first.');
     return;
   }
+  if (!appRoleVisible(appRegistryEntry(tile.id))) { toast('Access restricted by your administrator'); return; }
   const _ovT = orgAppAccessAllows(tile.id);
   if (_ovT === false) { toast('Your owner has turned off ' + (tile.name || 'this app') + ' for your role'); return; }
-  if (tile.need && _ovT !== true && !can(tile.need)) {
+  if (tile.need && !can(tile.need)) {
     toast(typeof roleGateMessage === 'function' ? roleGateMessage(tile.need) : 'No access');
     return;
   }
@@ -12937,58 +12939,17 @@ function renderEcosystemHome() {
   if (!grid) return;
   let role = 'owner';
   try { role = (typeof currentOrgRole === 'function') ? currentOrgRole() : 'owner'; } catch (_) {}
-  let tiles = [];
-  try {
-    tiles = ecoAppCatalog().filter(t => {
-      try { return typeof t.when === 'function' ? t.when() : true; } catch (_) { return true; }
-    });
-  } catch (e) {
-    console.warn('eco catalog', e);
-    tiles = [];
-  }
-  // Never leave Home empty — fall back to core / default apps
-  if (!tiles.length) {
-    try {
-      tiles = (APP_REGISTRY || []).filter(a => {
-        try {
-          return isHomeTileApp(a) && (a.core || a.defaultInstalled);
-        } catch (_) { return !!(a && a.core); }
-      }).map(a => ({
-        id: a.id,
-        name: a.name,
-        desc: a.desc,
-        icon: a.icon,
-        tone: a.tone,
-        view: a.view,
-        href: a.href,
-        need: a.need || null,
-        core: !!a.core,
-        category: a.category
-      }));
-    } catch (_) { tiles = []; }
-  }
-  // Locked tiles (installed but role-gated) for discoverability
-  const locked = [];
-  if (role === 'member') {
-    try {
-      ecoAppCatalog().forEach(t => {
-        if (tiles.find(x => x.id === t.id)) return;
-        if (!isAppInstalled(t.id)) return;
-        if (t.id === 'books') locked.push(Object.assign({}, t, { locked: true }));
-      });
-    } catch (_) {}
-  }
-  const all = tiles.concat(locked);
+  const all = ecoAppCatalog().filter(t => isAppInstalled(t.id)).map(t => ({...t, locked: !appRoleVisible(appRegistryEntry(t.id))}));
   grid.innerHTML = all.map(t => {
     let badge = '';
     try {
-      badge = (!t.locked && typeof t.badge === 'function') ? (t.badge() || '') : (t.locked ? 'Role' : '');
-    } catch (_) { badge = t.locked ? 'Role' : ''; }
+      badge = (!t.locked && typeof t.badge === 'function') ? (t.badge() || '') : (t.locked ? '🔒 Restricted' : '');
+    } catch (_) { badge = t.locked ? '🔒 Restricted' : ''; }
     const badgeCls = t.locked ? 'eco-tile-badge' : 'eco-tile-badge eco-badge-new';
     const tone = t.tone || 'blue';
     return '<button type="button" class="eco-tile' + (t.locked ? ' eco-tile-locked' : '') +
       '" data-eco-id="' + t.id + '" data-tone="' + tone + '"' +
-      (t.locked ? ' disabled aria-description="Requires a higher role"' : '') + '>' +
+      (t.locked ? ' disabled aria-label="Access restricted by your administrator" title="Access restricted by your administrator"' : '') + '>' +
       (badge ? '<span class="' + badgeCls + '">' + String(badge).replace(/</g, '') + '</span>' : '') +
       '<span class="eco-tile-icon" aria-hidden="true">' + (t.icon || '·') + '</span>' +
       '<span class="eco-tile-name">' + String(t.name || '').replace(/</g, '') + '</span>' +
@@ -13019,7 +12980,7 @@ function renderEcosystemHome() {
       const canManage = canManageApps();
       const installedCount = APP_REGISTRY.filter(a => isHomeTileApp(a) && isAppInstalled(a.id)).length;
       bar.innerHTML =
-        '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' installed</p>' +
+        '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' installed · ' + all.filter(t=>t.locked).length + ' restricted</p>' +
         (canManage
           ? '<button type="button" class="manage-apps-link" id="btnManageApps">Manage apps <span aria-hidden="true">→</span></button>'
           : '');
@@ -15066,7 +15027,7 @@ function can(permission) {
     const mapped={'books.view':'books.view','books.write':'books.write','treasury.view':'treasury.view','treasury.write':'treasury.write','inventory.view':'inventory.view','inventory.manage':'inventory.manage','transfers.create':'inventory.manage','transfers.approve':'inventory.manage','purchases.view':'purchases.view','purchases.create':'purchases.create','purchases.approve':'purchases.create','pos.sell':'pos.sell'}[permission];
     if(mapped && Array.isArray(cloud.databaseAccess)) {
       if(!cloud.databaseAccess.includes(mapped)) return false;
-      if(!['transfers.approve','purchases.approve'].includes(permission)) return true;
+      return ['transfers.approve','purchases.approve'].includes(permission) ? list.includes(permission) : true;
     }
   }
   if (role !== 'owner' && role !== 'none' && cloud?.user && cloud.accessPolicyStamp === orgRoleStamp()) {
@@ -15118,7 +15079,7 @@ async function refreshCloudMemberRole() {
       const [policy,profile]=await Promise.all([cloud.client.from('organizations').select('policy').eq('id',org).maybeSingle(),cloud.client.from('invoice_access_profiles').select('permissions').eq('organization_id',org).eq('user_id',uid).maybeSingle()]);
       if(stamp!==orgRoleStamp())return currentOrgRole();
       if(policy.error||!policy.data||profile.error) { cloud.databaseAccessStamp=null; setCurrentOrgRole(null); }
-      else { cloud.databaseAccess=profile.data?.permissions||null; cloud.databaseAccessStamp=stamp; cloud.accessPolicy=policy.data.policy?.memberAccess||{}; cloud.accessPolicyStamp=stamp; setCurrentOrgRole(cloud.accessPolicy[uid]?.suspended?null:m.data.role); }
+      else { cloud.databaseAccess=profile.data?.permissions||null; cloud.databaseAccessStamp=stamp; cloud.accessPolicy=policy.data.policy?.memberAccess||{}; cloud.accessPolicyStamp=stamp; cloud.liveAppAccess=policy.data.policy?.appAccess||{}; cloud.liveAppAccessStamp=stamp; setCurrentOrgRole(cloud.accessPolicy[uid]?.suspended?null:m.data.role); }
     }
   } catch (_) { if(stamp===orgRoleStamp()){cloud.databaseAccessStamp=null;setCurrentOrgRole(null);} }
   if(stamp!==orgRoleStamp())return currentOrgRole();
@@ -33641,7 +33602,7 @@ function orgAppAccessAllows(appId) {
     if (currentOrgRole() === 'owner') return true;
     const app = appRegistryEntry(appId);
     if (!app || app.core || app.href || ADMIN_FIXED_APPS.includes(appId)) return null;
-    const rule = db.orgPolicy && db.orgPolicy.appAccess && db.orgPolicy.appAccess[appId];
+    const rule = (cloud?.user && cloud.liveAppAccessStamp === orgRoleStamp() ? cloud.liveAppAccess : db.orgPolicy?.appAccess)?.[appId];
     const ov = rule ? rule[currentOrgRole()] : undefined;
     return (ov === true || ov === false) ? ov : null;
   } catch (_) { return null; }
