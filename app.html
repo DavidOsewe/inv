@@ -6272,7 +6272,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
           <div>
             <h3 class="books-panel-title" style="margin:0">Supplier bills &amp; expenditure</h3>
             <p class="books-panel-lead" style="margin:6px 0 0">
-              Review requests, authorize expenditure, recognize liabilities and settle approved bills.
+              Manage supplier liabilities, approvals and payments.
             </p>
           </div>
           <button type="button" class="button primary" id="booksAddBillBtnTop">+ Expense request</button>
@@ -6282,9 +6282,9 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div id="booksPanelReceivables" hidden>
         <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between;margin-bottom:8px">
           <div>
-            <h3 class="books-panel-title" style="margin:0">Money in · Receivables</h3>
+            <h3 class="books-panel-title" style="margin:0">Customer receivables</h3>
             <p class="books-panel-lead" style="margin:6px 0 0">
-              Open items, credit notes, collections. Receive payment can allocate across invoices.
+              Manage open invoices, collections and credit notes.
             </p>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px">
@@ -7454,7 +7454,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     </div>
     <div class="field">
       <label>Deposit to</label>
-      <select id="arRecvDeposit"></select><button type="button" class="button small" onclick="openBankCurrencyModal(null,document.getElementById('arRecvCurrency').value)">Add compatible bank / cash account</button><div style="display:flex;gap:8px;margin-top:8px;align-items:center"><select id="arRecvExistingConfig" aria-label="Existing bank or cash ledger"></select><button type="button" class="button small" onclick="configureReceiptExistingAccount()">Configure existing</button></div>
+      <select id="arRecvDeposit" aria-label="Deposit account" data-placeholder="Search cash or bank accounts"></select><p id="arDepositHint" class="section-sub" style="margin:5px 0 0" aria-live="polite"></p>
     </div>
     <div class="field">
       <label>Note / reference</label>
@@ -8624,7 +8624,7 @@ function initSearchableSelects(root) {
   // All dropdowns are searchable for faster find on long lists (COA, products, suppliers, etc.)
   try {
     scope.querySelectorAll('select').forEach(sel => {
-      if (!sel || sel.disabled) return;
+      if (!sel || sel.disabled || sel.id === 'booksPeriod' || sel.getAttribute('aria-hidden') === 'true') return;
       if (sel.closest('.searchable-select-wrap')) {
         // Refresh label if options changed
         try { enhanceSearchableSelect(sel); } catch (_) {}
@@ -29923,7 +29923,7 @@ function setBooksPage(page, tab) {
   const actionBtn = document.getElementById('btnBooksContextAction');
   if (actionBtn) {
     // Home relies on + Create; hide redundant shortcut there
-    const show = booksPage !== 'home' && conf.action;
+    const show = !['home','ar','ap'].includes(booksPage) && conf.action;
     actionBtn.hidden = !show;
     if (show) {
       actionBtn.textContent = conf.actionLabel || 'Add';
@@ -29934,7 +29934,7 @@ function setBooksPage(page, tab) {
   if (toolbar) {
     // Period matters for Home + Reports; hide on AR desk (open items are not period-sliced)
     const hideToolbar = (booksPage === 'banking' && (activeTab || conf.defaultTab) === 'banktx')
-      || booksPage === 'ar';
+      || booksPage === 'ar' || booksPage === 'ap';
     toolbar.style.display = hideToolbar ? 'none' : '';
   }
   setBooksTab(activeTab);
@@ -32541,7 +32541,7 @@ function renderBooksPayables() {
     { id: 'apsuppliers', label: 'By supplier', n: 0 },
     { id: 'appaid', label: 'Paid', n: paidBills.length }
   ];
-  html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px" role="tablist" aria-label="Payables filters">';
+  html += '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px" role="tablist" aria-label="Payables filters" class="books-ap-local-tabs">';
   filters.forEach(f => {
     const on = _apView === f.id;
     html += '<button type="button" class="button small' + (on ? ' primary' : '') + '" data-ap-view="' + f.id + '">' +
@@ -35030,17 +35030,16 @@ function renderBooksReceivables() {
   }
   const currencies = [...new Set([...native.keys(),...ledger.keys()])].sort();
   const selected = currencies.includes(window.arNativeCurrency) ? window.arNativeCurrency : currencies[0];
-  let html = '<label>AR currency <select id="arNativeCurrency">'+currencies.map(c=>'<option '+(c===selected?'selected':'')+'>'+c+'</option>').join('')+'</select></label><div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px">';
+  let html = '<div class="books-ar-filter"><label>Currency <select id="arNativeCurrency">'+currencies.map(c=>'<option '+(c===selected?'selected':'')+'>'+c+'</option>').join('')+'</select></label></div><div class="books-ar-summary">';
   for (const cur of currencies.filter(c=>c===selected)) {
     const b = native.get(cur) || {total:0,buckets:{}};
-    for (const [k,v] of Object.entries(b.buckets)) html += '<span class="badge">'+cur+' '+k+': '+money(v,cur)+'</span>';
-    html += '<span class="badge">Open invoices '+cur+' · '+money(b.total,cur)+'</span>';
-    html += '<span class="badge">Ledger AR (raw) '+cur+' · '+money(ledger.get(cur)||0,cur)+'</span>';
-    html += '<span class="badge">Unreconciled difference '+cur+' · '+money((ledger.get(cur)||0)-b.total,cur)+'</span>';
+    for (const [k,v] of Object.entries(b.buckets)) html += '<div class="books-ar-metric"><small>'+k+'</small><strong>'+money(v,cur)+'</strong></div>';
+    html += '<div class="books-ar-metric"><small>Open invoices</small><strong>'+money(b.total,cur)+'</strong></div>';
+    html += '<div class="books-ar-metric"><small>Ledger AR (raw)</small><strong>'+money(ledger.get(cur)||0,cur)+'</strong></div>';
+    html += '<div class="books-ar-metric"><small>Unreconciled difference</small><strong>'+money((ledger.get(cur)||0)-b.total,cur)+'</strong></div>';
   }
-  html += '<span class="section-sub">Raw journal currency labels; historical postings may require correction. Not a functional-currency reconciliation.</span>';
-  html += '</div>';
-
+  html += '</div><p class="section-sub books-ar-note">Raw journal currency labels; historical postings may require correction. Not a functional-currency reconciliation.</p>';
+  
   if (pendingRelease.length) {
     html += '<div style="margin-bottom:12px;padding:10px 12px;border:1px solid #fcd34d;border-radius:10px;background:#fffbeb">' +
       '<div style="font-size:12px;font-weight:700;margin-bottom:6px">Awaiting finance release (' + pendingRelease.length + ')</div>';
@@ -35054,7 +35053,7 @@ function renderBooksReceivables() {
     html += '</div>';
   }
 
-  html += '<table class="table"><thead><tr><th>Invoice</th><th>Customer</th><th>Due</th><th>Age</th><th>GL</th><th class="right">Balance</th><th></th></tr></thead><tbody>';
+  html += '<table class="table"><thead><tr><th>Invoice</th><th>Customer</th><th>Due date</th><th>Aging</th><th>Posting status</th><th class="right">Outstanding balance</th><th>Action</th></tr></thead><tbody>';
   open.filter(r=>r.inv.currency===selected).forEach(r => {
     html += '<tr>' +
       '<td><button type="button" class="button small" data-open="' + r.id + '">' + String(r.number || '—').replace(/</g, '') + '</button></td>' +
@@ -37044,9 +37043,16 @@ async function saveBankCurrencyModal(){
 }
 function settlementBankCandidates(){return getCoa().filter(a=>a.type==='asset'&&!a.archived&&(isCashEquivalentAccount(a)||!!db.booksSettings?.bankCurrencies?.[a.id]));}
 function settlementBankCurrency(a){if(!a?.id)return null;const known=bankAccountCurrency(a.id);if(known)return known;const configured=db.booksSettings?.bankCurrencies?.[a.id];const history=(db.journals||[]).some(j=>(j.lines||[]).some(l=>String(l.accountId)===String(a.id)));if(!configured&&!history&&!(db.bankTransactions||[]).some(t=>String(t.accountId)===String(a.id)))return booksFxBase();return null;}
-function refreshReceiptBankChoices(){refreshReceiptExistingAccounts();const sel=document.getElementById('arRecvDeposit');if(!sel)return;const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value),prev=sel.value;const accounts=settlementBankCandidates();const eligible=accounts.filter(a=>settlementBankCurrency(a)===cur);sel.replaceChildren(new Option(eligible.length?'Select deposit account':'Select or configure an existing account',''));for(const a of accounts){const c=settlementBankCurrency(a);const o=new Option(a.id+' · '+a.name+' · '+(c||'Currency review required'),a.id);o.disabled=c!==cur;sel.add(o);}if(eligible.some(a=>String(a.id)===prev))sel.value=prev;else if(eligible.length===1)sel.value=eligible[0].id;else sel.value='';if(sel._ssInput)enhanceSearchableSelect(sel);}
-function configureReceiptExistingAccount(){const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value);const sel=document.getElementById('arRecvExistingConfig');if(sel?.value)openBankCurrencyModal(sel.value,cur);else toast('Select an existing bank or cash ledger to configure');}
-function refreshReceiptExistingAccounts(){const sel=document.getElementById('arRecvExistingConfig');if(!sel)return;const prev=sel.value;sel.replaceChildren(new Option('Choose existing bank / cash ledger',''),...settlementBankCandidates().map(a=>new Option(a.id+' · '+a.name,a.id)));if([...sel.options].some(o=>o.value===prev))sel.value=prev;}
+function refreshReceiptBankChoices(){
+ const sel=document.getElementById('arRecvDeposit');if(!sel)return;
+ const cur=booksCurrencyCode(document.getElementById('arRecvCurrency')?.value),prev=sel.value;
+ const eligible=settlementBankCandidates().filter(a=>settlementBankCurrency(a)===cur);
+ sel.replaceChildren(new Option('Select deposit account',''));
+ for(const a of eligible)sel.add(new Option(a.id+' · '+a.name+' · '+cur,a.id));
+ sel.value=eligible.some(a=>String(a.id)===prev)?prev:eligible.length===1?eligible[0].id:'';
+ enhanceSearchableSelect(sel);
+ const hint=document.getElementById('arDepositHint');if(hint)hint.textContent=eligible.length?'Cash and bank accounts in '+cur+'.': 'No compatible account. Review cash and bank account currency in Banking settings.';
+}
 
 function clearedBalanceForAccount(accountId) {
   return bankNativeBalance(accountId,document.getElementById("reconStatementDate")?.value||today,true);
@@ -48109,6 +48115,32 @@ try {
 :is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal) .section-sub{font-size:13px;color:var(--erp-muted)}
 :is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal) .modal-actions,#billModal .bill-modal-actions{border-top:1px solid var(--erp-border);padding-top:14px;gap:8px}
 @media(max-width:640px){:is(#books,#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal) table th,:is(#books,#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal) table td{padding:8px!important}#books .books-nav [data-books-page]{padding:8px 10px!important}:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal) > .modal{padding:16px!important;max-height:calc(100dvh - 24px)!important}}
+</style>
+<style id="stage8h-books-final">
+#books .books-nav{background:transparent!important;border:0!important;border-bottom:1px solid var(--erp-border)!important;border-radius:0!important;padding:0!important;gap:18px!important;min-height:40px}
+#books .books-nav [data-books-page]{background:transparent!important;border:0!important;border-bottom:2px solid transparent!important;border-radius:0!important;padding:10px 4px!important;min-height:38px}
+#books .books-nav [data-books-page].primary{color:var(--erp-accent)!important;background:transparent!important;border-bottom-color:var(--erp-accent)!important}
+#books #booksTabs{background:transparent!important;border:0!important;padding:4px 0!important;margin:8px 0 16px!important;gap:6px!important}
+#books #booksTabs .button,#books .books-ap-local-tabs .button{min-height:30px;padding:5px 12px!important;font-size:12px!important}
+#books #booksPeriod,#books #booksToolbar .searchable-select-wrap:has(#booksPeriod){display:none!important}
+#books #booksToolbar{padding:8px 12px!important;margin-bottom:16px!important}
+#books #booksPeriodChips .button{min-height:30px;padding:4px 10px!important;font-size:12px!important}
+#books #booksPeriodChips .button:not(.primary){background:transparent!important}
+#books:has(#booksPanelPayables:not([hidden])) .books-ap-local-tabs{display:none!important}
+#books #booksPanelPayables .enterprise-links{display:flex;gap:12px;flex-wrap:wrap;padding:0 0 12px;margin:8px 0 16px;border-bottom:1px solid var(--erp-border)}
+#books #booksPanelPayables .enterprise-links .button{background:transparent!important;border:0!important;color:var(--erp-accent)!important;padding:4px 0!important;min-height:28px}
+#books #booksArPolicyBar{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 0;color:var(--erp-muted);font-size:12px}
+#books #arTogglePostPolicy{min-height:28px;padding:3px 8px!important;font-size:12px!important}
+#books .books-ar-filter{display:flex;justify-content:flex-end;margin:0 0 8px}#books .books-ar-filter label{display:flex;align-items:center;gap:8px;font-size:12px}#books .books-ar-filter select{width:auto;min-height:30px;padding:4px 8px}
+#books .books-ar-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));border:1px solid var(--erp-border);background:var(--panel);border-radius:8px;overflow:hidden;margin-bottom:8px}
+#books .books-ar-metric{padding:14px 16px;border-right:1px solid var(--erp-border)}#books .books-ar-metric small{display:block;color:var(--erp-muted);font-size:12px;margin-bottom:5px}#books .books-ar-metric strong{font-size:19px;font-weight:650;font-variant-numeric:tabular-nums;display:block}#books .books-ar-note{font-size:11px!important;margin:0 0 14px}
+#books table th.right,#books table td.right,#books table .money-cell{ text-align:right!important;font-variant-numeric:tabular-nums;white-space:nowrap}
+#books table th[style*="text-align:right"],#books table th[style*="text-align: right"]{text-align:right!important}
+#books table th{vertical-align:middle;letter-spacing:.015em!important}#books table td{font-size:13px}#books table .button.small{min-height:28px;padding:4px 9px!important;font-size:12px}
+#books #booksReceivablesList table td:first-child .button{border:0!important;background:transparent!important;color:var(--erp-accent)!important;padding-left:0!important}
+#books #booksReceivablesList table td:last-child .button{background:transparent!important;color:var(--erp-accent)!important;border:1px solid var(--erp-border)!important}
+#arReceiveModal .modal{width:min(760px,96vw);max-width:760px}#arReceiveModal .field{margin-bottom:14px}#arReceiveModal .buttons{border-top:1px solid var(--erp-border);padding-top:14px}#arReceiveModal #arDepositHint{font-size:12px}
+#books [hidden],#arReceiveModal [hidden]{display:none!important}
 </style>
 </body>
 </html>
