@@ -33616,8 +33616,8 @@ async function orgPolicyPush() {
     const orgId = await ensureCloudOrganization();
     const { error } = await cloud.client.rpc('set_organization_policy', { p_organization_id: orgId, p_policy: db.orgPolicy });
     if (error) throw error;
-    db.orgPolicyLocalOnly = false; return true;
-  } catch (e) { db.orgPolicyLocalOnly = true; console.warn('policy push', e && e.message || e); return false; }
+    db.orgPolicyLocalOnly = false; db.orgPolicySyncError = ''; return true;
+  } catch (e) { db.orgPolicyLocalOnly = true; db.orgPolicySyncError = String(e?.message || e); console.warn('policy push', e && e.message || e); return false; }
 }
 function orgPolicyTouch(action, summary, before, after) {
   const p = ensureOrgPolicy(); p.updatedAt = new Date().toISOString();
@@ -33736,15 +33736,16 @@ const ACCESS_TEMPLATES = {'Finance Manager':[0,1,2,4,7],'Accountant':[0,1,4,7],'
 function adminPermissionPanel() {
  const T=_adminTeam, esc=fleetEsc;
  if(!T.loaded) return '<p>Loading team…</p>';
- if(T.error||T.accessError) return '<div class="insight">'+esc(T.error||T.accessError)+'</div>';
+ if(T.error||T.accessError) return '<div class="insight"><h3>Access management unavailable</h3><p>No permission changes can be saved until the database is reachable and the access migration is installed.</p><p>'+esc(T.error||T.accessError)+'</p><button class="button" data-ad="retry-access">Retry connection</button></div>';
  return '<div class="insight"><h3>Database access profiles</h3><p>Choose a starting template or customize the nine database permissions. Existing base roles still apply. Profiles restrict covered tables only; test operational dependencies before assigning.</p></div>'+T.members.filter(m=>m.role!=='owner').map(m=>{
  const id=esc(m.user_id), p=(T.profiles||[]).find(x=>x.user_id===m.user_id), locs=T.locations||[];
- return '<section class="insight" data-access-card="'+id+'" style="margin-top:12px"><h3>'+esc(m.email||m.user_id)+'</h3><p>Base role: '+esc(m.role)+' · '+(p?'Restricted profile':'Legacy access')+'</p><div class="field"><label>Starting template</label><select data-access-template><option value="">Custom permissions</option>'+Object.keys(ACCESS_TEMPLATES).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0">'+ACCESS_KEYS.map(k=>'<label><input type="checkbox" data-access-key value="'+k+'" '+(!p||p.permissions.includes(k)?'checked':'')+'> '+esc(k)+'</label>').join('')+'</div><label><input type="checkbox" data-access-all '+(!p||p.location_ids===null?'checked':'')+'> All locations</label><div style="display:flex;gap:12px;flex-wrap:wrap;margin:10px 0">'+locs.map(l=>'<label><input type="checkbox" data-access-location value="'+esc(l.id)+'" '+(p?.location_ids?.includes(l.id)?'checked':'')+'> '+esc(l.name||l.id)+'</label>').join('')+'</div><div class="field"><label>Membership status</label><select data-access-status>'+['active','suspended','revoked'].map(k=>'<option '+(k===(m.access_status||'active')?'selected':'')+'>'+k+'</option>').join('')+'</select></div><button class="button primary" data-ad="save-access" data-id="'+id+'">Save database access</button></section>';
+ return '<section class="insight" data-access-card="'+id+'" style="margin-top:12px"><h3>'+esc(m.email||m.user_id)+'</h3><p>Base role: '+esc(m.role)+' · '+(p?'Restricted profile':'Legacy access — no explicit profile; saving creates one')+'</p><div class="field"><label>Starting template</label><select data-access-template><option value="">Custom permissions</option>'+Object.keys(ACCESS_TEMPLATES).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0">'+ACCESS_KEYS.map(k=>'<label><input type="checkbox" data-access-key value="'+k+'" '+(p?.permissions?.includes(k)?'checked':'')+'> '+esc(({ 'books.view':'Accounting · View','books.write':'Accounting · Modify','treasury.view':'Treasury · View','treasury.write':'Treasury · Modify','inventory.view':'Inventory · View','inventory.manage':'Inventory · Manage','pos.sell':'POS · Sell','purchases.view':'Procurement · View','purchases.create':'Procurement · Modify'})[k])+'</label>').join('')+'</div><label><input type="checkbox" data-access-all '+(!p||p.location_ids===null?'checked':'')+'> All locations</label><div style="display:flex;gap:12px;flex-wrap:wrap;margin:10px 0">'+locs.map(l=>'<label><input type="checkbox" data-access-location value="'+esc(l.id)+'" '+(p?.location_ids?.includes(l.id)?'checked':'')+'> '+esc(l.name||l.id)+'</label>').join('')+'</div><div class="field"><label>Membership status</label><select data-access-status>'+['active','suspended','revoked'].map(k=>'<option '+(k===(m.access_status||'active')?'selected':'')+'>'+k+'</option>').join('')+'</select></div><button class="button primary" data-ad="save-access" data-id="'+id+'">Save database access</button></section>';
  }).join('');
 }
 async function adminSaveMemberAccess(id) {
  if(currentOrgRole()!=='owner'||!cloud.user||_adminTeam.orgId!==cloud.organizationId) return toast('Owner and current workspace required');
  const card=Array.from(document.querySelectorAll('[data-access-card]')).find(x=>x.dataset.accessCard===id); if(!card)return;
+ if(!(_adminTeam.profiles||[]).some(x=>x.user_id===id)&&!card.querySelector('[data-access-key]:checked')) return toast('Choose a template or explicit permissions before creating a profile');
  const org=cloud.organizationId, button=card.querySelector('button'); button.disabled=true;
  try { const {error}=await cloud.client.rpc('invoice_admin_save_access',{p_org:org,p_user:id,p_permissions:Array.from(card.querySelectorAll('[data-access-key]:checked')).map(x=>x.value),p_locations:card.querySelector('[data-access-all]').checked?null:Array.from(card.querySelectorAll('[data-access-location]:checked')).map(x=>x.value),p_status:card.querySelector('[data-access-status]').value}); if(error)throw error; if(org!==cloud.organizationId)return; toast('Database access saved'); await adminLoadTeam(); adminRender(); } catch(e){toast('Not saved: '+e.message);} finally {button.disabled=false;}
 }
@@ -33769,7 +33770,7 @@ function adminRender() {
     h = adminPermissionPanel();
   } else if (_adminTab === 'apps') {
     const pol = ensureOrgPolicy();
-    h += (db.orgPolicyLocalOnly ? '<div class="insight" style="margin-bottom:12px;color:#92400e">These rules are saved on this device only. Apply <b>org_governance_v1.sql</b> in your database to share them with everyone in the workspace.</div>' : '');
+    h += (db.orgPolicyLocalOnly ? '<div class="insight" style="margin-bottom:12px;color:#92400e">These rules are saved on this device only. Database synchronization failed. Changes are not confirmed for other users. '+esc(db.orgPolicySyncError || 'Sign in and check the server policy function.')+' <button class="button small" data-ad="retry-policy">Retry sync</button></div>' : '');
     const rows = APP_REGISTRY.filter(a => !a.comingSoon).map(a => {
       const fixed = ADMIN_FIXED_APPS.includes(a.id) || a.core || a.href, inst = isAppInstalled(a.id);
       const cell = role => { if (fixed) return '<td style="color:var(--muted);font-size:12px">' + (a.href ? 'Set inside the app' : 'Fixed') + '</td>'; const ov = pol.appAccess[a.id] && pol.appAccess[a.id][role], eff = (ov === true || ov === false) ? ov : orgAppDefault(a, role); return '<td><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" data-aa-app="' + esc(a.id) + '" data-aa-role="' + role + '"' + (eff ? ' checked' : '') + '>' + (ov === true || ov === false ? adminBadge('custom', 'warn') : '<span style="font-size:11px;color:var(--muted)">default</span>') + '</label></td>'; };
@@ -33796,7 +33797,7 @@ async function adminView() {
       const b = e.target.closest('[data-ad]'); if (!b) return;
       const a = b.getAttribute('data-ad'), id = b.getAttribute('data-id') || '';
       if (!can('team.manage')) { toast(roleGateMessage('team.manage')); return; }
-      if (a === 'save-access') { await adminSaveMemberAccess(id); }
+      if (a === 'retry-policy') { await orgPolicyPush(); adminRender(); } else if (a === 'retry-access') { await adminLoadTeam(); adminRender(); } else if (a === 'save-access') { await adminSaveMemberAccess(id); }
       else if (a === 'invite') { const em = document.getElementById('adminInviteEmail'), rl = document.getElementById('adminInviteRole'); await adminInvite((em && em.value || '').trim(), (rl && rl.value) || 'member'); }
       else if (a === 'revoke') await adminRevoke(id);
       else if (a === 'copyinvite') { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(id)); } catch (_) {} toast('Invite link copied'); }
