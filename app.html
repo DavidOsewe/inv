@@ -5437,7 +5437,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     <div class="inv-tabs" id="adminTabs" role="tablist" aria-label="Admin" style="flex-wrap:wrap">
       <button type="button" class="inv-tab primary" role="tab" data-admin-tab="team">Team</button>
       <button type="button" class="inv-tab" role="tab" data-admin-tab="apps">Apps &amp; limits</button>
-      <button type="button" class="inv-tab" role="tab" data-admin-tab="activity">Activity</button>
+      <button type="button" class="inv-tab" role="tab" data-admin-tab="permissions">Permissions</button><button type="button" class="inv-tab" role="tab" data-admin-tab="activity">Activity</button>
     </div>
     <div id="adminBody"></div>
   </section>
@@ -8981,7 +8981,7 @@ async function ensureCloudOrganization() {
   // Always re-query memberships — do not invent a second org after site-data clear.
   const { data: memberships, error } = await cloud.client
     .from('organization_members')
-    .select('organization_id, role');
+    .select('organization_id, role').eq('user_id', cloud.user.id);
   if (error) {
     // Fail closed: never create a new org when membership lookup fails
     console.warn('organization_members lookup', error.message || error);
@@ -9026,9 +9026,12 @@ async function ensureCloudOrganization() {
 
 /** Switch active org, clear local cache, and reload shared invoices/clients. */
 async function switchActiveOrganization(organizationId) {
-  if (!organizationId) return false;
+  if (!organizationId || !cloud?.user) return false;
+  const check = await cloud.client.from('organization_members').select('role').eq('organization_id', organizationId).eq('user_id', cloud.user.id).maybeSingle();
+  if (check.error || !ORG_ROLES.includes(check.data?.role)) { toast('Organization access could not be verified'); return false; }
   setPreferredOrganizationId(organizationId);
   cloud.organizationId = organizationId;
+  setCurrentOrgRole(check.data.role);
   // Team data is org-scoped in the cloud — start from a clean local slate
   // so we do not mix the member's personal draft data with the shared org.
   db.clients = [];
@@ -10721,6 +10724,7 @@ function roleGateMessage(permission) {
 /** View → minimum permission (null = any signed-in member of org). */
 const VIEW_ROLE_REQUIREMENTS = {
     plan: 'billing.manage',
+  invoices: 'invoices.write', editor: 'invoices.write', recurring: 'invoices.write', receipts: 'invoices.write', clients: 'invoices.write', suppliers: 'purchases.create', pos: 'pos.sell',
   books: 'books.view',
   inventory: 'inventory.view',
   approvals: 'approvals.view',
@@ -10948,7 +10952,9 @@ function guardViewAccess(view) {
     const _appId = (typeof VIEW_TO_APP !== 'undefined' && VIEW_TO_APP[view]) || view;
     const _ov = orgAppAccessAllows(_appId);
     if (_ov === false) { toast('Your owner has turned off ' + ((appRegistryEntry(_appId) || {}).name || 'this app') + ' for your role'); return false; }
-    if (_ov === true) return true;
+    if (currentOrgRole() === 'none' && view !== 'dashboard') { toast('Organization membership must be verified.'); return false; }
+    const app = appRegistryEntry(_appId);
+    if (app && !appRoleVisible(app)) { toast('You do not have access to this application.'); return false; }
   } catch (_) {}
   const need = VIEW_ROLE_REQUIREMENTS[view];
   if (!need) return true;
@@ -12043,7 +12049,7 @@ function switchTo(v) {
   }
   try {
     if (typeof guardViewAccess === 'function' && !guardViewAccess(v)) return;
-  } catch (_) {}
+  } catch (_) { toast('Unable to verify access'); return; }
   try {
     if (v !== 'chat' && typeof chatStopRealtime === 'function') chatStopRealtime();
   } catch (_) {}
@@ -12819,7 +12825,8 @@ function uninstallApp(id) {
 function appRoleVisible(app) {
   if (!app) return false;
   if (app.comingSoon) return true;
-  try { const _ov = orgAppAccessAllows(app.id); if (_ov !== null) return _ov; } catch (_) {}
+  if (currentOrgRole() === 'none') return false;
+  try { if (orgAppAccessAllows(app.id) === false) return false; } catch (_) { return false; }
   try {
     if (app.id === 'books') return can('books.view');
     if (app.id === 'pos') return can('pos.sell');
@@ -14999,31 +15006,18 @@ function orgRoleStamp() {
 }
 function currentOrgRole() {
   try {
-    const signedIn = !!(cloud && cloud.user);
-    const live = String((cloud && (cloud.memberRole || cloud.orgRole)) || '').toLowerCase().trim();
-    if (ORG_ROLES.includes(live)) return live; // role loaded from the organisation's member record wins
-    if (!signedIn) return 'owner'; // local workspace on this device: full control
-    // Signed in but role not loaded yet (cold start / offline): trust the cached role only if it was saved for THIS user + org
-    const cached = String((db && db.myOrgRole) || '').toLowerCase().trim();
-    if (ORG_ROLES.includes(cached) && db.myOrgRoleFor && db.myOrgRoleFor === orgRoleStamp()) return cached;
-    return 'member'; // least privilege
-  } catch (_) {
-    try { return (cloud && cloud.user) ? 'member' : 'owner'; } catch (__) { return 'owner'; }
-  }
+    if (!cloud?.user) return 'owner';
+    if (!cloud.organizationId || cloud.verifiedRoleStamp !== orgRoleStamp()) return 'none';
+    if (cloud.memberRole !== 'owner' && cloud.accessPolicyStamp === orgRoleStamp() && cloud.accessPolicy?.[cloud.user.id]?.suspended) return 'none';
+    return ORG_ROLES.includes(cloud.memberRole) ? cloud.memberRole : 'none';
+  } catch (_) { return 'none'; }
 }
-
 function setCurrentOrgRole(role) {
   const r = String(role || '').toLowerCase().trim();
-  const normalized = ORG_ROLES.includes(r) ? r : (r ? 'member' : null);
-  try {
-    if (normalized) {
-      cloud.memberRole = normalized;
-      cloud.orgRole = normalized;
-              db.myOrgRole = normalized;
-        db.myOrgRoleFor = orgRoleStamp();
-
-    }
-  } catch (_) {}
+  const normalized = ORG_ROLES.includes(r) ? r : null;
+  cloud.memberRole = cloud.orgRole = normalized;
+  cloud.verifiedRoleStamp = normalized ? orgRoleStamp() : null;
+  db.myOrgRole = normalized; db.myOrgRoleFor = cloud.verifiedRoleStamp;
   return normalized;
 }
 
@@ -15062,10 +15056,14 @@ const ROLE_PERMISSIONS = {
 function can(permission) {
   if (!permission) return true;
   const role = currentOrgRole();
-  const list = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.member;
+  const list = ROLE_PERMISSIONS[role] || [];
+  if (role !== 'owner' && role !== 'none' && cloud?.user && cloud.accessPolicyStamp === orgRoleStamp()) {
+    const rule = cloud.accessPolicy?.[cloud.user.id];
+    if (rule?.suspended) return false;
+    if (rule && Array.isArray(rule.permissions)) return list.includes(permission) && rule.permissions.includes(permission);
+  }
   if (list.includes(permission)) return true;
-  // Owner always wins unknown legacy checks
-  if (role === 'owner') return true;
+  // Unknown permissions are denied.
   return false;
 }
 
@@ -15094,20 +15092,27 @@ try {
 
 
 async function refreshCloudMemberRole() {
+  if (!cloud?.client || !cloud.organizationId || !cloud.user) return currentOrgRole();
+  const stamp = orgRoleStamp();
   try {
-    if (!cloud.client || !cloud.organizationId || !cloud.user) return currentOrgRole();
-    const { data } = await cloud.client
-      .from('organization_members')
-      .select('role')
-      .eq('organization_id', cloud.organizationId)
-      .eq('user_id', cloud.user.id)
-      .maybeSingle();
-    if (data && data.role) {
-      setCurrentOrgRole(data.role);
+    const {data,error} = await cloud.client.from('organization_members').select('role').eq('organization_id',cloud.organizationId).eq('user_id',cloud.user.id).maybeSingle();
+    if (stamp !== orgRoleStamp()) return currentOrgRole();
+    if (error || !data?.role) { setCurrentOrgRole(null); }
+    else {
+      const policyResult = await cloud.client.from('organizations').select('policy').eq('id',cloud.organizationId).maybeSingle();
+      if (stamp !== orgRoleStamp()) return currentOrgRole();
+      if (policyResult.error || !policyResult.data) { setCurrentOrgRole(null); }
+      else {
+        cloud.accessPolicy = policyResult.data.policy?.memberAccess || {};
+        cloud.accessPolicyStamp = stamp;
+        setCurrentOrgRole(data.role !== 'owner' && cloud.accessPolicy[cloud.user.id]?.suspended ? null : data.role);
+      }
     }
-  } catch (_) {}
+  } catch (_) { if (stamp === orgRoleStamp()) setCurrentOrgRole(null); }
+  try { applyRoleGates(); const active = document.querySelector('.view.active'); if (active && active.id !== 'dashboard' && !guardViewAccess(active.id)) switchTo('dashboard'); } catch (_) {}
   return currentOrgRole();
 }
+setInterval(() => { if (cloud?.user && cloud.organizationId) refreshCloudMemberRole(); }, 60000);
 
 /* ---------- Approvals (transfers + POs + expenses) ---------- */
 const APPROVAL_SETTING_KEYS = [
@@ -15491,7 +15496,7 @@ function roleMeetsMinimum(minRole) {
 function canRequestExpense() {
   if (!(approvalsEnabledExpenses() || approvalsEnabledExpenses('bill') || approvalsEnabledExpenses('fleet'))) return can('books.write') || can('expenses.request');
   const need = (db.profile && db.profile.expenseRequesterRole) || 'member';
-  return roleMeetsMinimum(need);
+  return can('expenses.request') && roleMeetsMinimum(need);
 }
 function expenseActorIsNamedApprover(level) {
   if (!level || level.approver_type !== 'user') return false;
@@ -15504,6 +15509,7 @@ function expenseActorIsNamedApprover(level) {
   return false;
 }
 function canReviewExpense() {
+  if (!(can('expenses.review') || can('expenses.approve'))) return false;
   if (!(approvalsEnabledExpenses() || approvalsEnabledExpenses('bill') || approvalsEnabledExpenses('fleet'))) return false;
   return getExpenseMatrixLevels().some(l => {
     if (l.approver_type === 'user' && (l.approver_user_ids || []).length) {
@@ -15513,6 +15519,7 @@ function canReviewExpense() {
   });
 }
 function canApproveExpense() {
+  if (!(can('expenses.approve') || can('books.write'))) return false;
   if (!(approvalsEnabledExpenses() || approvalsEnabledExpenses('bill') || approvalsEnabledExpenses('fleet'))) return can('books.write');
   return getExpenseMatrixLevels().some(l => {
     if (l.approver_type === 'user' && (l.approver_user_ids || []).length) {
@@ -15523,7 +15530,7 @@ function canApproveExpense() {
 }
 /** Can current user act on this bill's current matrix level? */
 function canActOnExpenseLevel(bill) {
-  if (!bill) return false;
+  if (!bill || !(can('expenses.approve') || can('expenses.review'))) return false;
   const levels = bill.approval_chain || expenseLevelsForAmount(bill.amount, bill.currency);
   const idx = Math.max(0, Number(bill.approval_level_index) || 0);
   const cur = levels[idx];
@@ -33591,6 +33598,8 @@ function ensureOrgPolicy() {
 function orgPolicyApply(policy) {
   if (!policy || typeof policy !== 'object' || !Object.keys(policy).length) return;
   const p = ensureOrgPolicy();
+  p.memberAccess = policy.memberAccess && typeof policy.memberAccess === 'object' ? policy.memberAccess : {};
+  if (cloud?.user) { cloud.accessPolicy = p.memberAccess; cloud.accessPolicyStamp = orgRoleStamp(); }
   if (policy.appAccess && typeof policy.appAccess === 'object') p.appAccess = policy.appAccess;
   if (policy.limits && typeof policy.limits === 'object') p.limits = policy.limits;
   if (policy.installedApps && typeof policy.installedApps === 'object') { p.installedApps = policy.installedApps; db.installedApps = Object.assign({}, policy.installedApps); }
@@ -33716,6 +33725,31 @@ function adminUsageBar(used, cap) {
   const pct = cap ? Math.min(100, Math.round(used / cap * 100)) : 0, col = pct >= 100 ? '#dc2626' : (pct >= 80 ? '#d97706' : '#16a34a');
   return '<div style="height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:4px"><div style="height:100%;width:' + pct + '%;background:' + col + '"></div></div>';
 }
+function adminPermissionPanel() {
+  if (!_adminTeam.loaded) return '<p>Loading team…</p>';
+  if (_adminTeam.error) return '<p>'+fleetEsc(_adminTeam.error)+'</p>';
+  const rules = ensureOrgPolicy().memberAccess || {};
+  return '<div class="insight"><h3>Individual access restrictions</h3><p>Restrict existing role permissions. Owner access is protected. Suspension here restricts the application interface only; database enforcement is not installed.</p></div>'+_adminTeam.members.filter(m=>m.role!=='owner').map(m=>{
+    const id=fleetEsc(m.user_id), rule=rules[m.user_id]||{}, perms=ROLE_PERMISSIONS[m.role]||[];
+    return '<div class="insight" style="margin-top:12px"><h3>'+fleetEsc(m.name||m.email||m.user_id)+'</h3><p>'+fleetEsc(m.role)+'</p><label><input type="checkbox" data-access-suspend="'+id+'" '+(rule.suspended?'checked':'')+'> Suspend interface access</label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin:12px 0">'+perms.map(p=>'<label><input type="checkbox" data-access-user="'+id+'" value="'+fleetEsc(p)+'" '+(!Array.isArray(rule.permissions)||rule.permissions.includes(p)?'checked':'')+'> '+fleetEsc(p)+'</label>').join('')+'</div><button class="button primary" data-ad="save-access" data-id="'+id+'">Save access restrictions</button></div>';
+  }).join('');
+}
+async function adminSaveMemberAccess(id) {
+  if(currentOrgRole()!=='owner'||!can('team.manage')) return toast('Owner permission required');
+  const member=_adminTeam.members.find(m=>m.user_id===id);
+  if(!member||member.role==='owner'||_adminTeam.orgId!==cloud.organizationId) return toast('Invalid member or workspace');
+  const org=cloud.organizationId;
+  const {data,error}=await cloud.client.from('organizations').select('policy').eq('id',org).maybeSingle();
+  if(error||!data||org!==cloud.organizationId) return toast('Could not verify current organization policy');
+  const policy=Object.assign({},data.policy||{}), rules=Object.assign({},policy.memberAccess||{});
+  const permissions=Array.from(document.querySelectorAll('[data-access-user]')).filter(el=>el.dataset.accessUser===id&&el.checked).map(el=>el.value).filter(p=>(ROLE_PERMISSIONS[member.role]||[]).includes(p));
+  const suspended=Array.from(document.querySelectorAll('[data-access-suspend]')).some(el=>el.dataset.accessSuspend===id&&el.checked);
+  rules[id]={permissions,suspended}; policy.memberAccess=rules;
+  const result=await cloud.client.rpc('set_organization_policy',{p_organization_id:org,p_policy:policy});
+  if(result.error) return toast('Access not saved: '+result.error.message);
+  if(org!==cloud.organizationId) return;
+  orgPolicyApply(policy); toast('Access restrictions saved'); adminRender();
+}
 function adminRender() {
   const body = document.getElementById('adminBody'); if (!body) return;
   document.querySelectorAll('#adminTabs [data-admin-tab]').forEach(b => { const on = b.getAttribute('data-admin-tab') === _adminTab; b.classList.toggle('primary', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
@@ -33733,6 +33767,8 @@ function adminRender() {
       h += '<div class="insight" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Invite someone</h3><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div class="field" style="margin:0;flex:1;min-width:200px"><label>Email</label><input id="adminInviteEmail" type="email" placeholder="colleague@company.com"></div><div class="field" style="margin:0"><label>Role</label><select id="adminInviteRole"><option value="member">Member</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div><button type="button" class="button primary" data-ad="invite" style="min-height:40px">Send invite</button></div></div>';
       h += '<div class="insight"><h3 style="margin:0 0 8px">Pending invites</h3>' + (T.invites.length ? '<div style="overflow-x:auto"><table class="table"><thead><tr><th>Email</th><th>Role</th><th></th></tr></thead><tbody>' + T.invites.map(i => '<tr><td>' + esc(i.email) + '</td><td>' + esc(roleLabel[String(i.role || 'member').toLowerCase()] || i.role || 'Member') + '</td><td>' + (i.token ? '<button type="button" class="button small" data-ad="copyinvite" data-id="' + esc(i.token) + '">Copy link</button> ' : '') + '<button type="button" class="button small" data-ad="revoke" data-id="' + esc(i.id) + '" style="color:#991b1b">Revoke</button></td></tr>').join('') + '</tbody></table></div>' : '<p class="section-sub" style="margin:0">No pending invites.</p>') + '</div>';
     }
+  } else if (_adminTab === 'permissions') {
+    h = adminPermissionPanel();
   } else if (_adminTab === 'apps') {
     const pol = ensureOrgPolicy();
     h += (db.orgPolicyLocalOnly ? '<div class="insight" style="margin-bottom:12px;color:#92400e">These rules are saved on this device only. Apply <b>org_governance_v1.sql</b> in your database to share them with everyone in the workspace.</div>' : '');
@@ -33758,11 +33794,12 @@ async function adminView() {
     const root = document.getElementById('admin');
     root.addEventListener('click', async e => {
       const tb = e.target.closest('[data-admin-tab]');
-      if (tb) { _adminTab = tb.getAttribute('data-admin-tab'); if (_adminTab === 'team') { adminRender(); await adminLoadTeam(); } adminRender(); return; }
+      if (tb) { _adminTab = tb.getAttribute('data-admin-tab'); if (['team','permissions'].includes(_adminTab)) { adminRender(); await adminLoadTeam(); } adminRender(); return; }
       const b = e.target.closest('[data-ad]'); if (!b) return;
       const a = b.getAttribute('data-ad'), id = b.getAttribute('data-id') || '';
       if (!can('team.manage')) { toast(roleGateMessage('team.manage')); return; }
-      if (a === 'invite') { const em = document.getElementById('adminInviteEmail'), rl = document.getElementById('adminInviteRole'); await adminInvite((em && em.value || '').trim(), (rl && rl.value) || 'member'); }
+      if (a === 'save-access') { await adminSaveMemberAccess(id); }
+      else if (a === 'invite') { const em = document.getElementById('adminInviteEmail'), rl = document.getElementById('adminInviteRole'); await adminInvite((em && em.value || '').trim(), (rl && rl.value) || 'member'); }
       else if (a === 'revoke') await adminRevoke(id);
       else if (a === 'copyinvite') { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(id)); } catch (_) {} toast('Invite link copied'); }
       else if (a === 'remove') confirmAction('Remove this member?', 'They lose access to this business immediately. Their past work stays.', () => adminRemoveMember(id), { okLabel: 'Remove' });
@@ -33777,7 +33814,7 @@ async function adminView() {
     });
   }
   adminRender();
-  if (_adminTab === 'team') { await adminLoadTeam(); adminRender(); }
+  if (['team','permissions'].includes(_adminTab)) { await adminLoadTeam(); adminRender(); }
 }
 
 /* ===== Ageing analysis (AR & AP): as-at any date, by customer / supplier, due-date or document-date basis ===== */
@@ -46342,7 +46379,7 @@ async function loadTeamPanel() {
 
     const myId = cloud.user?.id;
     const myMembership = members.find(m => m.user_id === myId);
-    if (myMembership?.role) setCurrentOrgRole(myMembership.role);
+    setCurrentOrgRole(myMembership?.role || null);
     try { applyRoleGates(); } catch (_) {}
     const isOwner = currentOrgRole() === 'owner';
     const isTeamMember = currentOrgRole() === 'member';
@@ -47047,4 +47084,1043 @@ async function chatLoadChannels() {
   if (memberChannelIds) {
     all = all.filter(c => memberChannelIds.has(c.id));
   }
-  chatState.channels = all.filter(c => 
+  chatState.channels = all.filter(c => c.type === 'channel' || !c.type);
+  chatState.dms = all.filter(c => c.type === 'dm');
+  if (!chatState.channelId || !all.some(c => c.id === chatState.channelId)) {
+    const gen = chatState.channels.find(c => c.slug === 'general') || chatState.channels[0];
+    if (gen) {
+      chatState.channelId = gen.id;
+      chatState.channelName = gen.name || gen.slug;
+      chatState.channelType = 'channel';
+    } else {
+      chatState.channelId = null;
+      chatState.channelName = '';
+    }
+  }
+  renderChatChannels();
+  renderChatDms();
+}
+
+function renderChatChannels() {
+  const el = document.getElementById('chatChannelList');
+  if (!el) return;
+  if (!chatState.channels.length) {
+    el.innerHTML = '<p class="section-sub" style="padding:8px">No channels yet</p>';
+    return;
+  }
+  el.innerHTML = chatState.channels.map(c =>
+    '<button type="button" class="chat-channel-btn' + (c.id === chatState.channelId ? ' active' : '') +
+    '" data-chat-channel="' + c.id + '">#' + String(c.name || c.slug).replace(/</g, '') +
+    (typeof chatUnreadDot === 'function' ? chatUnreadDot(c.id) : '') + '</button>'
+  ).join('');
+  el.querySelectorAll('[data-chat-channel]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      chatState.channelId = btn.getAttribute('data-chat-channel');
+      const ch = chatState.channels.find(c => c.id === chatState.channelId);
+      chatState.channelName = ch ? (ch.name || ch.slug) : 'channel';
+      chatState.channelType = 'channel';
+      renderChatChannels();
+      renderChatDms();
+      chatLoadMessages().catch(e => chatSetStatus(e.message || String(e)));
+    });
+  });
+  const title = document.getElementById('chatRoomTitle');
+  const topic = document.getElementById('chatRoomTopic');
+  const ch = chatState.channels.find(c => c.id === chatState.channelId);
+  const active = [...chatState.channels, ...chatState.dms].find(c => c.id === chatState.channelId);
+  if (title) {
+    if (active && active.type === 'dm') title.textContent = '@' + (active.name || 'direct');
+    else title.textContent = '#' + (ch ? (ch.name || ch.slug) : chatState.channelName);
+  }
+  if (topic) {
+    topic.textContent = active && active.type === 'dm'
+      ? 'Direct message'
+      : (ch && ch.topic ? ch.topic : '');
+  }
+  const input = document.getElementById('chatInput');
+  if (input) {
+    if (active && active.type === 'dm') {
+      input.placeholder = 'Message @' + (active.name || 'teammate') + '…';
+    } else {
+      const nm = ch ? (ch.name || ch.slug) : chatState.channelName;
+      input.placeholder = 'Message #' + nm + '…';
+    }
+  }
+}
+
+function renderChatDms() {
+  const el = document.getElementById('chatDmList');
+  if (!el) return;
+  if (!chatState.dms.length) {
+    el.innerHTML = '<p class="section-sub" style="padding:8px;font-size:12px">No DMs yet</p>';
+    return;
+  }
+  el.innerHTML = chatState.dms.map(c =>
+    '<button type="button" class="chat-channel-btn' + (c.id === chatState.channelId ? ' active' : '') +
+    '" data-chat-dm="' + c.id + '">@' + String(c.name || 'direct').replace(/</g, '') +
+    (typeof chatUnreadDot === 'function' ? chatUnreadDot(c.id) : '') + '</button>'
+  ).join('');
+  el.querySelectorAll('[data-chat-dm]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      chatState.channelId = btn.getAttribute('data-chat-dm');
+      const dm = chatState.dms.find(c => c.id === chatState.channelId);
+      chatState.channelName = dm ? (dm.name || 'direct') : 'direct';
+      chatState.channelType = 'dm';
+      renderChatChannels();
+      renderChatDms();
+      chatLoadMessages().catch(e => chatSetStatus(e.message || String(e)));
+    });
+  });
+}
+
+
+let chatRealtimeChannel = null;
+
+function chatSetLiveBadge(state, label) {
+  const el = document.getElementById('chatLiveBadge');
+  if (!el) return;
+  if (!state || state === 'hidden') {
+    el.hidden = true;
+    return;
+  }
+  el.hidden = false;
+  el.dataset.state = state === 'on' ? 'on' : (state === 'error' ? 'error' : 'off');
+  el.textContent = label || (state === 'on' ? '● Live' : state === 'error' ? '○ Offline' : '○ …');
+}
+
+function chatStopRealtime() {
+  try {
+    if (chatRealtimeChannel && cloud.client) {
+      cloud.client.removeChannel(chatRealtimeChannel);
+    }
+  } catch (_) {}
+  chatRealtimeChannel = null;
+  chatSetLiveBadge('hidden');
+}
+
+function chatStartRealtime() {
+  chatStopRealtime();
+  if (!cloud.client || !chatState.channelId) return;
+  chatSetLiveBadge('off', '○ Connecting…');
+  const channelId = chatState.channelId;
+  try {
+    chatRealtimeChannel = cloud.client
+      .channel('chat-msgs-' + channelId)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: 'channel_id=eq.' + channelId
+        },
+        (payload) => {
+          try {
+            if (chatState.channelId !== channelId) return;
+            const row = payload?.new;
+            if (!row || row.deleted_at) return;
+            if ((chatState.messages || []).some(m => m.id === row.id)) return;
+            chatState.messages = (chatState.messages || []).concat([row]);
+            renderChatMessages();
+            if (row.user_id !== (cloud.user && cloud.user.id)) {
+              try { chatMarkChannelRead(channelId); } catch (_) {}
+            }
+          } catch (e) {
+            console.warn('chat realtime insert', e);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: 'channel_id=eq.' + channelId
+        },
+        (payload) => {
+          try {
+            if (chatState.channelId !== channelId) return;
+            const row = payload?.new;
+            if (!row) return;
+            const idx = (chatState.messages || []).findIndex(m => m.id === row.id);
+            if (row.deleted_at) {
+              chatState.messages = (chatState.messages || []).filter(m => m.id !== row.id);
+            } else if (idx >= 0) {
+              chatState.messages[idx] = row;
+            }
+            renderChatMessages();
+          } catch (e) {
+            console.warn('chat realtime update', e);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          chatSetLiveBadge('on', '● Live');
+          if (!(chatState.messages || []).length) {
+            chatSetStatus('Live — waiting for messages');
+          } else {
+            chatSetStatus('');
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          chatSetLiveBadge('error', '○ Offline');
+          chatSetStatus('Live updates unavailable — use Refresh');
+        } else if (status === 'CLOSED') {
+          chatSetLiveBadge('off', '○ …');
+        }
+      });
+  } catch (e) {
+    console.warn('chatStartRealtime', e);
+    chatSetLiveBadge('error', '○ Offline');
+  }
+}
+
+
+
+async function chatMarkChannelRead(channelId) {
+  if (!channelId || !cloud.client || !(cloud.user && cloud.user.id)) return;
+  try {
+    await cloud.client.from('chat_channel_members').upsert({
+      channel_id: channelId,
+      user_id: cloud.user.id,
+      last_read_at: new Date().toISOString()
+    }, { onConflict: 'channel_id,user_id' });
+    if (!chatState.unreadByChannel) chatState.unreadByChannel = {};
+    chatState.unreadByChannel[channelId] = 0;
+    chatUpdateUnreadUi();
+  } catch (e) {
+    console.warn('chatMarkChannelRead', e);
+  }
+}
+
+async function chatRefreshUnread() {
+  if (!cloud.client || !cloud.organizationId || !(cloud.user && cloud.user.id)) return;
+  try {
+    const { data: memberships } = await cloud.client
+      .from('chat_channel_members')
+      .select('channel_id, last_read_at')
+      .eq('user_id', cloud.user.id);
+    const memMap = {};
+    (memberships || []).forEach(m => { memMap[m.channel_id] = m.last_read_at; });
+
+    const channelIds = []
+      .concat(chatState.channels || [])
+      .concat(chatState.dms || [])
+      .map(c => c.id)
+      .filter(Boolean);
+    if (!channelIds.length) {
+      chatState.unreadByChannel = {};
+      chatUpdateUnreadUi();
+      return;
+    }
+
+    const { data: msgs } = await cloud.client
+      .from('chat_messages')
+      .select('id, channel_id, user_id, created_at, deleted_at')
+      .eq('organization_id', cloud.organizationId)
+      .in('channel_id', channelIds)
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(400);
+
+    const counts = {};
+    channelIds.forEach(id => { counts[id] = 0; });
+    const me = cloud.user.id;
+    (msgs || []).forEach(m => {
+      if (!m.channel_id || m.user_id === me) return;
+      const lastRead = memMap[m.channel_id];
+      if (!lastRead || String(m.created_at) > String(lastRead)) {
+        counts[m.channel_id] = (counts[m.channel_id] || 0) + 1;
+      }
+    });
+    if (chatState.channelId) counts[chatState.channelId] = 0;
+    chatState.unreadByChannel = counts;
+    chatUpdateUnreadUi();
+  } catch (e) {
+    console.warn('chatRefreshUnread', e);
+  }
+}
+
+function chatUpdateUnreadUi() {
+  const counts = chatState.unreadByChannel || {};
+  let total = 0;
+  Object.keys(counts).forEach(k => { total += Number(counts[k]) || 0; });
+  ['chatNavBadge', 'chatMoreBadge'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (total > 0) {
+      el.hidden = false;
+      el.textContent = total > 99 ? '99+' : String(total);
+    } else {
+      el.hidden = true;
+      el.textContent = '';
+    }
+  });
+}
+
+function chatUnreadDot(channelId) {
+  const n = (chatState.unreadByChannel || {})[channelId] || 0;
+  return n > 0 ? '<span class="unread-dot" title="' + n + ' unread"></span>' : '';
+}
+
+async function chatDiscussEntity(kind, entityId, summary) {
+  try {
+    await chatEnsureClient();
+    await chatLoadChannels();
+    const gen = (chatState.channels || []).find(c => c.slug === 'general') || (chatState.channels || [])[0];
+    if (gen) {
+      chatState.channelId = gen.id;
+      chatState.channelName = gen.name || gen.slug;
+      chatState.channelType = 'channel';
+    }
+    if (typeof switchTo === 'function') switchTo('chat');
+    await chatLoadMessages();
+    const tag = kind === 'transfer' ? ('[transfer:' + entityId + ']') : ('[invoice:' + entityId + ']');
+    const draft = (summary || ('Discussing ' + kind)) + '\n' + tag;
+    const input = document.getElementById('chatInput');
+    if (input) {
+      input.value = draft;
+      input.focus();
+    }
+    toast('Chat opened — send when ready');
+  } catch (e) {
+    toast(e.message || 'Could not open chat');
+  }
+}
+
+async function chatLoadMessages() {
+  if (!chatState.channelId) return;
+  const ok = await chatEnsureClient();
+  if (!ok) return;
+  chatSetStatus('Loading…');
+  const { data, error } = await cloud.client
+    .from('chat_messages')
+    .select('id, body, user_id, created_at, deleted_at, attachments')
+    .eq('channel_id', chatState.channelId)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true })
+    .limit(200);
+  if (error) throw error;
+  chatState.messages = data || [];
+  renderChatMessages();
+  chatSetStatus(chatState.messages.length ? '' : 'No messages yet — say hello to the team.');
+  try { chatStartRealtime(); } catch (_) {}
+  try { await chatMarkChannelRead(chatState.channelId); } catch (_) {}
+  try { await chatRefreshUnread(); } catch (_) {}
+}
+
+function renderChatMessages() {
+  const el = document.getElementById('chatMessages');
+  if (!el) return;
+  const myId = (cloud.user && cloud.user.id) || null;
+  el.innerHTML = chatState.messages.map((m, mi) => {
+    const mine = myId && m.user_id === myId;
+    const when = String(m.created_at || '').replace('T', ' ').slice(0, 16);
+    const who = mine ? 'You' : (typeof chatMemberLabel === 'function' ? chatMemberLabel(m.user_id) : ('Member · ' + String(m.user_id || '').slice(0, 8)));
+    let body = String(m.body || '').replace(/</g, '&lt;');
+    if (typeof chatFormatMentions === 'function') body = chatFormatMentions(body);
+    body = body.replace(/\[transfer:([a-f0-9-]{8,})\]/gi, function (_, id) {
+      return '<button type="button" class="button small" data-chat-open-transfer="' + id + '">Open transfer</button>';
+    });
+    body = body.replace(/\[invoice:([a-f0-9-]{8,})\]/gi, function (_, id) {
+      return '<button type="button" class="button small" data-chat-open-invoice="' + id + '">Open invoice</button>';
+    });
+    const docs = Array.isArray(m.attachments) ? m.attachments : [];
+    const attachHtml = docs.length
+      ? ('<div class="chat-msg-attach">' + docs.map(function (d, di) {
+          return '<button type="button" class="button small" data-chat-doc-msg="' + mi + '" data-chat-doc-idx="' + di + '">📎 ' +
+            String(d.name || ('File ' + (di + 1))).replace(/</g, '') + '</button>';
+        }).join('') + '</div>')
+      : '';
+    return '<div class="chat-msg' + (mine ? ' mine' : '') + '">' +
+      '<div class="chat-msg-meta">' + who + ' · ' + when + '</div>' +
+      '<div class="chat-msg-body">' + body + '</div>' +
+      attachHtml +
+      '</div>';
+  }).join('');
+  el.querySelectorAll('[data-chat-doc-msg]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      var mi = Number(btn.getAttribute('data-chat-doc-msg'));
+      var di = Number(btn.getAttribute('data-chat-doc-idx'));
+      var doc = chatState.messages[mi] && chatState.messages[mi].attachments && chatState.messages[mi].attachments[di];
+      if (doc && typeof openSupportingDocument === 'function') openSupportingDocument(doc);
+    });
+  });
+  el.querySelectorAll('[data-chat-open-transfer]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      var id = btn.getAttribute('data-chat-open-transfer');
+      try {
+        if (typeof switchTo === 'function') switchTo('transfers');
+        if (typeof openTransferDetailModal === 'function') openTransferDetailModal(id);
+      } catch (err) { toast(err.message || 'Could not open transfer'); }
+    });
+  });
+  el.querySelectorAll('[data-chat-open-invoice]').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      var id = btn.getAttribute('data-chat-open-invoice');
+      try {
+        var inv = (db.invoices || []).find(function (i) { return i.id === id; });
+        if (inv) {
+          edit = structuredClone(inv);
+          edit.lines = (edit.lines || []).map(function (l) { return Object.assign({ unit: 'hours' }, l); });
+          if (typeof editor === 'function') editor();
+          else switchTo('invoices');
+        } else {
+          switchTo('invoices');
+          toast('Invoice not in local list');
+        }
+      } catch (err) { toast(err.message || 'Could not open invoice'); }
+    });
+  });
+  try { el.scrollTop = el.scrollHeight; } catch (_) {}
+}
+
+async function chatSendMessage(text) {
+  let body = String(text || '').trim();
+  let docs = [];
+  try {
+    if (chatState.pendingAttach) {
+      docs = [chatState.pendingAttach];
+    } else if (document.getElementById('chatAttach') && document.getElementById('chatAttach').files && document.getElementById('chatAttach').files.length) {
+      docs = await readSupportingDocsFromInput('chatAttach');
+    }
+  } catch (_) {}
+  if (!body && !docs.length) return;
+  if (!body && docs.length) body = 'Attachment: ' + (docs[0].name || 'file');
+  if (!chatState.channelId) await chatLoadChannels();
+  if (!chatState.channelId) throw new Error('No channel selected');
+  const ok = await chatEnsureClient();
+  if (!ok) throw new Error('Sign in required');
+  let userId = cloud.user && cloud.user.id;
+  if (!userId) {
+    try {
+      const { data } = await cloud.client.auth.getUser();
+      if (data && data.user) cloud.user = data.user;
+    } catch (_) {}
+    userId = cloud.user && cloud.user.id;
+  }
+  if (!userId) throw new Error('Sign in required');
+  const { error } = await cloud.client.from('chat_messages').insert({
+    organization_id: cloud.organizationId,
+    channel_id: chatState.channelId,
+    user_id: userId,
+    body: body.slice(0, 4000),
+    attachments: docs
+  });
+  if (error) throw error;
+  chatState.pendingAttach = null;
+  try {
+    const inp = document.getElementById('chatAttach');
+    if (inp) inp.value = '';
+    const prev = document.getElementById('chatAttachPreview');
+    if (prev) prev.textContent = '';
+  } catch (_) {}
+  await chatLoadMessages();
+}
+
+
+function chatSlugify(name) {
+  return String(name || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'channel';
+}
+
+function renderChatChannelMemberPicker(selectedIds) {
+  const el = document.getElementById('chatChannelMemberList');
+  if (!el) return;
+  const me = cloud.user && cloud.user.id;
+  const members = (chatState.members || []).filter(m => m && m.user_id);
+  const selected = selectedIds instanceof Set ? selectedIds : new Set(selectedIds || []);
+  if (!members.length) {
+    el.innerHTML = '<p class="section-sub" style="padding:8px;margin:0">No teammates yet — invite people under Plan → Team. You will still be added.</p>';
+    return;
+  }
+  el.innerHTML = members.map(m => {
+    const isMe = me && m.user_id === me;
+    const checked = isMe || selected.has(m.user_id);
+    const label = m.email || m.handle || String(m.user_id).slice(0, 8);
+    const handle = m.handle ? '@' + m.handle : (m.role || '');
+    return '<label class="chat-channel-member-row">' +
+      '<input type="checkbox" data-chat-member-id="' + m.user_id + '"' +
+      (checked ? ' checked' : '') + (isMe ? ' disabled' : '') + '>' +
+      '<span class="ccm-name">' + String(label).replace(/</g, '') + (isMe ? ' (you)' : '') + '</span>' +
+      (handle ? '<span class="ccm-meta">' + String(handle).replace(/</g, '') + '</span>' : '') +
+      '</label>';
+  }).join('');
+}
+
+function getChatChannelSelectedMemberIds() {
+  const me = cloud.user && cloud.user.id;
+  const ids = new Set();
+  if (me) ids.add(me);
+  document.querySelectorAll('#chatChannelMemberList [data-chat-member-id]').forEach(inp => {
+    if (inp.checked) ids.add(inp.getAttribute('data-chat-member-id'));
+  });
+  return [...ids].filter(Boolean);
+}
+
+function openChatChannelModal() {
+  const m = document.getElementById('chatChannelModal');
+  const name = document.getElementById('chatChannelName');
+  const topic = document.getElementById('chatChannelTopic');
+  const hint = document.getElementById('chatChannelModalHint');
+  const saveBtn = document.getElementById('chatChannelModalSave');
+  if (name) name.value = '';
+  if (topic) topic.value = '';
+  if (hint) hint.textContent = '';
+  if (saveBtn) saveBtn.disabled = false;
+  if (m) {
+    m.classList.add('show');
+    try {
+      m.style.display = 'grid';
+      m.style.zIndex = '90';
+    } catch (_) {}
+  }
+  try { closeMoreSheet(); } catch (_) {}
+  // Load team then show picker (default: only you selected)
+  chatLoadMembers()
+    .then(() => renderChatChannelMemberPicker(new Set()))
+    .catch(() => renderChatChannelMemberPicker(new Set()));
+  setTimeout(() => { try { name?.focus(); } catch (_) {} }, 50);
+}
+
+function closeChatChannelModal() {
+  const m = document.getElementById('chatChannelModal');
+  if (m) {
+    m.classList.remove('show');
+    try {
+      m.style.display = '';
+      m.style.zIndex = '';
+    } catch (_) {}
+  }
+  const saveBtn = document.getElementById('chatChannelModalSave');
+  if (saveBtn) saveBtn.disabled = false;
+}
+
+async function submitChatChannelModal() {
+  const name = document.getElementById('chatChannelName')?.value || '';
+  const topic = document.getElementById('chatChannelTopic')?.value || '';
+  const memberIds = getChatChannelSelectedMemberIds();
+  const hint = document.getElementById('chatChannelModalHint');
+  const btn = document.getElementById('chatChannelModalSave');
+  if (hint) hint.textContent = '';
+  if (btn) btn.disabled = true;
+  try {
+    const ch = await chatCreateChannel(name, topic, memberIds);
+    closeChatChannelModal();
+    toast('Created #' + (ch.slug || ch.name) + ' · ' + memberIds.length + ' member' + (memberIds.length === 1 ? '' : 's'));
+  } catch (err) {
+    const msg = err?.message || String(err);
+    if (hint) hint.textContent = msg;
+    try { toast(msg); } catch (_) {}
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function chatCreateChannel(rawName, topicText, memberIds) {
+  const ok = await chatEnsureClient();
+  if (!ok) throw new Error('Sign in required');
+  const slug = chatSlugify(rawName);
+  if (slug.length < 2) throw new Error('Name is too short');
+  if (slug === 'general') throw new Error('#general already exists');
+  const display = slug.replace(/-/g, ' ');
+  // Unique check locally first
+  if ((chatState.channels || []).some(c => c.slug === slug)) {
+    throw new Error('#' + slug + ' already exists');
+  }
+  const userId = cloud.user?.id;
+  if (!userId) throw new Error('Sign in required');
+
+  // Selected members only (Slack-style) — always include creator
+  const ids = new Set(Array.isArray(memberIds) ? memberIds : []);
+  ids.add(userId);
+  const memberRows = [...ids].filter(Boolean).map(uid => ({
+    channel_id: null, // filled after insert
+    user_id: uid
+  }));
+
+  const { data: ch, error } = await cloud.client
+    .from('chat_channels')
+    .insert({
+      organization_id: cloud.organizationId,
+      name: display,
+      slug,
+      type: 'channel',
+      topic: (topicText || '').trim() || null,
+      created_by: userId
+    })
+    .select('id, name, slug, type, topic, is_archived, created_at')
+    .single();
+  if (error) {
+    if (/unique|duplicate/i.test(error.message || '')) {
+      throw new Error('#' + slug + ' already exists');
+    }
+    throw error;
+  }
+
+  memberRows.forEach(r => { r.channel_id = ch.id; });
+  if (memberRows.length) {
+    const { error: memErr } = await cloud.client
+      .from('chat_channel_members')
+      .upsert(memberRows, { onConflict: 'channel_id,user_id' });
+    if (memErr) {
+      try {
+        await cloud.client.from('chat_channel_members').insert({
+          channel_id: ch.id,
+          user_id: userId
+        });
+      } catch (_) {}
+      console.warn('chat members join', memErr);
+    }
+  }
+
+  try {
+    const n = memberRows.length;
+    await cloud.client.from('chat_messages').insert({
+      organization_id: cloud.organizationId,
+      channel_id: ch.id,
+      user_id: userId,
+      body: 'Created #' + slug +
+        (topicText ? (' — ' + String(topicText).trim()) : '') +
+        ' · ' + n + ' member' + (n === 1 ? '' : 's'),
+      attachments: []
+    });
+  } catch (_) {}
+
+  chatState.channelId = ch.id;
+  chatState.channelName = ch.name || ch.slug;
+  await chatLoadChannels();
+  await chatLoadMessages();
+  return ch;
+}
+
+
+function openChatDmModal() {
+  const m = document.getElementById('chatDmModal');
+  const hint = document.getElementById('chatDmModalHint');
+  if (hint) hint.textContent = '';
+  chatLoadMembers().then(() => {
+    const sel = document.getElementById('chatDmMemberSelect');
+    if (!sel) return;
+    const me = cloud.user?.id;
+    const others = (chatState.members || []).filter(m => m.user_id && m.user_id !== me);
+    if (!others.length) {
+      sel.innerHTML = '<option value="">No other teammates yet — invite someone in Profile</option>';
+    } else {
+      sel.innerHTML = '<option value="">Select teammate…</option>' +
+        others.map(m => {
+          const label = (m.email || ('Member ' + String(m.user_id).slice(0, 8))) +
+            (m.role ? (' · ' + m.role) : '');
+          return '<option value="' + m.user_id + '">' + String(label).replace(/</g, '') + '</option>';
+        }).join('');
+    }
+  }).catch(e => {
+    if (hint) hint.textContent = e.message || String(e);
+  });
+  if (m) {
+    m.classList.add('show');
+    try { m.style.display = 'grid'; m.style.zIndex = '90'; } catch (_) {}
+  }
+  try { closeMoreSheet(); } catch (_) {}
+}
+
+function closeChatDmModal() {
+  const m = document.getElementById('chatDmModal');
+  if (m) {
+    m.classList.remove('show');
+    try { m.style.display = ''; m.style.zIndex = ''; } catch (_) {}
+  }
+}
+
+async function submitChatDmModal() {
+  const otherId = document.getElementById('chatDmMemberSelect')?.value || '';
+  const hint = document.getElementById('chatDmModalHint');
+  const btn = document.getElementById('chatDmModalSave');
+  if (!otherId) {
+    if (hint) hint.textContent = 'Pick a teammate';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const ok = await chatEnsureClient();
+    if (!ok) throw new Error('Sign in required');
+    const { data: chId, error } = await cloud.client.rpc('ensure_dm_channel', {
+      p_org_id: cloud.organizationId,
+      p_other_user_id: otherId
+    });
+    if (error) throw error;
+    if (!chId) throw new Error('Could not open DM');
+    chatState.channelId = chId;
+    chatState.channelType = 'dm';
+    await chatLoadChannels();
+    const dm = chatState.dms.find(c => c.id === chId);
+    chatState.channelName = dm ? (dm.name || 'direct') : 'direct';
+    renderChatChannels();
+    renderChatDms();
+    await chatLoadMessages();
+    closeChatDmModal();
+    toast('Opened direct message');
+  } catch (err) {
+    const msg = err?.message || String(err);
+    if (hint) hint.textContent = msg;
+    try { toast(msg); } catch (_) {}
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function chatView() {
+  chatSetStatus('Connecting…');
+  try {
+    if (!cloud.user && cloud.client) {
+      try {
+        const { data } = await cloud.client.auth.getUser();
+        if (data?.user) cloud.user = data.user;
+      } catch (_) {}
+    }
+    await chatLoadChannels();
+    await chatLoadMessages();
+    try { await chatLoadMembers(); } catch (_) {}
+    try { await chatRefreshUnread(); } catch (_) {}
+  } catch (e) {
+    console.warn('chatView', e);
+    chatSetStatus(e.message || String(e));
+    const el = document.getElementById('chatMessages');
+    if (el) {
+      el.innerHTML = '<div class="empty" style="padding:24px"><h3>Chat unavailable</h3><p>' +
+        String(e.message || e).replace(/</g, '') +
+        '</p><p class="section-sub">Run chat_v1.sql in Supabase, then sign in again.</p></div>';
+    }
+  }
+}
+
+
+document.addEventListener('click', (e) => {
+  const t = e.target && e.target.closest && e.target.closest('#chatChannelModalSave, #chatChannelModalCancel, #chatNewChannelBtn, #chatNewChannelSideBtn, #chatNewDmBtn, #chatDmModalSave, #chatDmModalCancel');
+  if (!t) return;
+  if (t.id === 'chatChannelModalCancel') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeChatChannelModal();
+  } else if (t.id === 'chatChannelModalSave') {
+    e.preventDefault();
+    e.stopPropagation();
+    submitChatChannelModal();
+  } else if (t.id === 'chatNewChannelBtn' || t.id === 'chatNewChannelSideBtn') {
+    e.preventDefault();
+    e.stopPropagation();
+    openChatChannelModal();
+  } else if (t.id === 'chatNewDmBtn') {
+    e.preventDefault();
+    e.stopPropagation();
+    openChatDmModal();
+  } else if (t.id === 'chatDmModalCancel') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeChatDmModal();
+  } else if (t.id === 'chatDmModalSave') {
+    e.preventDefault();
+    e.stopPropagation();
+    submitChatDmModal();
+  }
+}, true);
+
+
+document.addEventListener('click', (e) => {
+  const invDisc = e.target && e.target.closest && e.target.closest('[data-chat-discuss-invoice]');
+  if (invDisc) {
+    e.preventDefault();
+    e.stopPropagation();
+    const id = invDisc.getAttribute('data-chat-discuss-invoice');
+    const inv = (db.invoices || []).find(i => i.id === id);
+    const summary = inv
+      ? ('Invoice ' + (inv.number || '') + ' · ' + (inv.status || '') + ' · ' + (typeof money === 'function' ? money(total(inv), inv.currency) : ''))
+      : ('Invoice ' + id);
+    chatDiscussEntity('invoice', id, summary);
+  }
+}, true);
+
+
+document.addEventListener('click', (e) => {
+  const gated = e.target && e.target.closest && e.target.closest('[data-role-gate]');
+  if (!gated) return;
+  const need = gated.getAttribute('data-role-gate');
+  if (!need || typeof can !== 'function') return;
+  if (can(need)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  try { toast(roleGateMessage(need)); } catch (_) {}
+}, true);
+
+(function wireChatUi() {
+  document.getElementById('chatRefreshBtn')?.addEventListener('click', () => {
+    chatView().catch(() => {});
+  });
+  document.getElementById('chatNewChannelBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openChatChannelModal();
+  });
+  document.getElementById('chatNewChannelSideBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openChatChannelModal();
+  });
+  document.getElementById('chatNewDmBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openChatDmModal();
+  });
+  document.getElementById('chatDmModalCancel')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeChatDmModal();
+  });
+  document.getElementById('chatDmModalSave')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    submitChatDmModal();
+  });
+  document.getElementById('chatDmModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'chatDmModal') closeChatDmModal();
+  });
+
+  document.getElementById('chatChannelModalCancel')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    closeChatChannelModal();
+  });
+  document.getElementById('chatChannelModalSave')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    submitChatChannelModal();
+  });
+  document.getElementById('chatChannelModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'chatChannelModal') {
+      e.preventDefault();
+      closeChatChannelModal();
+    }
+  });
+  // Clicks inside the panel should not bubble to global handlers oddly
+  document.querySelector('#chatChannelModal .modal')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+  document.getElementById('chatChannelName')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitChatChannelModal();
+    }
+  });
+  document.getElementById('chatAttach')?.addEventListener('change', async () => {
+    const prev = document.getElementById('chatAttachPreview');
+    const f = document.getElementById('chatAttach')?.files?.[0];
+    if (!f) {
+      chatState.pendingAttach = null;
+      if (prev) prev.textContent = '';
+      return;
+    }
+    if (prev) prev.textContent = 'Attaching ' + f.name + '…';
+    try {
+      const docs = await readSupportingDocsFromInput('chatAttach');
+      chatState.pendingAttach = docs[0] || null;
+      if (prev) {
+        prev.textContent = chatState.pendingAttach
+          ? ('Ready: ' + chatState.pendingAttach.name)
+          : (f.name + ' too large or unreadable');
+      }
+    } catch (err) {
+      if (prev) prev.textContent = err.message || 'Attach failed';
+    }
+  });
+  document.getElementById('chatChannelSelectAll')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.querySelectorAll('#chatChannelMemberList [data-chat-member-id]').forEach(inp => {
+      if (!inp.disabled) inp.checked = true;
+    });
+  });
+  document.getElementById('chatChannelSelectNone')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.querySelectorAll('#chatChannelMemberList [data-chat-member-id]').forEach(inp => {
+      if (!inp.disabled) inp.checked = false;
+    });
+  });
+  document.getElementById('chatCompose')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (chatState.mentionActive) {
+      const menu = document.getElementById('chatMentionMenu');
+      const items = menu ? menu.querySelectorAll('[data-chat-mention]') : [];
+      const pick = items[chatState.mentionIndex];
+      if (pick) {
+        chatInsertMention(pick.getAttribute('data-chat-mention'));
+        return;
+      }
+    }
+    const input = document.getElementById('chatInput');
+    const text = input?.value || '';
+    try {
+      await chatSendMessage(text);
+      if (input) input.value = '';
+      chatCloseMentionMenu();
+      chatSetStatus('');
+    } catch (err) {
+      chatSetStatus(err.message || String(err));
+      toast(err.message || 'Could not send');
+    }
+  });
+  const chatInputEl = document.getElementById('chatInput');
+  if (chatInputEl) {
+    chatInputEl.addEventListener('input', () => {
+      try { chatOnInputMentions(); } catch (_) {}
+    });
+    chatInputEl.addEventListener('keydown', (e) => {
+      if (!chatState.mentionActive) return;
+      const menu = document.getElementById('chatMentionMenu');
+      const items = menu ? [...menu.querySelectorAll('[data-chat-mention]')] : [];
+      if (!items.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        chatState.mentionIndex = (chatState.mentionIndex + 1) % items.length;
+        items.forEach((el, i) => el.classList.toggle('active', i === chatState.mentionIndex));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        chatState.mentionIndex = (chatState.mentionIndex - 1 + items.length) % items.length;
+        items.forEach((el, i) => el.classList.toggle('active', i === chatState.mentionIndex));
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        chatCloseMentionMenu();
+      } else if (e.key === 'Tab' || e.key === 'Enter') {
+        e.preventDefault();
+        const pick = items[chatState.mentionIndex];
+        if (pick) chatInsertMention(pick.getAttribute('data-chat-mention'));
+      }
+    });
+    chatInputEl.addEventListener('blur', () => {
+      setTimeout(() => { try { chatCloseMentionMenu(); } catch (_) {} }, 150);
+    });
+  }
+})();
+
+/* Init */
+try { initSearchableSelects(document); } catch (_) {}
+try { hideAllModals(); } catch (_) {}
+try {
+  // Recover if a previous session left modal overlays stuck with inline display
+  document.querySelectorAll('.modalback').forEach(m => {
+    m.classList.remove('show');
+    m.style.display = '';
+  });
+} catch (_) {}
+try {
+  try { applyRoleGates(); } catch (_) {}
+  // Stay on the page the user was on (refresh / back) instead of always Home
+  if (typeof restoreNavOnBoot === 'function') restoreNavOnBoot();
+  else switchTo('dashboard');
+} catch (err) {
+  console.error('init switchTo failed', err);
+  try {
+    document.querySelectorAll('.view').forEach((x, i) => {
+      x.classList.toggle('active', x.id === 'dashboard' || i === 0);
+    });
+  } catch (_) {}
+}
+
+</script>
+<style id="workspace-header-refinement">
+#dashboard #dashHero.dash-hero{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap;gap:16px!important;background:transparent!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:12px 0 20px!important;margin:0 0 22px!important;min-height:0!important;}
+#dashboard #dashHero .dash-hero-text{flex:1 1 260px;min-width:0;}
+#dashboard #dashGreeting{font:500 12px/1.4 system-ui,sans-serif!important;color:var(--muted)!important;margin:0 0 5px!important;letter-spacing:0!important;text-transform:none!important;}
+#dashboard #dashTitle{font:650 27px/1.2 system-ui,sans-serif!important;letter-spacing:-.035em!important;color:var(--text)!important;margin:0 0 6px!important;}
+#dashboard #dashSub{font:400 13px/1.5 system-ui,sans-serif!important;color:var(--muted)!important;margin:0!important;}
+#dashboard #dashHero .dash-hero-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px!important;padding:0!important;margin:0!important;width:auto!important;}
+#dashboard #dashHero .button{border-radius:7px!important;min-height:38px!important;padding:8px 13px!important;font:600 13px/1.3 system-ui,sans-serif!important;box-shadow:none!important;}
+@media(max-width:600px){#dashboard #dashHero.dash-hero{gap:12px!important;padding-bottom:16px!important;}#dashboard #dashTitle{font-size:24px!important;}}
+</style>
+
+<style id="module-icon-upgrade">
+#dashboard .eco-tile-icon {position:relative;width:54px;height:54px;flex:0 0 54px;border-radius:13px;background:transparent;box-shadow:none;margin-bottom:8px;}
+#dashboard .eco-tile[data-eco-id="pulse"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="invoices"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="books"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="inventory"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="pos"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="clients"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="suppliers"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="approvals"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="receipts"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="chat"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="supply_chain"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="fleet"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="practice"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="recurring"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="ecommerce"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="hospitality"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="admin"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="profile"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="plan"] .eco-tile-icon,#dashboard .eco-tile[data-eco-id="logistics"] .eco-tile-icon{font-size:0!important;}
+#dashboard .eco-tile-icon::after {content:"";position:absolute;inset:0;background:var(--module-icon) center/contain no-repeat;transition:transform .18s ease;}
+#dashboard .eco-tile:not(:disabled):hover .eco-tile-icon::after {transform:translateY(-2px);}
+@media(prefers-reduced-motion:reduce){#dashboard .eco-tile-icon::after{transition:none;}}
+#dashboard .eco-tile[data-eco-id="pulse"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0ODY2YjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg2NmI1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg2NmI1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0ODY2YjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xNSA0MFYxOE0xNSA0MEg0MyIvPjxwYXRoIGQ9Ik0yMiAzNFYyN00zMCAzNFYyME0zOCAzNFYxNCIgc3Ryb2tlLXdpZHRoPSI1Ii8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="invoices"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyODU5YmIiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg1OWJiIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg1OWJiIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyODU5YmIiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjE3IiB5PSIxMCIgd2lkdGg9IjI1IiBoZWlnaHQ9IjM0IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjMgMTlIMzZNMjMgMjZIMzZNMjMgMzNIMzEiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="books"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM2MjQ2YjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNjI0NmI1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNjI0NmI1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM2MjQ2YjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjEzIiB5PSIxMCIgd2lkdGg9IjMwIiBoZWlnaHQ9IjM1IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMTkgMTFWNDRNMjUgMjBIMzZNMjUgMjdIMzZNMjUgMzRIMzMiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="inventory"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMxNjdiNjkiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY3YjY5IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY3YjY5IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMxNjdiNjkiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCAyMEwyOCAxMCA0NiAyMCAyOCAzMFoiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTEwIDIwVjM4TDI4IDQ4VjMwWiIgZmlsbD0iY3VycmVudENvbG9yIiBvcGFjaXR5PSIuNDUiLz48cGF0aCBkPSJNMjggMzBMNDYgMjBWMzhMMjggNDhaIiBmaWxsPSJjdXJyZW50Q29sb3IiLz48cGF0aCBkPSJNMTkgMTVMMzcgMjUiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="pos"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMzOTgwNDQiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMzk4MDQ0IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMzk4MDQ0IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMzOTgwNDQiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjEwIiB5PSIxMiIgd2lkdGg9IjM2IiBoZWlnaHQ9IjI2IiByeD0iNCIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjggMzhWNDVNMTkgNDVIMzdNMTggMjBIMzhNMTggMjdIMzAiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="clients"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyMzc3YWMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjM3N2FjIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjM3N2FjIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyMzc3YWMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxjaXJjbGUgY3g9IjM1IiBjeT0iMTkiIHI9IjgiIGZpbGw9IndoaXRlIi8+PGNpcmNsZSBjeD0iMjAiIGN5PSIxNyIgcj0iOCIgZmlsbD0iY3VycmVudENvbG9yIi8+PHBhdGggZD0iTTI1IDQyVjM1UTM1IDI0IDQ1IDM1VjQyWiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNOCA0M1YzNFEyMCAyMiAzMiAzNFY0M1oiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="suppliers"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE1IiB3aWR0aD0iMjUiIGhlaWdodD0iMjQiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0zNCAyM0g0Mkw0OCAzMVYzOUgzNFoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="approvals"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNiNzZhMzUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYjc2YTM1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYjc2YTM1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNiNzZhMzUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjE1IiB5PSIxMyIgd2lkdGg9IjI3IiBoZWlnaHQ9IjMzIiByeD0iNCIgZmlsbD0id2hpdGUiLz48cmVjdCB4PSIyMiIgeT0iOSIgd2lkdGg9IjEzIiBoZWlnaHQ9IjgiIHJ4PSIzIiBmaWxsPSJjdXJyZW50Q29sb3IiLz48cGF0aCBkPSJNMjEgMzBMMjcgMzYgMzcgMjQiIHN0cm9rZS13aWR0aD0iNCIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="receipts"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0NTYxN2YiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDU2MTdmIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDU2MTdmIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0NTYxN2YiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xNiAxMEg0MFY0NkwzNCA0MiAyOCA0NiAyMiA0MiAxNiA0NloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTIyIDIwSDM0TTIyIDI3SDM0TTIyIDM0SDMwIi8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="chat"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhZDQ5NzgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhZDQ5NzgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yMyAyNEg0NlY0MkgzNUwyOSA0N1Y0MkgyM1oiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTkgMTJIMzhWMzJIMjJMMTQgMzlWMzJIOVoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxwYXRoIGQ9Ik0xNiAyMkgzMSIgc3Ryb2tlPSJ3aGl0ZSIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="supply_chain"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyNDdlODAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjQ3ZTgwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjQ3ZTgwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyNDdlODAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCAxOFYyOU0xMyAzOFYyOUg0M1YzOCIvPjxyZWN0IHg9IjIwIiB5PSI4IiB3aWR0aD0iMTYiIGhlaWdodD0iMTMiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxyZWN0IHg9IjUiIHk9IjM1IiB3aWR0aD0iMTYiIGhlaWdodD0iMTMiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxyZWN0IHg9IjM1IiB5PSIzNSIgd2lkdGg9IjE2IiBoZWlnaHQ9IjEzIiByeD0iMyIgZmlsbD0id2hpdGUiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="fleet"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM0ODViYTkiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg1YmE5IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNDg1YmE5IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM0ODViYTkiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCAzMkwxNSAxOUg0MUw0NiAzMlY0MkgxMFoiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTE1IDMxSDQxTTE4IDQyVjQ2TTM4IDQyVjQ2Ii8+PGNpcmNsZSBjeD0iMTgiIGN5PSIzNiIgcj0iMiIgZmlsbD0iY3VycmVudENvbG9yIi8+PGNpcmNsZSBjeD0iMzgiIGN5PSIzNiIgcj0iMiIgZmlsbD0iY3VycmVudENvbG9yIi8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="practice"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE5IiB3aWR0aD0iMzgiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0yMSAxOVYxMkgzNVYxOU05IDMwSDQ3TTI1IDI4SDMxVjM0SDI1WiIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="recurring"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMxNjg1OTgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY4NTk4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMTY4NTk4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMxNjg1OTgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik00MyAyNEExNiAxNiAwIDAgMCAxNSAxN0wxMCAyM00xMCAxM1YyM0gyME0xMyAzMkExNiAxNiAwIDAgMCA0MSAzOUw0NiAzM00zNiAzM0g0NlY0MyIgc3Ryb2tlLXdpZHRoPSI0Ii8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="ecommerce"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiMyODdiNjUiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg3YjY1IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjMjg3YjY1IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiMyODdiNjUiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMiAyMEg0NEw0MCA0NkgxNloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTIxIDIyVjE2QTcgNyAwIDAgMSAzNSAxNlYyMiIvPjwvZz48L3N2Zz4="); }
+#dashboard .eco-tile[data-eco-id="hospitality"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0xMCA0MEg0Nk0xNCAzNkExNCAxNCAwIDAgMSA0MiAzNloiIGZpbGw9IndoaXRlIi8+PHBhdGggZD0iTTI4IDE5VjE1Ii8+PC9nPjwvc3ZnPg=="); }
+#dashboard .eco-tile[data-eco-id="admin"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCA5TDQ0IDE2VjI5UTQ0IDQwIDI4IDQ4UTEyIDQwIDEyIDI5VjE2WiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjAgMjhMMjYgMzQgMzcgMjIiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="profile"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiM1MTViNzMiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjNTE1YjczIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiM1MTViNzMiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxjaXJjbGUgY3g9IjI4IiBjeT0iMjgiIHI9IjE3IiBmaWxsPSJ3aGl0ZSIvPjxjaXJjbGUgY3g9IjI4IiBjeT0iMjgiIHI9IjciLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="plan"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhZDQ5NzgiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYWQ0OTc4IiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhZDQ5NzgiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxwYXRoIGQ9Ik0yOCA5TDQ2IDI4IDI4IDQ3IDEwIDI4WiIgZmlsbD0id2hpdGUiLz48cGF0aCBkPSJNMjAgMjhIMzYiLz48L2c+PC9zdmc+"); }
+#dashboard .eco-tile[data-eco-id="logistics"] { --module-icon:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NiA1NiIgY29sb3I9IiNhNjZiMjAiPjxyZWN0IHg9IjIiIHk9IjUiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuNDUiLz48cmVjdCB4PSIyIiB5PSIxIiB3aWR0aD0iNTIiIGhlaWdodD0iNTAiIHJ4PSIxMyIgZmlsbD0iI2Y0ZjZmYSIvPjxyZWN0IHg9IjIiIHk9IjEiIHdpZHRoPSI1MiIgaGVpZ2h0PSI1MCIgcng9IjEzIiBmaWxsPSIjYTY2YjIwIiBvcGFjaXR5PSIuMTYiLz48ZyBzdHJva2U9IiNhNjZiMjAiIHN0cm9rZS13aWR0aD0iMi4zIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiPjxyZWN0IHg9IjkiIHk9IjE1IiB3aWR0aD0iMjUiIGhlaWdodD0iMjQiIHJ4PSIzIiBmaWxsPSJ3aGl0ZSIvPjxwYXRoIGQ9Ik0zNCAyM0g0Mkw0OCAzMVYzOUgzNFoiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjxjaXJjbGUgY3g9IjQwIiBjeT0iNDAiIHI9IjUiIGZpbGw9ImN1cnJlbnRDb2xvciIvPjwvZz48L3N2Zz4="); }
+</style>
+<style id="launcher-hover-fix">
+#dashboard .eco-tile .eco-tile-icon,
+#dashboard .eco-tile:hover .eco-tile-icon,
+#dashboard .eco-tile:focus-visible .eco-tile-icon { font-size:0 !important; color:transparent !important; text-shadow:none !important; }
+#dashboard .eco-tile .eco-tile-icon::after { pointer-events:none; }
+</style>
+<style id="sidebar-badge-fix">
+#appSide:not(.compact){position:relative}
+#appSide:not(.compact) .logo{margin-bottom:26px;padding-right:44px}
+#appSide:not(.compact) #sideToggle{position:absolute;top:22px;right:16px;margin:0;width:32px;height:32px}
+#appSide:not(.compact) .nav button,#appSide:not(.compact) .nav a.nav-link-pos{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-width:0}
+#appSide:not(.compact) .nav .nav-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#appSide:not(.compact) .nav .nav-badge{position:static!important;inset:auto!important;transform:none!important;flex:0 0 auto;margin:0 0 0 auto!important;width:auto!important;min-width:18px;height:18px;padding:0 5px;font-size:10px;line-height:1}
+#appSide .nav .nav-badge[hidden]{display:none!important}
+#appSide.compact .nav .nav-badge{position:absolute!important;top:0!important;right:0!important;bottom:auto!important;left:auto!important;transform:none!important;margin:0!important;width:auto!important}
+</style>
+<style id="stage8d-enterprise">
+#books .books-hero,#approvals .approvals-hero,#fleet .dash-hero{padding:18px 0!important;background:none!important;border:0!important;box-shadow:none!important;border-radius:0!important;border-bottom:1px solid var(--line)!important;margin-bottom:16px!important}
+#books .dash-title,#approvals .dash-title,#fleet .dash-title{font-size:26px!important;letter-spacing:-.035em;line-height:1.2}
+#books .books-nav{display:flex;flex-wrap:wrap;gap:4px;padding:0 0 8px;border-bottom:1px solid var(--line);background:none!important;box-shadow:none!important}
+#books .books-nav .button{border-radius:5px!important;font-weight:600;min-height:36px}
+#books .books-subnav{margin:10px 0!important;gap:5px}
+#books .books-toolbar{border:1px solid var(--line);border-radius:6px!important;padding:10px!important;box-shadow:none!important}
+#books .insight,#books .books-metric,#approvals .appr-card,#fleet .insight{border:1px solid var(--line)!important;border-radius:7px!important;box-shadow:none!important}
+#books .books-metric b{font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+#books table,#fleet table{font-variant-numeric:tabular-nums}
+#books table th,#fleet table th{font-size:11px;letter-spacing:.035em;text-transform:uppercase;background:var(--panel-2);border-bottom:1px solid var(--line)}
+#books table td,#fleet table td{padding-top:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.enterprise-links{display:flex;flex-wrap:wrap;gap:8px;padding:10px 0;margin:0 0 10px;border-bottom:1px solid var(--line)}
+.enterprise-links .button{font-size:12px;border-radius:5px}
+#approvalsSetupBlock .appr-switch-row{padding:12px;border-bottom:1px solid var(--line)}
+</style>
+<style id="stage8d1-modal-system">
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) {padding:clamp(10px,3vw,32px);backdrop-filter:blur(3px)}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal {width:min(100%,760px)!important;max-width:100%!important;max-height:calc(100dvh - 64px)!important;overflow:auto;box-sizing:border-box;border:1px solid var(--line);border-radius:12px!important;padding:24px!important;box-shadow:0 20px 65px #0003!important;scrollbar-gutter:stable}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal > h2 {font-size:22px!important;letter-spacing:-.025em;margin:0 0 8px!important;line-height:1.25}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .section-sub {line-height:1.5}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .field {margin-bottom:16px;min-width:0}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .field > label {font-size:12px;font-weight:650;display:block;margin-bottom:6px}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .field :is(input:not([type=checkbox]):not([type=radio]),select,textarea) {min-height:40px;border-radius:6px;max-width:100%;box-sizing:border-box}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .two {gap:16px}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) .button {border-radius:6px;min-height:36px}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) table {font-variant-numeric:tabular-nums}
+:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) th {font-size:11px;letter-spacing:.03em;background:var(--panel-2)}
+:is(#reportPreviewModal,#bankMapModal,#bankRulesReviewModal,#journalModal,#openingModal,#partyLedgerModal,#approvalDetailModal,#docViewerModal) > .modal {width:min(100%,1100px)!important}
+:is(#expenseRejectModal,#reverseJournalModal,#bankUndoPostedModal) > .modal {width:min(100%,560px)!important}
+#billModal .bill-modal-body {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
+#billModal .bill-modal-body > :is(.two,#billPoField,#billGrniBanner),#billModal .bill-modal-body > .field:has(textarea),#billModal .bill-modal-body > .field:has(input[type=file]) {grid-column:1/-1}
+#billModal .bill-modal-actions {position:sticky;bottom:-24px;background:var(--panel);border-top:1px solid var(--line);padding:14px 0;z-index:2}
+@media(max-width:640px){:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal {padding:16px!important;max-height:calc(100dvh - 24px)!important}#billModal .bill-modal-body {grid-template-columns:1fr}#billModal .bill-modal-actions {bottom:-16px}}
+</style>
+</body>
+</html>
