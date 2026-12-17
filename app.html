@@ -5109,6 +5109,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 </style><style>
 #transferDetailModal .tr-review{width:min(1100px,96vw);max-width:1100px;max-height:92vh;padding:0;display:flex;flex-direction:column;overflow:hidden;border-radius:16px}#transferDetailModal [hidden]{display:none!important}.tr-review-head,.tr-review-foot{padding:20px 26px;display:flex;justify-content:space-between;align-items:center;gap:16px;flex-shrink:0}.tr-review-head{border-bottom:1px solid var(--line)}.tr-review-head small{font-size:11px;letter-spacing:.09em;color:var(--muted)}.tr-review-head h2{margin:6px 0;font-size:24px}.tr-review-head p{margin:0}.tr-review-body{overflow:auto;padding:24px 26px;min-height:0}.tr-review-foot{border-top:1px solid var(--line)}.tr-decisions{display:flex;gap:8px;flex-wrap:wrap}.tr-more{position:relative}.tr-more summary{cursor:pointer;font-size:13px}.tr-more>div{position:absolute;bottom:28px;left:0;display:grid;gap:5px;padding:8px;background:var(--card,#fff);border:1px solid var(--line);border-radius:8px;z-index:3;min-width:160px}.tr-route{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px;border:1px solid var(--line);border-radius:10px}.tr-route small,.tr-review small{color:var(--muted)}.tr-route strong{display:block;font-size:18px;margin-top:4px}.tr-steps{display:flex;gap:8px;margin:20px 0}.tr-step{flex:1;border-top:3px solid var(--line);padding-top:9px;font-size:12px;color:var(--muted)}.tr-step.active{border-color:#2456a5;color:inherit;font-weight:700}.tr-step.done{border-color:#16865b}.tr-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:22px}.tr-panel{border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px;overflow-wrap:anywhere}.tr-panel h3{font-size:14px;margin:0 0 12px}.tr-panel p{margin:8px 0}.tr-table{width:100%;border-collapse:collapse;font-size:13px}.tr-table th,.tr-table td{padding:10px 6px;border-bottom:1px solid var(--line);text-align:right}.tr-table th:first-child,.tr-table td:first-child{text-align:left}.tr-tabs{display:flex;gap:8px;margin-bottom:16px}.tr-tabs button[aria-selected=true]{font-weight:700;border-bottom:2px solid #2456a5}.tr-decision{margin-top:12px}.tr-decision textarea{width:100%;min-height:75px;margin:8px 0}.tr-decision .button{margin-right:6px}@media(max-width:650px){.tr-layout{grid-template-columns:1fr}.tr-review-head,.tr-review-foot,.tr-review-body{padding:14px}.tr-review-head h2{font-size:19px}.tr-review-foot{flex-wrap:wrap}.tr-route strong{font-size:15px}}
 .tr-steps{gap:0;margin:24px 0}.tr-step{position:relative;border:0!important;padding:0 4px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;min-width:0}.tr-step:not(:last-child):after{content:"";position:absolute;top:15px;left:calc(50% + 19px);width:calc(100% - 38px);height:2px;background:var(--line)}.tr-step.done:after,.tr-step.skip:after{background:#16865b}.tr-step-marker{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);font-size:14px;font-weight:700;background:var(--card,#fff)}.tr-step.done .tr-step-marker{background:#16865b;color:white;border-color:#16865b}.tr-step.active .tr-step-marker{background:#2456a5;color:white;border-color:#2456a5}.tr-step.stopped .tr-step-marker{color:#b42318}.tr-step-name{font-weight:600;font-size:12px}.tr-step small{font-size:10px;line-height:1.2}@media(max-width:420px){.tr-step-name{font-size:10px}.tr-step small{font-size:9px}}
+</style><style>
+#admin .access-intro,#admin .access-editor header,#admin .access-editor footer{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}#admin .access-intro{margin:18px 0}#admin .access-intro h2,#admin .access-editor h3{margin:0}#admin .access-intro p,#admin .access-editor p{margin:5px 0;color:var(--muted)}#admin .access-state{font-size:12px;border:1px solid var(--line);padding:6px 10px;border-radius:6px}#admin .access-notice{border:1px solid var(--line);border-left:3px solid #b7791f;padding:14px;margin:12px 0;border-radius:6px}#admin .access-layout{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,3fr);gap:20px;align-items:start}#admin .access-roster,#admin .access-editor{border:1px solid var(--line);border-radius:10px;padding:20px}#admin .access-roster h3{margin:0 0 12px}#admin .access-person{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}#admin .access-person small{display:block;color:var(--muted);margin-top:4px}#admin .access-editor{margin-bottom:16px}#admin .access-fields{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}#admin .access-fields select{display:block;width:100%;margin-top:6px}#admin .access-matrix{width:100%;border-collapse:collapse}#admin .access-matrix th,#admin .access-matrix td{padding:12px;border-bottom:1px solid var(--line);text-align:center}#admin .access-matrix th:first-child{text-align:left}#admin .access-matrix input,#admin .access-locations input{width:17px;height:17px}#admin .access-locations{display:flex;flex-wrap:wrap;gap:14px;margin:12px 0}#admin .access-editor footer{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}#admin .access-na{color:var(--muted)}@media(max-width:760px){#admin .access-layout,#admin .access-fields{grid-template-columns:1fr}#admin .access-editor{padding:12px}}
 </style></head>
 <body>
 <div class="app">
@@ -5429,15 +5431,15 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     <div class="dash-hero" style="margin-bottom:14px">
       <div class="dash-hero-text">
         <div class="dash-greeting">Admin</div>
-        <h1 class="dash-title">Team, apps &amp; access</h1>
+        <h1 class="dash-title">Users &amp; access</h1>
         <p class="dash-sub">Decide who can do what, which apps your business uses, and where to set limits.</p>
       </div>
       <div class="dash-hero-actions"><button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button></div>
     </div>
     <div class="inv-tabs" id="adminTabs" role="tablist" aria-label="Admin" style="flex-wrap:wrap">
-      <button type="button" class="inv-tab primary" role="tab" data-admin-tab="team">Team</button>
+      <button type="button" class="inv-tab primary" role="tab" data-admin-tab="team">People</button>
       <button type="button" class="inv-tab" role="tab" data-admin-tab="apps">Apps &amp; limits</button>
-      <button type="button" class="inv-tab" role="tab" data-admin-tab="permissions">Permissions</button><button type="button" class="inv-tab" role="tab" data-admin-tab="activity">Activity</button>
+      <button type="button" class="inv-tab" role="tab" data-admin-tab="permissions">Permissions</button><button type="button" class="inv-tab" role="tab" data-admin-tab="activity">Audit activity</button>
     </div>
     <div id="adminBody"></div>
   </section>
@@ -15094,27 +15096,24 @@ try {
 
 async function refreshCloudMemberRole() {
   if (!cloud?.client || !cloud.organizationId || !cloud.user) return currentOrgRole();
-  const stamp = orgRoleStamp();
+  const stamp=orgRoleStamp(), org=cloud.organizationId, uid=cloud.user.id;
+  const missing=(e)=>['42703','42P01','PGRST204','PGRST205'].includes(e?.code);
   try {
-    const {data,error} = await cloud.client.from('organization_members').select('role,access_status').eq('organization_id',cloud.organizationId).eq('user_id',cloud.user.id).maybeSingle();
-    if (stamp !== orgRoleStamp()) return currentOrgRole();
-    if (error || !data?.role || data.access_status!=='active') { setCurrentOrgRole(null); }
+    const query=cols=>cloud.client.from('organization_members').select(cols).eq('organization_id',org).eq('user_id',uid).maybeSingle();
+    let m=await query('role,access_status');
+    if(missing(m.error)) m=await query('role');
+    if(stamp!==orgRoleStamp())return currentOrgRole();
+    if(m.error||!m.data?.role||(m.data.access_status && m.data.access_status!=='active')) setCurrentOrgRole(null);
+    else if(m.data.role==='owner') { setCurrentOrgRole('owner'); }
     else {
-      const policyResult = await cloud.client.from('organizations').select('policy').eq('id',cloud.organizationId).maybeSingle();
-      if (stamp !== orgRoleStamp()) return currentOrgRole();
-      if (policyResult.error || !policyResult.data) { setCurrentOrgRole(null); }
-      else {
-        const profile=await cloud.client.from('invoice_access_profiles').select('permissions').eq('organization_id',cloud.organizationId).eq('user_id',cloud.user.id).maybeSingle();
-        if(stamp!==orgRoleStamp())return currentOrgRole();
-        if(profile.error){setCurrentOrgRole(null); return currentOrgRole();}
-        cloud.databaseAccess=profile.data?.permissions||null; cloud.databaseAccessStamp=stamp;
-        cloud.accessPolicy = policyResult.data.policy?.memberAccess || {};
-        cloud.accessPolicyStamp = stamp;
-        setCurrentOrgRole(data.role !== 'owner' && cloud.accessPolicy[cloud.user.id]?.suspended ? null : data.role);
-      }
+      const [policy,profile]=await Promise.all([cloud.client.from('organizations').select('policy').eq('id',org).maybeSingle(),cloud.client.from('invoice_access_profiles').select('permissions').eq('organization_id',org).eq('user_id',uid).maybeSingle()]);
+      if(stamp!==orgRoleStamp())return currentOrgRole();
+      if(policy.error||!policy.data||profile.error) setCurrentOrgRole(null);
+      else { cloud.databaseAccess=profile.data?.permissions||null; cloud.databaseAccessStamp=stamp; cloud.accessPolicy=policy.data.policy?.memberAccess||{}; cloud.accessPolicyStamp=stamp; setCurrentOrgRole(cloud.accessPolicy[uid]?.suspended?null:m.data.role); }
     }
-  } catch (_) { if (stamp === orgRoleStamp()) setCurrentOrgRole(null); }
-  try { applyRoleGates(); const active = document.querySelector('.view.active'); if (active && active.id !== 'dashboard' && !guardViewAccess(active.id)) switchTo('dashboard'); } catch (_) {}
+  } catch (_) { if(stamp===orgRoleStamp())setCurrentOrgRole(null); }
+  if(stamp!==orgRoleStamp())return currentOrgRole();
+  try { applyRoleGates(); const active=document.querySelector('.view.active'); if(active&&active.id!=='dashboard'&&!guardViewAccess(active.id))switchTo('dashboard'); } catch (_) {}
   return currentOrgRole();
 }
 setInterval(() => { if (cloud?.user && cloud.organizationId) refreshCloudMemberRole(); }, 60000);
@@ -33735,15 +33734,19 @@ const ACCESS_KEYS = ['books.view','books.write','treasury.view','treasury.write'
 const ACCESS_TEMPLATES = {'Finance Manager':[0,1,2,4,7],'Accountant':[0,1,4,7],'Treasury Officer':[0,2,3,7],'Procurement Officer':[4,7,8],'Warehouse Officer':[4,5,7],'Cashier':[4,6],'Fleet Officer':[4,7],'Auditor':[0,2,4,7]};
 function adminPermissionPanel() {
  const T=_adminTeam, esc=fleetEsc;
- if(!T.loaded) return '<p>Loading team…</p>';
- if(T.error||T.accessError) return '<div class="insight"><h3>Access management unavailable</h3><p>No permission changes can be saved until the database is reachable and the access migration is installed.</p><p>'+esc(T.error||T.accessError)+'</p><button class="button" data-ad="retry-access">Retry connection</button></div>';
- return '<div class="insight"><h3>Database access profiles</h3><p>Choose a starting template or customize the nine database permissions. Existing base roles still apply. Profiles restrict covered tables only; test operational dependencies before assigning.</p></div>'+T.members.filter(m=>m.role!=='owner').map(m=>{
- const id=esc(m.user_id), p=(T.profiles||[]).find(x=>x.user_id===m.user_id), locs=T.locations||[];
- return '<section class="insight" data-access-card="'+id+'" style="margin-top:12px"><h3>'+esc(m.email||m.user_id)+'</h3><p>Base role: '+esc(m.role)+' · '+(p?'Restricted profile':'Legacy access — no explicit profile; saving creates one')+'</p><div class="field"><label>Starting template</label><select data-access-template><option value="">Custom permissions</option>'+Object.keys(ACCESS_TEMPLATES).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0">'+ACCESS_KEYS.map(k=>'<label><input type="checkbox" data-access-key value="'+k+'" '+(p?.permissions?.includes(k)?'checked':'')+'> '+esc(({ 'books.view':'Accounting · View','books.write':'Accounting · Modify','treasury.view':'Treasury · View','treasury.write':'Treasury · Modify','inventory.view':'Inventory · View','inventory.manage':'Inventory · Manage','pos.sell':'POS · Sell','purchases.view':'Procurement · View','purchases.create':'Procurement · Modify'})[k])+'</label>').join('')+'</div><label><input type="checkbox" data-access-all '+(!p||p.location_ids===null?'checked':'')+'> All locations</label><div style="display:flex;gap:12px;flex-wrap:wrap;margin:10px 0">'+locs.map(l=>'<label><input type="checkbox" data-access-location value="'+esc(l.id)+'" '+(p?.location_ids?.includes(l.id)?'checked':'')+'> '+esc(l.name||l.id)+'</label>').join('')+'</div><div class="field"><label>Membership status</label><select data-access-status>'+['active','suspended','revoked'].map(k=>'<option '+(k===(m.access_status||'active')?'selected':'')+'>'+k+'</option>').join('')+'</select></div><button class="button primary" data-ad="save-access" data-id="'+id+'">Save database access</button></section>';
- }).join('');
+ if(!T.loaded)return '<p>Loading employee access…</p>';
+ if(T.error)return '<div class="access-notice">'+esc(T.error)+' <button class="button" data-ad="retry-access">Retry</button></div>';
+ const unavailable=!!T.accessError, disabled=unavailable?' disabled':'';
+ const people=T.members.filter(m=>m.role!=='owner');
+ const groups=[['Accounting','books.view','books.write'],['Treasury','treasury.view','treasury.write'],['Procurement','purchases.view','purchases.create'],['Inventory','inventory.view','inventory.manage'],['Point of sale',null,'pos.sell']];
+ return '<div class="access-intro"><div><h2>Employee access</h2><p>Configure database permissions within each employee’s base role.</p></div><span class="access-state">'+(unavailable?'Setup required':'Profiles available')+'</span></div>'+(unavailable?'<div class="access-notice"><strong>Database setup required</strong><p>Access editing is disabled until the security migration is installed. Your verified owner membership is independent of this setup.</p><small>'+esc(T.accessError)+'</small> <button class="button small" data-ad="retry-access">Retry connection</button></div>':'')+'<div class="access-layout"><aside class="access-roster"><h3>People · '+T.members.length+'</h3>'+T.members.map(m=>'<div class="access-person"><strong>'+esc(m.name||m.email||m.user_id)+'</strong><small>'+esc(m.role)+(m.role==='owner'?' · Protected':'')+'</small></div>').join('')+'</aside><div class="access-editors">'+(people.length?people.map(m=>{
+ const id=esc(m.user_id),p=(T.profiles||[]).find(x=>x.user_id===m.user_id);
+ const cell=k=>k?'<input aria-label="'+esc(k)+'" type="checkbox" data-access-key value="'+k+'" '+(p?.permissions?.includes(k)?'checked':'')+disabled+'>':'<span class="access-na">—</span>';
+ return '<section class="access-editor" data-access-card="'+id+'"><header><div><h3>'+esc(m.name||m.email||m.user_id)+'</h3><p>'+esc(m.role)+' · '+(unavailable?'Profile unavailable':p?'Explicit profile':'Legacy access')+'</p></div></header><div class="access-fields"><label>Role template<select data-access-template'+disabled+'><option value="">Custom permissions</option>'+Object.keys(ACCESS_TEMPLATES).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select></label><label>Membership status<select data-access-status'+disabled+'>'+['active','suspended','revoked'].map(k=>'<option '+(k===(m.access_status||'active')?'selected':'')+'>'+k+'</option>').join('')+'</select></label></div><h4>Module permissions</h4><table class="access-matrix"><thead><tr><th>Module</th><th>View</th><th>Manage / sell</th></tr></thead><tbody>'+groups.map(g=>'<tr><th>'+g[0]+'</th><td>'+cell(g[1])+'</td><td>'+cell(g[2])+'</td></tr>').join('')+'</tbody></table><h4>Location assignments</h4><label><input type="checkbox" data-access-all '+(p&&p.location_ids===null?'checked':'')+disabled+'> All locations</label><div class="access-locations">'+(T.locations||[]).map(l=>'<label><input type="checkbox" data-access-location value="'+esc(l.id)+'" '+(p?.location_ids?.includes(l.id)?'checked':'')+disabled+'> '+esc(l.name||l.id)+'</label>').join('')+'</div><footer><small>Changes require database confirmation.</small><button class="button primary" data-ad="save-access" data-id="'+id+'"'+disabled+'>Save access</button></footer></section>';
+ }).join(''):'<p>No non-owner employees to configure.</p>')+'</div></div>';
 }
 async function adminSaveMemberAccess(id) {
- if(currentOrgRole()!=='owner'||!cloud.user||_adminTeam.orgId!==cloud.organizationId) return toast('Owner and current workspace required');
+ if(_adminTeam.accessError||currentOrgRole()!=='owner'||!cloud.user||_adminTeam.orgId!==cloud.organizationId) return toast('Owner and current workspace required');
  const card=Array.from(document.querySelectorAll('[data-access-card]')).find(x=>x.dataset.accessCard===id); if(!card)return;
  if(!(_adminTeam.profiles||[]).some(x=>x.user_id===id)&&!card.querySelector('[data-access-key]:checked')) return toast('Choose a template or explicit permissions before creating a profile');
  const org=cloud.organizationId, button=card.querySelector('button'); button.disabled=true;
