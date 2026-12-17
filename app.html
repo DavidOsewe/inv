@@ -9592,6 +9592,7 @@ function queueCloudSync() {
 
 async function hydrateFromCloud() {
   const organizationId = await ensureCloudOrganization();
+  await refreshCloudMemberRole();
   const { data: remoteTaxProfile } = await cloud.client.from('organization_tax_profiles')
     .select('*').eq('organization_id', organizationId).maybeSingle();
   if (remoteTaxProfile) {
@@ -10727,7 +10728,7 @@ function roleGateMessage(permission) {
 /** View → minimum permission (null = any signed-in member of org). */
 const VIEW_ROLE_REQUIREMENTS = {
     plan: 'billing.manage',
-  invoices: 'invoices.write', editor: 'invoices.write', recurring: 'invoices.write', receipts: 'invoices.write', clients: 'invoices.write', suppliers: 'purchases.create', pos: 'pos.sell',
+  invoices: 'invoices.write', editor: 'invoices.write', recurring: 'invoices.write', receipts: 'invoices.write', clients: 'invoices.write', suppliers: null, pos: 'pos.sell',
   books: 'books.view',
   inventory: 'inventory.view',
   approvals: 'approvals.view',
@@ -10847,7 +10848,7 @@ function applyAppInstallGates() {
     const appId = el.getAttribute('data-app');
     if (!appId) return;
     const installed = isAppInstalled(appId);
-    const roleBlocked = el.dataset.roleNavHidden === '1' || el.getAttribute('data-role-hide') && typeof can === 'function' && !can(el.getAttribute('data-role-hide'));
+    const roleBlocked = (appRegistryEntry(appId) && !appRoleVisible(appRegistryEntry(appId))) || el.dataset.roleNavHidden === '1' || el.getAttribute('data-role-hide') && typeof can === 'function' && !can(el.getAttribute('data-role-hide'));
     const show = installed && !roleBlocked;
     el.hidden = !show;
     el.style.display = show ? '' : 'none';
@@ -12833,9 +12834,8 @@ function appRoleVisible(app) {
   try {
     if (app.id === 'books') return can('books.view');
     if (app.id === 'pos') return can('pos.sell');
-    if (app.id === 'inventory') {
-      return can('inventory.manage') || can('transfers.create') || can('purchases.create') || can('pos.sell');
-    }
+    if (app.id === 'inventory') return can('inventory.view');
+    if (app.id === 'suppliers') return can('purchases.view') || can('purchases.create');
     if (app.id === 'approvals') {
       return can('expenses.request') || can('expenses.approve') || can('expenses.review') ||
         can('transfers.approve') || can('purchases.approve') || can('transfers.create') || can('purchases.create');
@@ -15011,6 +15011,7 @@ function currentOrgRole() {
   try {
     if (!cloud?.user) return 'owner';
     if (!cloud.organizationId || cloud.verifiedRoleStamp !== orgRoleStamp()) return 'none';
+    if (cloud.memberRole !== 'owner' && cloud.databaseAccessStamp !== orgRoleStamp()) return 'none';
     if (cloud.memberRole !== 'owner' && cloud.accessPolicyStamp === orgRoleStamp() && cloud.accessPolicy?.[cloud.user.id]?.suspended) return 'none';
     return ORG_ROLES.includes(cloud.memberRole) ? cloud.memberRole : 'none';
   } catch (_) { return 'none'; }
@@ -15060,7 +15061,14 @@ function can(permission) {
   if (!permission) return true;
   const role = currentOrgRole();
   const list = ROLE_PERMISSIONS[role] || [];
-  if(role!=='owner' && cloud?.user && cloud.databaseAccessStamp===orgRoleStamp() && Array.isArray(cloud.databaseAccess)) { const mapped={'books.view':'books.view','books.write':'books.write','inventory.view':'inventory.view','inventory.manage':'inventory.manage','transfers.create':'inventory.manage','transfers.approve':'inventory.manage','purchases.create':'purchases.create','purchases.approve':'purchases.create','pos.sell':'pos.sell'}[permission]; if(mapped&&!cloud.databaseAccess.includes(mapped))return false; }
+  if(role!=='owner' && cloud?.user) {
+    if(role==='none'||cloud.databaseAccessStamp!==orgRoleStamp()) return false;
+    const mapped={'books.view':'books.view','books.write':'books.write','treasury.view':'treasury.view','treasury.write':'treasury.write','inventory.view':'inventory.view','inventory.manage':'inventory.manage','transfers.create':'inventory.manage','transfers.approve':'inventory.manage','purchases.view':'purchases.view','purchases.create':'purchases.create','purchases.approve':'purchases.create','pos.sell':'pos.sell'}[permission];
+    if(mapped && Array.isArray(cloud.databaseAccess)) {
+      if(!cloud.databaseAccess.includes(mapped)) return false;
+      if(!['transfers.approve','purchases.approve'].includes(permission)) return true;
+    }
+  }
   if (role !== 'owner' && role !== 'none' && cloud?.user && cloud.accessPolicyStamp === orgRoleStamp()) {
     const rule = cloud.accessPolicy?.[cloud.user.id];
     if (rule?.suspended) return false;
@@ -15104,20 +15112,21 @@ async function refreshCloudMemberRole() {
     let m=await query('role,access_status');
     if(missing(m.error)) m=await query('role');
     if(stamp!==orgRoleStamp())return currentOrgRole();
-    if(m.error||!m.data?.role||(m.data.access_status && m.data.access_status!=='active')) setCurrentOrgRole(null);
+    if(m.error||!m.data?.role||(m.data.access_status && m.data.access_status!=='active')) { cloud.databaseAccessStamp=null; setCurrentOrgRole(null); }
     else if(m.data.role==='owner') { setCurrentOrgRole('owner'); }
     else {
       const [policy,profile]=await Promise.all([cloud.client.from('organizations').select('policy').eq('id',org).maybeSingle(),cloud.client.from('invoice_access_profiles').select('permissions').eq('organization_id',org).eq('user_id',uid).maybeSingle()]);
       if(stamp!==orgRoleStamp())return currentOrgRole();
-      if(policy.error||!policy.data||profile.error) setCurrentOrgRole(null);
+      if(policy.error||!policy.data||profile.error) { cloud.databaseAccessStamp=null; setCurrentOrgRole(null); }
       else { cloud.databaseAccess=profile.data?.permissions||null; cloud.databaseAccessStamp=stamp; cloud.accessPolicy=policy.data.policy?.memberAccess||{}; cloud.accessPolicyStamp=stamp; setCurrentOrgRole(cloud.accessPolicy[uid]?.suspended?null:m.data.role); }
     }
-  } catch (_) { if(stamp===orgRoleStamp())setCurrentOrgRole(null); }
+  } catch (_) { if(stamp===orgRoleStamp()){cloud.databaseAccessStamp=null;setCurrentOrgRole(null);} }
   if(stamp!==orgRoleStamp())return currentOrgRole();
-  try { applyRoleGates(); const active=document.querySelector('.view.active'); if(active&&active.id!=='dashboard'&&!guardViewAccess(active.id))switchTo('dashboard'); } catch (_) {}
+  try { applyRoleGates(); renderEcosystemHome(); const active=document.querySelector('.view.active'); if(active&&active.id!=='dashboard'&&!guardViewAccess(active.id))switchTo('dashboard'); } catch (_) {}
   return currentOrgRole();
 }
-setInterval(() => { if (cloud?.user && cloud.organizationId) refreshCloudMemberRole(); }, 60000);
+setInterval(() => { if (cloud?.user && cloud.organizationId) refreshCloudMemberRole(); }, 10000);
+window.addEventListener('focus', () => { if (cloud?.user && cloud.organizationId) refreshCloudMemberRole(); });
 
 /* ---------- Approvals (transfers + POs + expenses) ---------- */
 const APPROVAL_SETTING_KEYS = [
