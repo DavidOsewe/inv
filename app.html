@@ -33669,6 +33669,14 @@ async function adminSetRole(userId, role) {
   } catch (e) { toast(adminIsAuthError(e) ? 'Role changes need the server function in org_governance_v1.sql' : ((e && e.message) || 'Could not change role')); }
   await adminLoadTeam(); adminRender();
 }
+async function sendTeamInviteEmail(row) {
+  if (!row?.id) { toast('Invite created; email unavailable — use the invite link'); return; }
+  try {
+    const {data,error}=await cloud.client.functions.invoke('send-team-invite',{body:{invite_id:row.id}});
+    if(error || !data?.accepted) throw Error('Email request failed');
+    toast('Invitation accepted for email delivery');
+  } catch (_) { toast('Invite created; email not sent — use the invite link'); }
+}
 async function adminInvite(email, role) {
   if (!email || !email.includes('@')) { toast('Enter a valid email'); return false; }
   if (!(TEAM_TEST_OVERRIDE || hasFeature('team_collaboration') || String(entitlements && entitlements.plan || '').toLowerCase() === 'pro')) { showUpgradeModal('Invite team is a Pro feature', 'Upgrade to Pro to invite colleagues to your business.'); return false; }
@@ -33678,6 +33686,7 @@ async function adminInvite(email, role) {
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data; const token = row && row.token;
     if (token) { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(token)); } catch (_) {} toast('Invite created — link copied'); } else toast('Invite created');
+    await sendTeamInviteEmail(row);
     try { appendBooksAudit('team.invite_created', 'invite', email, 'Invited ' + email + ' as ' + role, null, { email, role }, {}); } catch (_) {}
   } catch (e) { toast((e && e.message) || 'Could not create invite'); return false; }
   await adminLoadTeam(); adminRender(); return true;
@@ -46634,6 +46643,7 @@ document.getElementById('teamInviteBtn')?.addEventListener('click', async () => 
     } else {
       toast('Invite created');
     }
+    await sendTeamInviteEmail(row);
     const input = document.getElementById('teamInviteEmail');
     if (input) input.value = '';
     await loadTeamPanel();
