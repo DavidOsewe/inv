@@ -5180,16 +5180,15 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 
     <section class="view active" id="dashboard">
       <div class="dash-hero" id="dashHero">
-        <div class="dash-hero-text">
-          <div class="dash-greeting" id="dashGreeting">Welcome back</div>
-          <h1 class="dash-title" id="dashTitle">Workspace</h1>
-          <p class="dash-sub" id="dashSub">Manage your business apps and daily operations.</p>
-        </div>
-        <div class="dash-hero-actions">
-          <button class="button primary" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
-          <button class="button" type="button" onclick="switchTo('clients')">Clients</button>
-        </div>
+        <div class="dash-hero-text"><div class="dash-greeting" id="dashGreeting">Welcome</div><h1 class="dash-title" id="dashTitle">Your workspace</h1><p class="dash-sub" id="dashSub">Open your business applications.</p></div>
       </div>
+      <div class="home-org" aria-label="Active organization"><div class="home-org-mark" id="homeOrgMark">—</div><div class="home-org-identity"><div class="home-kicker">Active organization</div><strong id="homeOrgName">Loading workspace…</strong></div><div class="home-org-meta"><div><span>Access role</span><strong id="homeOrgRole">—</strong></div><div><span>Reporting currency</span><strong id="homeOrgCurrency">—</strong></div></div></div>
+      <div class="home-quick" id="homeQuick" hidden><div class="home-kicker">Quick actions</div><div class="home-quick-actions">
+        <button class="button" type="button" id="homeNewInvoice">+ Create invoice</button>
+        <button class="button" type="button" id="homeNewSale">Open POS</button>
+        <button class="button" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
+        <button class="button" type="button" id="homePurchase">+ Purchase order</button>
+      </div></div>
       <div class="eco-home" id="ecoHome" aria-label="Invoicedey apps">
         <div class="eco-home-bar" id="ecoHomeBar">
           <p class="eco-home-label">Your apps</p>
@@ -12937,25 +12936,16 @@ function openEcoApp(tile) {
 function renderEcosystemHome() {
   const grid = document.getElementById('ecoGrid');
   if (!grid) return;
-  let role = 'owner';
-  try { role = (typeof currentOrgRole === 'function') ? currentOrgRole() : 'owner'; } catch (_) {}
-  const all = ecoAppCatalog().filter(t => isAppInstalled(t.id)).map(t => ({...t, locked: !appRoleVisible(appRegistryEntry(t.id))}));
+  const all = ecoAppCatalog().filter(t => isAppInstalled(t.id) && appRoleVisible(appRegistryEntry(t.id)));
   grid.innerHTML = all.map(t => {
     let badge = '';
-    try {
-      badge = (!t.locked && typeof t.badge === 'function') ? (t.badge() || '') : (t.locked ? '🔒 Restricted' : '');
-    } catch (_) { badge = t.locked ? '🔒 Restricted' : ''; }
-    const badgeCls = t.locked ? 'eco-tile-badge' : 'eco-tile-badge eco-badge-new';
-    const tone = t.tone || 'blue';
-    return '<button type="button" class="eco-tile' + (t.locked ? ' eco-tile-locked' : '') +
-      '" data-eco-id="' + t.id + '" data-tone="' + tone + '"' +
-      (t.locked ? ' disabled aria-label="Access restricted by your administrator" title="Access restricted by your administrator"' : '') + '>' +
-      (badge ? '<span class="' + badgeCls + '">' + String(badge).replace(/</g, '') + '</span>' : '') +
+    try { badge = typeof t.badge === 'function' ? (t.badge() || '') : ''; } catch (_) {}
+    return '<button type="button" class="eco-tile" data-eco-id="' + t.id + '" data-tone="' + (t.tone || 'blue') + '">' +
+      (badge ? '<span class="eco-tile-badge eco-badge-new">' + String(badge).replace(/</g, '') + '</span>' : '') +
       '<span class="eco-tile-icon" aria-hidden="true">' + (t.icon || '·') + '</span>' +
       '<span class="eco-tile-name">' + String(t.name || '').replace(/</g, '') + '</span>' +
-      '<span class="eco-tile-desc">' + String(t.desc || '').replace(/</g, '') + '</span>' +
-      '</button>';
-  }).join('') || '<p class="section-sub">No apps available. Open <b>Manage apps</b> from the account menu, or refresh.</p>';
+      '<span class="eco-tile-desc">' + String(t.desc || '').replace(/</g, '') + '</span></button>';
+  }).join('') || '<p class="section-sub">No applications available for this workspace.</p>';
   grid.querySelectorAll('.eco-tile:not([disabled])').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-eco-id');
@@ -12978,9 +12968,9 @@ function renderEcosystemHome() {
     }
     if (bar) {
       const canManage = canManageApps();
-      const installedCount = APP_REGISTRY.filter(a => isHomeTileApp(a) && isAppInstalled(a.id)).length;
+      const installedCount = all.length;
       bar.innerHTML =
-        '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' installed · ' + all.filter(t=>t.locked).length + ' restricted</p>' +
+        '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' available</p>' +
         (canManage
           ? '<button type="button" class="manage-apps-link" id="btnManageApps">Manage apps <span aria-hidden="true">→</span></button>'
           : '');
@@ -12989,20 +12979,26 @@ function renderEcosystemHome() {
       document.getElementById('btnManageApps')?.addEventListener('click', () => openManageAppsModal());
     }
   } catch (_) {}
-  try {
-    const greet = document.getElementById('dashGreeting');
-    const title = document.getElementById('dashTitle');
-    const sub = document.getElementById('dashSub');
-    const rawName = (db && db.profile && db.profile.name) || '';
-    const firstName = String(rawName).trim().split(/\s+/)[0] || '';
-    if (greet) {
-      const hour = new Date().getHours();
-      const part = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-      greet.textContent = part;
-    }
-    if (title) title.textContent = 'Workspace';
-    if (sub) sub.textContent = 'Manage your business apps and daily operations.';
-  } catch (_) {}
+  renderHomeIdentity();
+}
+
+function renderHomeIdentity() {
+  const put = (id, value) => { const el=document.getElementById(id); if(el) el.textContent=value; };
+  const u=cloud?.user, meta=u?.user_metadata || {}, role=currentOrgRole();
+  const name=String(meta.full_name || meta.name || meta.display_name || u?.email?.split('@')[0] || '').trim().split(/\s+/)[0];
+  const hour=new Date().getHours(), hello=hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';
+  put('dashGreeting',new Date().toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
+  put('dashTitle',hello+(name?', '+name:'')+'.');
+  put('dashSub','Your business applications and daily operations, in one place.');
+  const ready=role!=='none';
+  const org=ready?String(db.profile?.name || 'Your organization'):'Verifying workspace…';
+  put('homeOrgName',org); put('homeOrgMark',ready?org.split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase():'—');
+  put('homeOrgRole',ready?(u?role[0].toUpperCase()+role.slice(1):'Local workspace'):'—');
+  put('homeOrgCurrency',ready?(db.profile?.reporting || '—'):'—');
+  const allowed=(id,perm)=>ready && isAppInstalled(id) && appRoleVisible(appRegistryEntry(id)) && (!perm || can(perm));
+  const actions=[['homeNewInvoice',allowed('invoices','invoices.write'),()=>newInvoice()],['homeNewSale',allowed('pos','pos.sell'),()=>switchTo('pos')],['homeExpenseRequestBtn',allowed('approvals','expenses.request') && canRequestExpense(),()=>openBillModal()],['homePurchase',allowed('suppliers','purchases.create'),()=>openPurchaseModal()]];
+  for(const [id,ok,fn] of actions){const el=document.getElementById(id);if(el){el.hidden=!ok;el.style.display=ok?'':'none';el.onclick=()=>{if(!ok)return;fn();};}}
+  const quick=document.getElementById('homeQuick');if(quick)quick.hidden=!actions.some(a=>a[1]);
 }
 
 function openManageAppsModal() {
@@ -13551,32 +13547,7 @@ function pulseView() {
 
   $('#reportingLabel').textContent = 'Amounts in ' + rep;
 
-  // Hero greeting — prefer cash / profit story, fall back to invoices
-  try {
-    const hour = new Date().getHours();
-    const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-    const biz = (db.profile.name || '').trim();
-    const greet = document.getElementById('dashGreeting');
-    const title = document.getElementById('dashTitle');
-    const sub = document.getElementById('dashSub');
-    if (greet) greet.textContent = hello + (biz ? ' · ' + biz : '');
-    if (title) {
-      if (over.length) title.textContent = over.length + ' overdue — worth a follow-up';
-      else if (cashEq < 0) title.textContent = 'Cash is negative — check the books';
-      else if (profit < 0 && (revenue > 0 || expenses > 0)) title.textContent = 'Loss this period — review expenses';
-      else if (open.length) title.textContent = open.length + ' open invoice' + (open.length === 1 ? '' : 's') + ' in flight';
-      else if (all.length || cashEq || revenue) title.textContent = 'Business pulse looks steady';
-      else title.textContent = 'Ready when you are';
-    }
-    if (sub) {
-      const bits = [];
-      bits.push('Cash ' + money(cashEq));
-      bits.push('AR ' + money(arBal));
-      bits.push('AP ' + money(apBal));
-      bits.push('Profit ' + money(profit));
-      sub.textContent = bits.join(' · ') + ' · ' + rep;
-    }
-  } catch (e) {}
+  try { renderHomeIdentity(); } catch (_) {}
 
   const buckets = [['Not due', 0], ['1–30 days', 0], ['31–60 days', 0], ['60+ days', 0]];
   open.forEach(i => {
@@ -48101,6 +48072,9 @@ try {
 #billModal .bill-modal-body > :is(.two,#billPoField,#billGrniBanner),#billModal .bill-modal-body > .field:has(textarea),#billModal .bill-modal-body > .field:has(input[type=file]) {grid-column:1/-1}
 #billModal .bill-modal-actions {position:sticky;bottom:-24px;background:var(--panel);border-top:1px solid var(--line);padding:14px 0;z-index:2}
 @media(max-width:640px){:is(#reportPreviewModal,#bankCurrencyModal,#arReceiveModal,#arCreditModal,#arWriteOffModal,#supplierPayModal,#cashModal,#recurringJournalModal,#bankRuleModal,#bankRulesReviewModal,#bankMapModal,#transferModal,#openingModal,#journalModal,#reverseJournalModal,#bankUndoPostedModal,#journalActivityModal,#expenseLedgerPickModal,#expenseRejectModal,#journalImportModal,#accountModal,#billModal,#partyLedgerModal,#payBillModal,#fleetModal,#approvalDetailModal,#docViewerModal) > .modal {padding:16px!important;max-height:calc(100dvh - 24px)!important}#billModal .bill-modal-body {grid-template-columns:1fr}#billModal .bill-modal-actions {bottom:-16px}}
+</style>
+<style id="stage8f-home-style">
+#dashboard #dashHero{padding:22px 0 18px;margin:0;background:none;border:0;box-shadow:none;min-height:0}#dashboard #dashTitle{max-width:none;font-family:inherit;font-size:clamp(26px,3vw,38px);font-weight:650;letter-spacing:-.035em}#dashboard #dashSub{margin-top:8px}#dashboard .home-org{max-width:1120px;display:flex;align-items:center;gap:16px;padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);margin:0 0 24px}#dashboard .home-org-mark{width:48px;height:48px;flex:none;display:grid;place-items:center;border-radius:10px;background:#e1eee7;color:#24543c;font-weight:700;font-size:18px}#dashboard .home-org-identity{flex:1;min-width:0;overflow-wrap:anywhere}#dashboard .home-kicker{font-size:11px;font-weight:650;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;margin-bottom:5px}#dashboard .home-org-meta{display:flex;gap:24px;flex-wrap:wrap}#dashboard .home-org-meta div{display:grid;gap:4px}#dashboard .home-org-meta span{font-size:11px;color:var(--muted)}#dashboard .home-org-meta strong{font-size:13px}#dashboard .home-quick{margin-bottom:24px}#dashboard .home-quick-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#dashboard [hidden]{display:none!important}#dashboard .eco-tile-icon{width:46px;height:46px;border-radius:11px;font-size:24px}#dashboard .eco-tile[data-tone=blue] .eco-tile-icon{background:#e6eefc;color:#315da5}#dashboard .eco-tile[data-tone=amber] .eco-tile-icon{background:#f8edd9;color:#90621d}#dashboard .eco-tile[data-tone=green] .eco-tile-icon{background:#e2f0e7;color:#286346}#dashboard .eco-tile[data-tone=sky] .eco-tile-icon{background:#e0f0f6;color:#28667c}@media(max-width:640px){#dashboard .home-org{flex-wrap:wrap}#dashboard .home-org-meta{width:100%;padding-top:12px;border-top:1px solid var(--line)}}
 </style>
 </body>
 </html>
