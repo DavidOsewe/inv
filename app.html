@@ -5112,7 +5112,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 </style><style>
 #admin .access-intro,#admin .access-editor header,#admin .access-editor footer{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}#admin .access-intro{margin:18px 0}#admin .access-intro h2,#admin .access-editor h3{margin:0}#admin .access-intro p,#admin .access-editor p{margin:5px 0;color:var(--muted)}#admin .access-state{font-size:12px;border:1px solid var(--line);padding:6px 10px;border-radius:6px}#admin .access-notice{border:1px solid var(--line);border-left:3px solid #b7791f;padding:14px;margin:12px 0;border-radius:6px}#admin .access-layout{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,3fr);gap:20px;align-items:start}#admin .access-roster,#admin .access-editor{border:1px solid var(--line);border-radius:10px;padding:20px}#admin .access-roster h3{margin:0 0 12px}#admin .access-person{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}#admin .access-person small{display:block;color:var(--muted);margin-top:4px}#admin .access-editor{margin-bottom:16px}#admin .access-fields{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}#admin .access-fields select{display:block;width:100%;margin-top:6px}#admin .access-matrix{width:100%;border-collapse:collapse}#admin .access-matrix th,#admin .access-matrix td{padding:12px;border-bottom:1px solid var(--line);text-align:center}#admin .access-matrix th:first-child{text-align:left}#admin .access-matrix input,#admin .access-locations input{width:17px;height:17px}#admin .access-locations{display:flex;flex-wrap:wrap;gap:14px;margin:12px 0}#admin .access-editor footer{border-top:1px solid var(--line);padding-top:16px;margin-top:18px}#admin .access-na{color:var(--muted)}@media(max-width:760px){#admin .access-layout,#admin .access-fields{grid-template-columns:1fr}#admin .access-editor{padding:12px}}
 </style><style>#admin .access-layout{display:grid;grid-template-columns:minmax(190px,245px) minmax(0,1fr);gap:16px;align-items:start}#admin .access-roster,#admin .access-editor{border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}#admin .access-person{display:block;width:100%;text-align:left;border:1px solid transparent;background:transparent;color:inherit;padding:12px;margin:4px 0;border-radius:6px;cursor:pointer}#admin .access-person.selected{border-color:#2563eb;background:rgba(37,99,235,.09)}#admin .access-person small{display:block;margin-top:4px}#admin .access-matrix{width:100%;border-collapse:collapse;border:1px solid var(--line)}#admin .access-matrix th,#admin .access-matrix td{padding:12px;border-bottom:1px solid var(--line)}#admin .access-matrix td{text-align:center}#admin .access-matrix th:first-child{text-align:left}#admin .access-editor footer{border-top:1px solid var(--line);padding-top:16px;margin-top:20px}#admin .access-editor footer small{margin-right:auto}#admin button:disabled,#admin select:disabled,#admin input:disabled{opacity:.45!important;cursor:not-allowed!important;pointer-events:none!important}#admin .access-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}#admin .access-fields select{width:100%}#admin .access-locations{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}#admin .access-locations label{border:1px solid var(--line);padding:10px;border-radius:6px}@media(max-width:760px){#admin .access-layout,#admin .access-fields{grid-template-columns:1fr}}</style>
-<style>#admin .access-roster,#admin .access-editor{background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 1px 3px rgba(15,23,42,.06)}#admin .access-layout{grid-template-columns:minmax(210px,260px) minmax(0,1fr)}#admin .access-matrix{border:1px solid var(--line-strong);border-radius:8px;overflow:hidden}#admin .access-matrix thead{background:var(--panel-2)}#admin .access-matrix td,#admin .access-matrix th{border-bottom:1px solid var(--line-strong);padding:10px 14px}#admin .access-editor h4{margin:20px 0 10px}#admin .access-notice{background:var(--panel);border-color:var(--line-strong);border-left:4px solid #b7791f}#admin .access-person.selected{background:var(--blue-soft);border-color:var(--blue)}#admin .access-editor footer{background:var(--panel-2);padding:12px;border-radius:6px} @media(max-width:760px){#admin .access-layout{grid-template-columns:1fr}}</style><style>#admin .access-roster{padding:12px;background:#f8fafc;border:1px solid #cbd5e1}#admin .access-person{display:block;width:100%;text-align:left;padding:12px;margin:4px 0;border:1px solid transparent;border-radius:7px}#admin .access-person.selected{background:#e8f0ff;border-color:#7b9dd8;color:#173b76}#admin .access-editor{padding:20px;border:1px solid #cbd5e1}#admin .access-matrix{width:100%;border-collapse:collapse;border:1px solid #cbd5e1}#admin .access-matrix th,#admin .access-matrix td{padding:12px;border-bottom:1px solid #dbe2ea}#admin .access-matrix thead{background:#eef2f7;color:#334155}#admin .access-matrix td{text-align:center}#admin .access-editor footer{border-top:1px solid #cbd5e1;padding-top:16px;margin-top:20px}#admin .access-notice{padding:14px;border:1px solid #d6b36a;border-radius:8px;background:#fff8e8;color:#704b12}</style></head>
+<style>#admin .access-roster,#admin .access-editor{background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 1px 3px rgba(15,23,42,.06)}#admin .access-layout{grid-template-columns:minmax(210px,260px) minmax(0,1fr)}#admin .access-matrix{border:1px solid var(--line-strong);border-radius:8px;overflow:hidden}#admin .access-matrix thead{background:var(--panel-2)}#admin .access-matrix td,#admin .access-matrix th{border-bottom:1px solid var(--line-strong);padding:10px 14px}#admin .access-editor h4{margin:20px 0 10px}#admin .access-notice{background:var(--panel);border-color:var(--line-strong);border-left:4px solid #b7791f}#admin .access-person.selected{background:var(--blue-soft);border-color:var(--blue)}#admin .access-editor footer{background:var(--panel-2);padding:12px;border-radius:6px} @media(max-width:760px){#admin .access-layout{grid-template-columns:1fr}}</style><style>#admin .access-roster{padding:12px;background:#f8fafc;border:1px solid #cbd5e1}#admin .access-person{display:block;width:100%;text-align:left;padding:12px;margin:4px 0;border:1px solid transparent;border-radius:7px}#admin .access-person.selected{background:#e8f0ff;border-color:#7b9dd8;color:#173b76}#admin .access-editor{padding:20px;border:1px solid #cbd5e1}#admin .access-matrix{width:100%;border-collapse:collapse;border:1px solid #cbd5e1}#admin .access-matrix th,#admin .access-matrix td{padding:12px;border-bottom:1px solid #dbe2ea}#admin .access-matrix thead{background:#eef2f7;color:#334155}#admin .access-matrix td{text-align:center}#admin .access-editor footer{border-top:1px solid #cbd5e1;padding-top:16px;margin-top:20px}#admin .access-notice{padding:14px;border:1px solid #d6b36a;border-radius:8px;background:#fff8e8;color:#704b12}</style><style>.business-onboarding-wall{position:fixed;inset:0;margin:auto;width:min(520px,calc(100% - 32px));max-height:90vh;overflow:auto;padding:36px;border:1px solid #dce3ed;border-radius:16px;background:#fff;color:#172b45;box-shadow:0 20px 80px #101d3630;font:15px/1.55 system-ui,sans-serif}.business-onboarding-wall::backdrop{background:#edf1f7;opacity:1}.business-onboarding-wall .onboard-brand{font-size:24px;font-weight:800;letter-spacing:-1px;color:#245ac5;margin-bottom:28px}.business-onboarding-wall .onboard-step{font-size:11px;font-weight:700;letter-spacing:.12em;color:#52647b}.business-onboarding-wall h1{font-size:29px;line-height:1.2;margin:10px 0}.business-onboarding-wall p{color:#52647b}.business-onboarding-wall label{display:block;font-weight:650;margin:18px 0 6px}.business-onboarding-wall input{width:100%;height:44px;border:1px solid #b9c5d5;border-radius:7px;padding:0 12px;font:inherit;color:#172b45;background:#fff}.business-onboarding-wall small{display:block;color:#52647b;margin-top:6px}.business-onboarding-wall button{width:100%;padding:12px;border:0;border-radius:7px;background:#245ac5;color:#fff;font:inherit;font-weight:650;cursor:pointer}.business-onboarding-wall button:disabled{opacity:.6}.business-onboarding-wall .onboard-exit{background:transparent;color:#52647b;margin-top:8px}.business-onboarding-wall .onboard-error{color:#b42318;font-size:13px}</style>
+</head>
 <body>
 <div class="app">
   <aside class="side" id="appSide" title="Invoicedey">
@@ -8976,7 +8977,52 @@ function setPreferredOrganizationId(organizationId) {
   } catch {}
 }
 
+let onboardingFlight = null;
+let onboardingInviteFailed = false;
 async function ensureCloudOrganization() {
+  if (cloud.organizationId) return cloud.organizationId;
+  if (!cloud.user) throw new Error('Sign in required');
+  const uid = cloud.user.id;
+  if (onboardingFlight?.uid === uid) return onboardingFlight.promise;
+  const promise = ensureCloudOrganizationInner();
+  onboardingFlight = {uid, promise};
+  try { return await promise; } finally { if (onboardingFlight?.promise === promise) onboardingFlight = null; }
+}
+function showBusinessProfileWall() {
+  const uid = cloud.user.id, client = cloud.client;
+  return new Promise((resolve, reject) => {
+    const wall = document.createElement('dialog');
+    wall.className = 'business-onboarding-wall';
+    wall.innerHTML = `<div class="onboard-brand">invoicedey</div><div class="onboard-step">BUSINESS SETUP · 1 OF 1</div><h1>Set up your business</h1><p>Give your workspace an identity. Your business name will appear on your documents and reports.</p><form><label for="onboardName">Business name</label><input id="onboardName" required maxlength="160" autocomplete="organization" placeholder="Registered or trading name"><label for="onboardCurrency">Reporting currency</label><input id="onboardCurrency" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="NGN, USD, GBP…" list="onboardCurrencies"><datalist id="onboardCurrencies"><option value="NGN"><option value="USD"><option value="GBP"><option value="EUR"><option value="GHS"><option value="KES"><option value="ZAR"><option value="CAD"><option value="AED"></datalist><small>Choose the currency used for your primary financial records.</small><p role="alert" class="onboard-error"></p><button type="submit">Create business workspace</button><button type="button" class="onboard-exit">Sign out</button></form>`;
+    document.body.append(wall); wall.showModal();
+    wall.addEventListener('cancel', e => e.preventDefault());
+    const form = wall.querySelector('form'), submit = form.querySelector('[type=submit]'), error = wall.querySelector('.onboard-error');
+    wall.querySelector('.onboard-exit').onclick = async () => { if (submit.disabled) return; wall.close(); wall.remove(); reject(new Error('Business setup cancelled')); await doLogout({client}); };
+    form.onsubmit = async e => {
+      e.preventDefault(); if (submit.disabled) return;
+      const name = wall.querySelector('#onboardName').value.trim(), currency = wall.querySelector('#onboardCurrency').value.trim().toUpperCase();
+      if (!name || !/^[A-Z]{3}$/.test(currency)) { error.textContent = 'Enter a business name and three-letter currency code.'; return; }
+      if (typeof Intl.supportedValuesOf === 'function' && !Intl.supportedValuesOf('currency').includes(currency)) { error.textContent = 'Choose a valid currency code.'; return; }
+      submit.disabled = true; submit.textContent = 'Creating workspace…'; error.textContent = '';
+      try {
+        if (cloud.user?.id !== uid) throw new Error('Session changed. Sign in again.');
+        const check = await client.from('organization_members').select('organization_id,role').eq('user_id',uid);
+        if (check.error) throw check.error;
+        if (check.data?.length) { location.reload(); return; }
+        const {data, error: createError} = await client.rpc('create_organization',{org_name:name,org_currency:currency});
+        if (createError) throw createError;
+        const id = data && (data.id || data.organization_id || data);
+        if (!id || typeof id !== 'string') throw new Error('Workspace creation could not be confirmed. Reload before retrying.');
+        if (cloud.user?.id !== uid) throw new Error('Session changed. Sign in again.');
+        cloud.organizationId = id; setPreferredOrganizationId(id); setCurrentOrgRole('owner');
+        db.profile.name = name; db.profile.reporting = currency; db.profile.settlementCurrency = currency;
+        persistDb(); wall.close(); wall.remove(); resolve(id);
+      } catch (err) { error.textContent = err.message || 'Could not create workspace.'; submit.disabled = false; submit.textContent = 'Create business workspace'; }
+    };
+  });
+}
+
+async function ensureCloudOrganizationInner() {
   if (cloud.organizationId) return cloud.organizationId;
   if (!cloud.client || !cloud.user) throw new Error('Sign in required');
 
@@ -9011,19 +9057,9 @@ async function ensureCloudOrganization() {
     return cloud.organizationId;
   }
 
-  // Truly first-time user only — no memberships in cloud
-  const { data, error: createError } = await cloud.client.rpc('create_organization', {
-    org_name: (db.profile && db.profile.name && db.profile.name !== 'Your Company')
-      ? db.profile.name
-      : 'My business',
-    org_currency: (db.profile && db.profile.reporting) || 'USD'
-  });
-  if (createError) throw createError;
-  cloud.organizationId = data && (data.id || data.organization_id || data);
-  if (!cloud.organizationId) throw new Error('Could not create organisation');
-  setPreferredOrganizationId(cloud.organizationId);
-  try { setCurrentOrgRole('owner'); } catch (_) {}
-  return cloud.organizationId;
+  // Never create a personal organization while an invitation is unresolved.
+  if (readPendingInvite() || onboardingInviteFailed) throw new Error('Resolve your team invitation before creating a business.');
+  return await showBusinessProfileWall();
 }
 
 /** Switch active org, clear local cache, and reload shared invoices/clients. */
@@ -44673,7 +44709,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
       await syncProfile(client, session.user);
       // Accept team invite before first hydrate when possible so preferred org is set.
       // startCloudSync still runs after so local user boundary is correct; switch re-hydrates.
-      try { await maybeAcceptInviteFromUrl(); } catch (e) { console.warn('invite accept', e.message || e); }
+      try { const pending = readPendingInvite(); const joined = await maybeAcceptInviteFromUrl(); onboardingInviteFailed = !!pending && !joined; } catch (e) { onboardingInviteFailed = true; console.warn('invite accept', e.message || e); }
       await startCloudSync(client, session.user);
       // If invite was accepted above before cloud.user fully wired, retry once.
       try { await maybeAcceptInviteFromUrl(); } catch (e) { console.warn('invite accept', e.message || e); }
