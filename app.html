@@ -15057,6 +15057,7 @@ function can(permission) {
   if (!permission) return true;
   const role = currentOrgRole();
   const list = ROLE_PERMISSIONS[role] || [];
+  if(role!=='owner' && cloud?.user && cloud.databaseAccessStamp===orgRoleStamp() && Array.isArray(cloud.databaseAccess)) { const mapped={'books.view':'books.view','books.write':'books.write','inventory.view':'inventory.view','inventory.manage':'inventory.manage','transfers.create':'inventory.manage','transfers.approve':'inventory.manage','purchases.create':'purchases.create','purchases.approve':'purchases.create','pos.sell':'pos.sell'}[permission]; if(mapped&&!cloud.databaseAccess.includes(mapped))return false; }
   if (role !== 'owner' && role !== 'none' && cloud?.user && cloud.accessPolicyStamp === orgRoleStamp()) {
     const rule = cloud.accessPolicy?.[cloud.user.id];
     if (rule?.suspended) return false;
@@ -15095,14 +15096,18 @@ async function refreshCloudMemberRole() {
   if (!cloud?.client || !cloud.organizationId || !cloud.user) return currentOrgRole();
   const stamp = orgRoleStamp();
   try {
-    const {data,error} = await cloud.client.from('organization_members').select('role').eq('organization_id',cloud.organizationId).eq('user_id',cloud.user.id).maybeSingle();
+    const {data,error} = await cloud.client.from('organization_members').select('role,access_status').eq('organization_id',cloud.organizationId).eq('user_id',cloud.user.id).maybeSingle();
     if (stamp !== orgRoleStamp()) return currentOrgRole();
-    if (error || !data?.role) { setCurrentOrgRole(null); }
+    if (error || !data?.role || data.access_status!=='active') { setCurrentOrgRole(null); }
     else {
       const policyResult = await cloud.client.from('organizations').select('policy').eq('id',cloud.organizationId).maybeSingle();
       if (stamp !== orgRoleStamp()) return currentOrgRole();
       if (policyResult.error || !policyResult.data) { setCurrentOrgRole(null); }
       else {
+        const profile=await cloud.client.from('invoice_access_profiles').select('permissions').eq('organization_id',cloud.organizationId).eq('user_id',cloud.user.id).maybeSingle();
+        if(stamp!==orgRoleStamp())return currentOrgRole();
+        if(profile.error){setCurrentOrgRole(null); return currentOrgRole();}
+        cloud.databaseAccess=profile.data?.permissions||null; cloud.databaseAccessStamp=stamp;
         cloud.accessPolicy = policyResult.data.policy?.memberAccess || {};
         cloud.accessPolicyStamp = stamp;
         setCurrentOrgRole(data.role !== 'owner' && cloud.accessPolicy[cloud.user.id]?.suspended ? null : data.role);
@@ -33657,6 +33662,7 @@ async function adminLoadTeam() {
     const payload = typeof data === 'string' ? JSON.parse(data) : data;
     _adminTeam.members = (payload && payload.members) || []; _adminTeam.invites = (payload && payload.invites) || []; _adminTeam.orgId = orgId;
     db.teamMembersCount = _adminTeam.members.length; db.teamInvitesPending = _adminTeam.invites.length;
+    if (_adminTab==='permissions') { const r=await cloud.client.from('invoice_access_profiles').select('user_id,permissions,location_ids').eq('organization_id',orgId); const l=await cloud.client.from('locations').select('id,name').eq('organization_id',orgId); if(orgId!==cloud.organizationId)throw Error('Workspace changed'); _adminTeam.accessError=r.error?.message||l.error?.message||''; _adminTeam.profiles=r.data||[]; _adminTeam.locations=l.data||[]; }
   } catch (e) { _adminTeam.error = (e && e.message) || 'Could not load the team'; }
   _adminTeam.loaded = true;
 }
@@ -33725,30 +33731,22 @@ function adminUsageBar(used, cap) {
   const pct = cap ? Math.min(100, Math.round(used / cap * 100)) : 0, col = pct >= 100 ? '#dc2626' : (pct >= 80 ? '#d97706' : '#16a34a');
   return '<div style="height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:4px"><div style="height:100%;width:' + pct + '%;background:' + col + '"></div></div>';
 }
+const ACCESS_KEYS = ['books.view','books.write','treasury.view','treasury.write','inventory.view','inventory.manage','pos.sell','purchases.view','purchases.create'];
+const ACCESS_TEMPLATES = {'Finance Manager':[0,1,2,4,7],'Accountant':[0,1,4,7],'Treasury Officer':[0,2,3,7],'Procurement Officer':[4,7,8],'Warehouse Officer':[4,5,7],'Cashier':[4,6],'Fleet Officer':[4,7],'Auditor':[0,2,4,7]};
 function adminPermissionPanel() {
-  if (!_adminTeam.loaded) return '<p>Loading team…</p>';
-  if (_adminTeam.error) return '<p>'+fleetEsc(_adminTeam.error)+'</p>';
-  const rules = ensureOrgPolicy().memberAccess || {};
-  return '<div class="insight"><h3>Individual access restrictions</h3><p>Restrict existing role permissions. Owner access is protected. Suspension here restricts the application interface only; database enforcement is not installed.</p></div>'+_adminTeam.members.filter(m=>m.role!=='owner').map(m=>{
-    const id=fleetEsc(m.user_id), rule=rules[m.user_id]||{}, perms=ROLE_PERMISSIONS[m.role]||[];
-    return '<div class="insight" style="margin-top:12px"><h3>'+fleetEsc(m.name||m.email||m.user_id)+'</h3><p>'+fleetEsc(m.role)+'</p><label><input type="checkbox" data-access-suspend="'+id+'" '+(rule.suspended?'checked':'')+'> Suspend interface access</label><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin:12px 0">'+perms.map(p=>'<label><input type="checkbox" data-access-user="'+id+'" value="'+fleetEsc(p)+'" '+(!Array.isArray(rule.permissions)||rule.permissions.includes(p)?'checked':'')+'> '+fleetEsc(p)+'</label>').join('')+'</div><button class="button primary" data-ad="save-access" data-id="'+id+'">Save access restrictions</button></div>';
-  }).join('');
+ const T=_adminTeam, esc=fleetEsc;
+ if(!T.loaded) return '<p>Loading team…</p>';
+ if(T.error||T.accessError) return '<div class="insight">'+esc(T.error||T.accessError)+'</div>';
+ return '<div class="insight"><h3>Database access profiles</h3><p>Choose a starting template or customize the nine database permissions. Existing base roles still apply. Profiles restrict covered tables only; test operational dependencies before assigning.</p></div>'+T.members.filter(m=>m.role!=='owner').map(m=>{
+ const id=esc(m.user_id), p=(T.profiles||[]).find(x=>x.user_id===m.user_id), locs=T.locations||[];
+ return '<section class="insight" data-access-card="'+id+'" style="margin-top:12px"><h3>'+esc(m.email||m.user_id)+'</h3><p>Base role: '+esc(m.role)+' · '+(p?'Restricted profile':'Legacy access')+'</p><div class="field"><label>Starting template</label><select data-access-template><option value="">Custom permissions</option>'+Object.keys(ACCESS_TEMPLATES).map(k=>'<option>'+esc(k)+'</option>').join('')+'</select></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:14px 0">'+ACCESS_KEYS.map(k=>'<label><input type="checkbox" data-access-key value="'+k+'" '+(!p||p.permissions.includes(k)?'checked':'')+'> '+esc(k)+'</label>').join('')+'</div><label><input type="checkbox" data-access-all '+(!p||p.location_ids===null?'checked':'')+'> All locations</label><div style="display:flex;gap:12px;flex-wrap:wrap;margin:10px 0">'+locs.map(l=>'<label><input type="checkbox" data-access-location value="'+esc(l.id)+'" '+(p?.location_ids?.includes(l.id)?'checked':'')+'> '+esc(l.name||l.id)+'</label>').join('')+'</div><div class="field"><label>Membership status</label><select data-access-status>'+['active','suspended','revoked'].map(k=>'<option '+(k===(m.access_status||'active')?'selected':'')+'>'+k+'</option>').join('')+'</select></div><button class="button primary" data-ad="save-access" data-id="'+id+'">Save database access</button></section>';
+ }).join('');
 }
 async function adminSaveMemberAccess(id) {
-  if(currentOrgRole()!=='owner'||!can('team.manage')) return toast('Owner permission required');
-  const member=_adminTeam.members.find(m=>m.user_id===id);
-  if(!member||member.role==='owner'||_adminTeam.orgId!==cloud.organizationId) return toast('Invalid member or workspace');
-  const org=cloud.organizationId;
-  const {data,error}=await cloud.client.from('organizations').select('policy').eq('id',org).maybeSingle();
-  if(error||!data||org!==cloud.organizationId) return toast('Could not verify current organization policy');
-  const policy=Object.assign({},data.policy||{}), rules=Object.assign({},policy.memberAccess||{});
-  const permissions=Array.from(document.querySelectorAll('[data-access-user]')).filter(el=>el.dataset.accessUser===id&&el.checked).map(el=>el.value).filter(p=>(ROLE_PERMISSIONS[member.role]||[]).includes(p));
-  const suspended=Array.from(document.querySelectorAll('[data-access-suspend]')).some(el=>el.dataset.accessSuspend===id&&el.checked);
-  rules[id]={permissions,suspended}; policy.memberAccess=rules;
-  const result=await cloud.client.rpc('set_organization_policy',{p_organization_id:org,p_policy:policy});
-  if(result.error) return toast('Access not saved: '+result.error.message);
-  if(org!==cloud.organizationId) return;
-  orgPolicyApply(policy); toast('Access restrictions saved'); adminRender();
+ if(currentOrgRole()!=='owner'||!cloud.user||_adminTeam.orgId!==cloud.organizationId) return toast('Owner and current workspace required');
+ const card=Array.from(document.querySelectorAll('[data-access-card]')).find(x=>x.dataset.accessCard===id); if(!card)return;
+ const org=cloud.organizationId, button=card.querySelector('button'); button.disabled=true;
+ try { const {error}=await cloud.client.rpc('invoice_admin_save_access',{p_org:org,p_user:id,p_permissions:Array.from(card.querySelectorAll('[data-access-key]:checked')).map(x=>x.value),p_locations:card.querySelector('[data-access-all]').checked?null:Array.from(card.querySelectorAll('[data-access-location]:checked')).map(x=>x.value),p_status:card.querySelector('[data-access-status]').value}); if(error)throw error; if(org!==cloud.organizationId)return; toast('Database access saved'); await adminLoadTeam(); adminRender(); } catch(e){toast('Not saved: '+e.message);} finally {button.disabled=false;}
 }
 function adminRender() {
   const body = document.getElementById('adminBody'); if (!body) return;
@@ -33808,7 +33806,8 @@ async function adminView() {
     root.addEventListener('change', e => {
       const t = e.target; if (!t) return;
       if (!can('team.manage')) { toast(roleGateMessage('team.manage')); adminRender(); return; }
-      if (t.matches && t.matches('[data-ad-role]')) adminSetRole(t.getAttribute('data-ad-role'), t.value);
+      if(t.matches('[data-access-template]')) { const keys=ACCESS_TEMPLATES[t.value]; if(keys) t.closest('[data-access-card]').querySelectorAll('[data-access-key]').forEach(x=>x.checked=keys.includes(ACCESS_KEYS.indexOf(x.value))); }
+      else if (t.matches && t.matches('[data-ad-role]')) adminSetRole(t.getAttribute('data-ad-role'), t.value);
       else if (t.matches && t.matches('[data-aa-app]')) adminSetAccess(t.getAttribute('data-aa-app'), t.getAttribute('data-aa-role'), t.checked);
       else if (t.matches && t.matches('[data-ad-limit]')) adminSetLimit(t.getAttribute('data-ad-limit'), t.value);
     });
