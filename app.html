@@ -32506,33 +32506,32 @@ function renderBooksPayables() {
 
   let html = '';
 
-  // Summary strip (always visible)
-  html += '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;align-items:stretch">';
-  html += '<div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;min-width:130px;background:var(--panel)">' +
-    '<div class="mini" style="color:var(--muted);text-transform:uppercase">To pay</div>' +
-    '<div style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums">' + fmt(openTotal) + '</div>' +
-    '<div class="mini" style="color:var(--muted)">' + openBills.length + ' open on ledger</div></div>';
-  html += '<div style="padding:12px 14px;border:1px solid ' + (queueTotal ? '#fcd34d' : 'var(--line)') +
-    ';border-radius:12px;min-width:130px;background:' + (queueTotal ? '#fffbeb' : 'var(--panel)') + '">' +
-    '<div class="mini" style="color:' + (queueTotal ? '#92400e' : 'var(--muted)') + ';text-transform:uppercase">In queue</div>' +
-    '<div style="font-size:18px;font-weight:800">' + queueTotal + '</div>' +
-    '<div class="mini" style="color:var(--muted)">Awaiting approval</div></div>';
-  if (glAp > 0.02) {
-    html += '<div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;min-width:130px;background:var(--panel)">' +
-      '<div class="mini" style="color:var(--muted);text-transform:uppercase">GL AP</div>' +
-      '<div style="font-size:18px;font-weight:800;font-variant-numeric:tabular-nums">' + fmt(glAp) + '</div>' +
-      '<div class="mini" style="color:var(--muted)">Control account</div></div>';
-  }
-  html += '</div>';
-
-  // Aging chips (like Money in)
-  if (openBills.length) {
-    html += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">';
-    Object.entries(aging).forEach(([k, v]) => {
-      if (v > 0.001) html += '<span class="badge">' + k + ': ' + fmt(v) + '</span>';
-    });
-    html += '</div>';
-  }
+  // Native currency summary; never mix currencies using approximate FX.
+  const apNative = new Map();
+  const apMetric = (currency) => {
+    const cur = String(currency || rep).toUpperCase();
+    if (!apNative.has(cur)) apNative.set(cur,{open:0,overdue:0,ledger:0,count:0});
+    return apNative.get(cur);
+  };
+  openBills.forEach(b=>{const m=apMetric(b.currency);const v=Number(b.amount)||0;m.open+=v;m.count++;if(billAgeInfo(b,todayIso).overdue)m.overdue+=v;});
+  const apControl = getApControlId();
+  if(apControl) for(const j of db.journals||[]) for(const l of j.lines||[]) if(String(l.accountId)===String(apControl)) apMetric(j.currency).ledger+=(Number(l.credit)||0)-(Number(l.debit)||0);
+  if(!apNative.size) apMetric(rep);
+  const apCurrencies=[...apNative.keys()].sort();
+  const apSelected=apCurrencies.includes(window.apNativeCurrency)?window.apNativeCurrency:(apCurrencies.includes(rep)?rep:apCurrencies[0]);
+  const m=apNative.get(apSelected);
+  html += '<div class="books-ar-filter"><label>Summary currency <select id="apNativeCurrency">'+apCurrencies.map(c=>'<option '+(c===apSelected?'selected':'')+'>'+String(c).replace(/[^A-Z0-9]/g,'')+'</option>').join('')+'</select></label></div>';
+  html += '<div class="books-ar-summary books-ap-summary">';
+  const metric=(label,value,detail)=>'<div class="books-ar-metric"><small>'+label+'</small><strong>'+value+'</strong><small class="ap-metric-detail">'+detail+'</small></div>';
+  html += metric('Outstanding bills',fmt(m.open,apSelected),m.count+' open bills');
+  html += metric('Overdue',fmt(m.overdue,apSelected),'Past due date');
+  html += metric('Ledger AP (raw)',apControl?fmt(m.ledger,apSelected):'Not configured','Control account');
+  html += metric('Unreconciled difference',apControl?fmt(m.ledger-m.open,apSelected):'Unavailable','Ledger less open bills');
+  html += metric('Awaiting approval',queueTotal,'Requests · all currencies');
+  html += '</div><p class="section-sub books-ar-note">Summary uses recorded currency labels. Register includes all currencies. Not a functional-currency reconciliation.</p>';
+  const nativeAging={};
+  openBills.filter(b=>String(b.currency||rep).toUpperCase()===apSelected).forEach(b=>{const k=billAgeInfo(b,todayIso).bucket;nativeAging[k]=(nativeAging[k]||0)+(Number(b.amount)||0);});
+  html += '<div class="ap-aging-strip">'+['Current','1–30','31–60','61–90','90+'].map(k=>'<div><small>'+k+'</small><b>'+fmt(nativeAging[k]||0,apSelected)+'</b></div>').join('')+'</div>';
 
   // Local filter chips (in case books tabs not used)
   const filters = [
@@ -32672,7 +32671,7 @@ function renderBooksPayables() {
       }).sort((a, b) => b.ai.days - a.ai.days);
 
       html += '<table class="table desktop-table"><thead><tr>' +
-        '<th>Supplier</th><th>Due</th><th>Age</th><th class="right">Amount</th><th>Pay from</th><th></th></tr></thead><tbody>';
+        '<th>Supplier</th><th>Due date</th><th>Aging</th><th class="right">Outstanding balance</th><th>Pay from</th><th>Actions</th></tr></thead><tbody>';
       rows.forEach(({ b, ai, cat }) => {
         html += '<tr>' +
           '<td><b>' + String(b.supplier || 'Supplier').replace(/</g, '') + '</b>' +
@@ -32708,6 +32707,7 @@ function renderBooksPayables() {
   }
 
   el.innerHTML = html;
+  el.querySelector("#apNativeCurrency")?.addEventListener("change",e=>{window.apNativeCurrency=e.target.value;renderBooksPayables();});
 
   el.querySelectorAll('[data-ap-view]').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -48147,6 +48147,9 @@ try {
 #books #booksReceivablesList table td:last-child .button{background:transparent!important;color:var(--erp-accent)!important;border:1px solid var(--erp-border)!important}
 #arReceiveModal .modal{width:min(760px,96vw);max-width:760px}#arReceiveModal .field{margin-bottom:14px}#arReceiveModal .buttons{border-top:1px solid var(--erp-border);padding-top:14px}#arReceiveModal #arDepositHint{font-size:12px}
 #books [hidden],#arReceiveModal [hidden]{display:none!important}
+</style>
+<style>
+#books .ap-aging-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));background:var(--panel);border:1px solid var(--erp-border);border-radius:8px;margin:0 0 16px;overflow:hidden}#books .ap-aging-strip>div{padding:10px 16px;border-right:1px solid var(--erp-border)}#books .ap-aging-strip small{display:block;color:var(--erp-muted);font-size:11px;margin-bottom:4px}#books .ap-aging-strip b{font-size:13px;font-variant-numeric:tabular-nums}#books .ap-metric-detail{margin:5px 0 0!important}#books #booksPayablesList table td:last-child{white-space:nowrap}#books #booksPayablesList table td:last-child .client-actions{justify-content:flex-end}
 </style>
 </body>
 </html>
