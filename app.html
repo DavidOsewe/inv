@@ -18623,7 +18623,8 @@ function printStockTransfer(transferId, opts) {
     const w = window.open('', '_blank');
     if (!w) { toast('Allow pop-ups to print'); return; }
     w.document.write('<!doctype html><html><head><title>' + title + '</title></head><body>' +
-      buildTransferPrintBody(t, o) + '<script>setTimeout(function(){print()},300)</'+'script></body></html>');
+      buildTransferPrintBody(t, o) + '<script>setTimeout(function(){print()},300)</'+'script><div id="invoice-build-id" style="position:fixed;bottom:4px;right:8px;font:10px system-ui;color:#64748b;pointer-events:none;z-index:20">Build 8E.8.9</div>
+</body></html>');
     w.document.close();
   }
   try { appendInventoryAudit('transfer.printed', 'stock_transfer', t.id, 'Printed ' + (t.transfer_number || ''), { title: o.title }); } catch (e) {}
