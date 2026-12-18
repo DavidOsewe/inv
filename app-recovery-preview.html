@@ -9636,9 +9636,9 @@ async function hydrateFromCloud() {
   }
   // Load clients directly (not only those attached to invoices)
   try {
-    const { data: remoteClients, error: clientsErr } = await recoveryReadAll('clients', organizationId, '*', 'id')
-      .order('created_at', { ascending: true });
+    const { data: remoteClients, error: clientsErr } = await recoveryReadAll('clients', organizationId, '*', 'id');
     if (clientsErr) throw clientsErr;
+    remoteClients.sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||'')));
     if (remoteClients?.length) {
       db.clients = remoteClients.map(c => ({
         id: c.id,
@@ -9653,9 +9653,9 @@ async function hydrateFromCloud() {
     console.warn('clients hydrate', e.message || e);
   }
 
-  const { data: remoteInvoices, error } = await recoveryReadAll('invoices', organizationId, '*, clients(*), invoice_line_items(*), payments(*)', 'id')
-    .order('created_at', { ascending: false });
+  const { data: remoteInvoices, error } = await recoveryReadAll('invoices', organizationId, '*, clients(*), invoice_line_items(*), payments(*)', 'id');
   if (error) throw error;
+  remoteInvoices.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
   if (!remoteInvoices?.length) {
     // Still count as loaded when the org has clients but no invoices yet
     return (db.clients || []).length > 0;
