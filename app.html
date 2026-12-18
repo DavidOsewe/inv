@@ -35150,9 +35150,10 @@ function renderBooksReceivables() {
     b.total += r.bal; b.buckets[r.bucket] = (b.buckets[r.bucket] || 0) + r.bal; native.set(cur,b);
   }
   const ledger = new Map();
+  const arControlId = String(getArControlId());
   for (const j of db.journals || []) {
     const cur = j.currency || 'XXX';
-    for (const l of j.lines || []) if (String(l.accountId) === String(getArControlId())) ledger.set(cur,(ledger.get(cur)||0)+(Number(l.debit)||0)-(Number(l.credit)||0));
+    for (const l of j.lines || []) if (String(l.accountId) === arControlId) ledger.set(cur,(ledger.get(cur)||0)+(Number(l.debit)||0)-(Number(l.credit)||0));
   }
   const currencies = [...new Set([...native.keys(),...ledger.keys()])].sort();
   const selected = currencies.includes(window.arNativeCurrency) ? window.arNativeCurrency : currencies[0];
