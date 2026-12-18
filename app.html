@@ -5192,6 +5192,11 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
         <button class="button" type="button" id="homeExpenseRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
         <button class="button" type="button" id="homePurchase">+ Purchase order</button>
       </div></div>
+      <section class="home-work-summary" id="homeWorkSummary" hidden aria-label="Operational overview">
+        <button type="button" class="home-work-metric" id="homeOpenInvoices" hidden><span>Open invoices</span><strong>—</strong><small>View invoices →</small></button>
+        <button type="button" class="home-work-metric" id="homeOpenBills" hidden><span>Open supplier bills</span><strong>—</strong><small>View payables →</small></button>
+        <button type="button" class="home-work-metric" id="homeApprovalTasks" hidden><span>Approvals to act on</span><strong>—</strong><small>Open inbox →</small></button>
+      </section>
       <div class="eco-home" id="ecoHome" aria-label="Invoicedey apps">
         <div class="eco-home-bar" id="ecoHomeBar">
           <p class="eco-home-label">Your apps</p>
@@ -8996,7 +9001,7 @@ function showBusinessProfileWall() {
   return new Promise((resolve, reject) => {
     const wall = document.createElement('dialog');
     wall.className = 'business-onboarding-wall';
-    wall.innerHTML = `<div class="onboard-brand">invoicedey</div><div class="onboard-step">BUSINESS SETUP · 1 OF 1</div><h1>Set up your business</h1><p>Give your workspace an identity. Your business name will appear on your documents and reports.</p><form><label for="onboardName">Business name</label><input id="onboardName" required maxlength="160" autocomplete="organization" placeholder="Registered or trading name"><label for="onboardEmail">Business email</label><input id="onboardEmail" type="email" required maxlength="254" autocomplete="email"><label for="onboardPhone">Business phone</label><input id="onboardPhone" type="tel" required maxlength="40" autocomplete="tel"><label for="onboardAddress">Business address</label><input id="onboardAddress" required maxlength="400" autocomplete="street-address"><label for="onboardCurrency">Reporting currency</label><input id="onboardCurrency" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="NGN, USD, GBP…" list="onboardCurrencies"><datalist id="onboardCurrencies"><option value="NGN"><option value="USD"><option value="GBP"><option value="EUR"><option value="GHS"><option value="KES"><option value="ZAR"><option value="CAD"><option value="AED"></datalist><small>Choose the currency used for your primary financial records.</small><p role="alert" class="onboard-error"></p><button type="submit">Create business workspace</button><button type="button" class="onboard-exit">Sign out</button></form>`;
+    wall.innerHTML = `<div class="onboard-brand logo">invoice<em>dey</em></div><div class="onboard-step">BUSINESS SETUP · 1 OF 1</div><h1>Set up your business</h1><p>Give your workspace an identity. Your business name will appear on your documents and reports.</p><form><label for="onboardName">Business name</label><input id="onboardName" required maxlength="160" autocomplete="organization" placeholder="Registered or trading name"><label for="onboardEmail">Business email</label><input id="onboardEmail" type="email" required maxlength="254" autocomplete="email"><label for="onboardPhone">Business phone</label><input id="onboardPhone" type="tel" required maxlength="40" autocomplete="tel"><label for="onboardAddress">Business address</label><input id="onboardAddress" required maxlength="400" autocomplete="street-address"><label for="onboardCurrency">Reporting currency</label><input id="onboardCurrency" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="NGN, USD, GBP…" list="onboardCurrencies"><datalist id="onboardCurrencies"><option value="NGN"><option value="USD"><option value="GBP"><option value="EUR"><option value="GHS"><option value="KES"><option value="ZAR"><option value="CAD"><option value="AED"></datalist><small>Choose the currency used for your primary financial records.</small><p role="alert" class="onboard-error"></p><button type="submit">Create business workspace</button><button type="button" class="onboard-exit">Sign out</button></form>`;
     wall.querySelector('#onboardEmail').value = cloud.user.email || '';
     document.body.append(wall); wall.showModal();
     wall.addEventListener('cancel', e => e.preventDefault());
@@ -9755,8 +9760,15 @@ async function hydrateFromCloud() {
   return true;
 }
 
+const workspaceStartupFlights = new Map();
 async function startCloudSync(client, user) {
-  if (cloud.hydrated && cloud.user?.id === user.id) return;
+  if (cloud.hydrated && activeUserId === user.id && cloud.user?.id === user.id) return;
+  if (workspaceStartupFlights.has(user.id)) return workspaceStartupFlights.get(user.id);
+  const task = startCloudSyncInner(client, user);
+  workspaceStartupFlights.set(user.id, task);
+  try { return await task; } finally { if (workspaceStartupFlights.get(user.id) === task) workspaceStartupFlights.delete(user.id); }
+}
+async function startCloudSyncInner(client, user) {
 
   // Stop anything queued for the previous account before switching users.
   clearTimeout(cloud.timer);
@@ -12110,6 +12122,7 @@ function switchTo(v) {
     if (v !== 'chat' && typeof chatStopRealtime === 'function') chatStopRealtime();
   } catch (_) {}
   try { applyRoleGates(); } catch (_) {}
+  if (document.querySelector('.view.active')?.id !== v) { const main = document.querySelector('.app > .main'); if(main) main.scrollTop = 0; }
   document.querySelectorAll('.view').forEach(x => {
     const isInvLegacy = x.id === 'products' || x.id === 'transfers' || x.id === 'purchases' || x.id === 'replenish';
     if (isInvLegacy) {
@@ -12990,28 +13003,31 @@ function renderEcosystemHome() {
   const grid = document.getElementById('ecoGrid');
   if (!grid) return;
   const all = ecoAppCatalog().filter(t => isAppInstalled(t.id) && appRoleVisible(appRegistryEntry(t.id)));
-  const tileMarkup = all.map(t => {
-    let badge = '';
-    try { badge = typeof t.badge === 'function' ? (t.badge() || '') : ''; } catch (_) {}
-    return '<button type="button" class="eco-tile" data-eco-id="' + t.id + '" data-tone="' + (t.tone || 'blue') + '">' +
-      (badge ? '<span class="eco-tile-badge eco-badge-new">' + String(badge).replace(/</g, '') + '</span>' : '') +
-      '<span class="eco-tile-icon" aria-hidden="true">' + (t.icon || '·') + '</span>' +
-      '<span class="eco-tile-name">' + String(t.name || '').replace(/</g, '') + '</span>' +
-      '<span class="eco-tile-desc">' + String(t.desc || '').replace(/</g, '') + '</span></button>';
-  }).join('') || '<p class="section-sub">No applications available for this workspace.</p>';
-  if (grid._ecoMarkup !== tileMarkup || !grid.firstChild) {
-    grid.innerHTML = tileMarkup;
-    grid._ecoMarkup = tileMarkup;
-  grid.querySelectorAll('.eco-tile:not([disabled])').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-eco-id');
-      let tile = null;
-      try { tile = ecoAppCatalog().find(x => x.id === id) || appRegistryEntry(id); } catch (_) {
-        tile = appRegistryEntry(id);
-      }
-      openEcoApp(tile);
-    });
+  // Reconcile by app ID; unchanged buttons retain focus and DOM identity.
+  const existing = new Map(Array.from(grid.querySelectorAll(':scope > .eco-tile')).map(el => [el.dataset.ecoId, el]));
+  const wanted = new Set(all.map(t => t.id));
+  for (const child of Array.from(grid.children)) {
+    if (!wanted.has(child.dataset.ecoId)) child.remove();
+  }
+  all.forEach((t, index) => {
+    let btn = existing.get(t.id);
+    if (!btn) {
+      btn = document.createElement('button'); btn.type = 'button'; btn.className = 'eco-tile'; btn.dataset.ecoId = t.id;
+      btn.innerHTML = '<span class="eco-tile-icon" aria-hidden="true"></span><span class="eco-tile-name"></span><span class="eco-tile-desc"></span><span class="eco-tile-badge eco-badge-new" hidden></span>';
+      btn.addEventListener('click', () => openEcoApp(ecoAppCatalog().find(x => x.id === btn.dataset.ecoId)));
+    }
+    btn.dataset.tone = t.tone || 'blue';
+    const icon = btn.querySelector('.eco-tile-icon'); if (icon.innerHTML !== (t.icon || '·')) icon.innerHTML = t.icon || '·';
+    const put = (sel, value) => { const el = btn.querySelector(sel); if (el.textContent !== value) el.textContent = value; };
+    put('.eco-tile-name', String(t.name || '')); put('.eco-tile-desc', String(t.desc || ''));
+    let badge = ''; try { badge = String(t.badge?.() || ''); } catch (_) {}
+    put('.eco-tile-badge', badge); btn.querySelector('.eco-tile-badge').hidden = !badge;
+    if (grid.children[index] !== btn) grid.insertBefore(btn, grid.children[index] || null);
   });
+  if (!all.length) {
+    const empty = document.createElement('p'); empty.className = 'section-sub';
+    empty.textContent = currentOrgRole() === 'none' ? 'Verifying workspace access…' : 'No applications available for this workspace.';
+    grid.append(empty);
   }
   // Manage apps control
   try {
@@ -13059,6 +13075,22 @@ function renderHomeIdentity() {
   const actions=[['homeNewInvoice',allowed('invoices','invoices.write'),()=>newInvoice()],['homeNewSale',allowed('pos','pos.sell'),()=>switchTo('pos')],['homeExpenseRequestBtn',allowed('approvals','expenses.request') && canRequestExpense(),()=>openBillModal()],['homePurchase',allowed('suppliers','purchases.create'),()=>openPurchaseModal()]];
   for(const [id,ok,fn] of actions){const el=document.getElementById(id);if(el){el.hidden=!ok;el.style.display=ok?'':'none';el.onclick=()=>{if(!ok)return;fn();};}}
   const quick=document.getElementById('homeQuick');if(quick)quick.hidden=!actions.some(a=>a[1]);
+  const loaded = ready && !!u && cloud.hydrated && activeUserId === u.id;
+  const metrics = [
+    ['homeOpenInvoices', loaded && allowed('invoices','invoices.write'), () => arOpenInvoiceItems().length, () => switchTo('invoices')],
+    ['homeOpenBills', loaded && allowed('books','books.view'), () => (db.bills || []).filter(b => ['open','approved'].includes(b.status) && billBalanceDue(b)>0.001).length, () => { if(guardViewAccess('books')) { switchTo('books'); setBooksPage('ap','payables'); } }],
+    ['homeApprovalTasks', loaded && allowed('approvals'), () => listPendingApprovalItems().filter(x=>x.canAct).length, () => openApprovalsInbox()]
+  ];
+  let visible = false;
+  for (const [id, ok, count, action] of metrics) {
+    const el = document.getElementById(id); if (!el) continue;
+    el.hidden = !ok; if (!ok) { el.querySelector('strong').textContent='—'; el.onclick=null; continue; }
+    visible = true; let value='—'; try { value=String(count()); } catch (_) {}
+    if(el.querySelector('strong').textContent!==value) el.querySelector('strong').textContent=value;
+    el.onclick=action;
+  }
+  document.getElementById('homeWorkSummary').hidden=!visible;
+
 }
 
 function openManageAppsModal() {
@@ -44830,7 +44862,16 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
   }
 
   await render(session);
-  client.auth.onAuthStateChange((_e, s) => { render(s); });
+  client.auth.onAuthStateChange((event, session) => {
+    // Supabase emits SIGNED_IN again on tab focus and token refresh across tabs.
+    // Do not restart an already hydrated workspace for the same identity.
+    if (session?.user && cloud.hydrated && activeUserId === session.user.id && cloud.user?.id === session.user.id && !readPendingInvite() && !/[?&](?:reference|trxref)=/.test(location.search)) {
+      cloud.user = session.user; paintAccount(session);
+      setTimeout(() => { refreshCloudMemberRole(); }, 0);
+      return;
+    }
+    setTimeout(() => { render(session).catch(e => console.warn('auth render', e)); }, 0);
+  });
 
   if (lineLogout) {
     lineLogout.onclick = async e => {
@@ -45873,6 +45914,15 @@ body {
     <a href="https://inv-pukka1.vercel.app/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" style="color:#2467E3;font-weight:700;text-decoration:none">Try invoicedey — free</a>
   </div>
 </div>
+
+<style id="stage9b81-workspace">
+.business-onboarding-wall .onboard-brand.logo{font-size:24px;font-weight:800;letter-spacing:-.8px;padding:0;color:var(--text);width:auto;height:auto;margin:0 0 18px}.business-onboarding-wall .onboard-brand.logo em{color:var(--blue);font-style:normal}
+@media screen and (min-width:641px){html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:hidden}.app>.side{height:100%;min-height:0;position:relative;top:auto;flex-shrink:0;overflow:visible}.app>.side .nav{min-height:0;overflow-y:auto;overflow-x:hidden}.app>.side .side-footer{flex-shrink:0}.app>.main{height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-top:0;scroll-padding-top:90px}.app>.main>.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:14px 0;border-bottom:1px solid var(--line);margin:0 0 20px}.app>.main>.top h1{font-family:inherit;font-size:19px}.app>.main>.top p{font-size:12px}}
+#dashboard #dashHero{padding:4px 0 12px;margin:0}#dashboard #dashTitle{font-size:clamp(23px,2.4vw,32px)}#dashboard #dashSub{font-size:13px;margin-top:5px}#dashboard .home-org{max-width:none;padding:12px 16px;margin-bottom:16px;border-radius:8px}#dashboard .home-org-mark{width:38px;height:38px;font-size:15px}#dashboard .home-quick{margin-bottom:16px}#dashboard .home-quick-actions{margin-top:6px}#dashboard .home-quick .button{min-height:34px;padding:7px 12px}#dashboard .eco-home{max-width:none}#dashboard .eco-home-bar{padding:12px 0 8px;margin:0}#dashboard .eco-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px}#dashboard .eco-tile{min-height:112px;padding:13px;gap:5px;border-radius:9px;justify-content:flex-start}#dashboard .eco-tile-icon{width:34px;height:34px;font-size:19px;margin-bottom:2px;border-radius:8px}#dashboard .eco-tile-desc{font-size:11px;line-height:1.35}#dashboard .eco-tile:hover{border-color:var(--blue);background:var(--panel-2);box-shadow:0 2px 7px #0001}#dashboard .eco-tile:active{background:var(--blue-soft)}#dashboard .eco-tile:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#dashboard .home-work-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:0 0 16px}#dashboard .home-work-metric{font:inherit;text-align:left;display:grid;gap:5px;padding:13px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer}#dashboard .home-work-metric span{font-size:12px;color:var(--muted)}#dashboard .home-work-metric strong{font-size:24px;font-variant-numeric:tabular-nums}#dashboard .home-work-metric small{color:var(--blue);font-size:11px}#dashboard .home-work-metric:hover{border-color:var(--blue)}
+@media(max-width:640px){#dashboard .eco-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .eco-tile{min-height:112px}#dashboard .home-work-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{html,body,.app,.app>.main{height:auto!important;overflow:visible!important}.app>.main>.top{position:static!important}}
+</style>
 </body>
 </html>`;
 }
@@ -48244,6 +48294,15 @@ try {
 </style>
 <style>
 #books .ap-aging-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));background:var(--panel);border:1px solid var(--erp-border);border-radius:8px;margin:0 0 16px;overflow:hidden}#books .ap-aging-strip>div{padding:10px 16px;border-right:1px solid var(--erp-border)}#books .ap-aging-strip small{display:block;color:var(--erp-muted);font-size:11px;margin-bottom:4px}#books .ap-aging-strip b{font-size:13px;font-variant-numeric:tabular-nums}#books .ap-metric-detail{margin:5px 0 0!important}#books #booksPayablesList table td:last-child{white-space:nowrap}#books #booksPayablesList table td:last-child .client-actions{justify-content:flex-end}
+</style>
+
+<style id="stage9b81-workspace">
+.business-onboarding-wall .onboard-brand.logo{font-size:24px;font-weight:800;letter-spacing:-.8px;padding:0;color:var(--text);width:auto;height:auto;margin:0 0 18px}.business-onboarding-wall .onboard-brand.logo em{color:var(--blue);font-style:normal}
+@media screen and (min-width:641px){html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:hidden}.app>.side{height:100%;min-height:0;position:relative;top:auto;flex-shrink:0;overflow:visible}.app>.side .nav{min-height:0;overflow-y:auto;overflow-x:hidden}.app>.side .side-footer{flex-shrink:0}.app>.main{height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-top:0;scroll-padding-top:90px}.app>.main>.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:14px 0;border-bottom:1px solid var(--line);margin:0 0 20px}.app>.main>.top h1{font-family:inherit;font-size:19px}.app>.main>.top p{font-size:12px}}
+#dashboard #dashHero{padding:4px 0 12px;margin:0}#dashboard #dashTitle{font-size:clamp(23px,2.4vw,32px)}#dashboard #dashSub{font-size:13px;margin-top:5px}#dashboard .home-org{max-width:none;padding:12px 16px;margin-bottom:16px;border-radius:8px}#dashboard .home-org-mark{width:38px;height:38px;font-size:15px}#dashboard .home-quick{margin-bottom:16px}#dashboard .home-quick-actions{margin-top:6px}#dashboard .home-quick .button{min-height:34px;padding:7px 12px}#dashboard .eco-home{max-width:none}#dashboard .eco-home-bar{padding:12px 0 8px;margin:0}#dashboard .eco-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px}#dashboard .eco-tile{min-height:112px;padding:13px;gap:5px;border-radius:9px;justify-content:flex-start}#dashboard .eco-tile-icon{width:34px;height:34px;font-size:19px;margin-bottom:2px;border-radius:8px}#dashboard .eco-tile-desc{font-size:11px;line-height:1.35}#dashboard .eco-tile:hover{border-color:var(--blue);background:var(--panel-2);box-shadow:0 2px 7px #0001}#dashboard .eco-tile:active{background:var(--blue-soft)}#dashboard .eco-tile:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+#dashboard .home-work-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:0 0 16px}#dashboard .home-work-metric{font:inherit;text-align:left;display:grid;gap:5px;padding:13px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer}#dashboard .home-work-metric span{font-size:12px;color:var(--muted)}#dashboard .home-work-metric strong{font-size:24px;font-variant-numeric:tabular-nums}#dashboard .home-work-metric small{color:var(--blue);font-size:11px}#dashboard .home-work-metric:hover{border-color:var(--blue)}
+@media(max-width:640px){#dashboard .eco-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .eco-tile{min-height:112px}#dashboard .home-work-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media print{html,body,.app,.app>.main{height:auto!important;overflow:visible!important}.app>.main>.top{position:static!important}}
 </style>
 </body>
 </html>
