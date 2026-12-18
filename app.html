@@ -9690,13 +9690,9 @@ async function hydrateFromCloud() {
   }
   // Load clients directly (not only those attached to invoices)
   try {
-    const { data: remoteClients, error: clientsErr } = await cloud.client
-      .from('clients')
-      .select('*')
-      .eq('organization_id', organizationId)
-      .order('created_at', { ascending: true });
+    const { data: remoteClients, error: clientsErr } = await recoveryReadAll('clients',organizationId);
     if (clientsErr) throw clientsErr;
-    if (remoteClients?.length) {
+    if (Array.isArray(remoteClients)) {
       db.clients = remoteClients.map(c => ({
         id: c.id,
         cloudId: c.id,
@@ -9707,17 +9703,15 @@ async function hydrateFromCloud() {
       }));
     }
   } catch (e) {
-    console.warn('clients hydrate', e.message || e);
+    throw e;
   }
 
-  const { data: remoteInvoices, error } = await cloud.client.from('invoices')
-    .select('*, clients(*), invoice_line_items(*), payments(*)')
-    .eq('organization_id', organizationId)
-    .order('created_at', { ascending: false });
+  const { data: remoteInvoices, error } = await recoveryReadAll('invoices',organizationId,'*, clients(*), invoice_line_items(*), payments(*)');
+  remoteInvoices?.sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)));
   if (error) throw error;
   if (!remoteInvoices?.length) {
-    // Still count as loaded when the org has clients but no invoices yet
-    return (db.clients || []).length > 0;
+    db.invoices=(db.invoices||[]).filter(i=>i.pos_sale_id&&!i.cloudId&&i.organization_id===organizationId);
+    return true;
   }
   // Merge any clients found on invoices that were missing from the clients table query
   db.clients = remoteInvoices.reduce((list, invoice) => {
@@ -9733,7 +9727,7 @@ async function hydrateFromCloud() {
     publicShareToken: invoice.public_share_token || '',
     publicShareEnabled: !!invoice.public_share_enabled,
     currency: invoice.currency, issue: invoice.issue_date, due: invoice.due_date, tax: Number(invoice.tax_rate || 0), taxLabel: invoice.tax_label || db.profile.taxLabel || 'Tax', taxId: invoice.tax_registration_number || db.profile.taxId || '',
-    status: invoice.status === 'paid' ? 'Paid' : invoice.status === 'sent' ? 'Sent' : 'Draft',
+    status: ({paid:'Paid',sent:'Sent',viewed:'Sent',partially_paid:'Sent',overdue:'Sent',void:'Void',cancelled:'Void'})[invoice.status] || 'Draft',
     title: invoice.pos_sale_local_id ? 'POS credit sale' : '', note: 'Thank you for your business.', terms: db.profile.paymentDetails || '',
     lines: (invoice.invoice_line_items || []).sort((a, b) => a.position - b.position).map(line => ({
       desc: line.description, qty: Number(line.quantity), unit: '', rate: fromMinor(line.unit_amount_minor, invoice.currency)
@@ -12522,7 +12516,7 @@ function renderCollectionsPanel() {
   if (!el) return;
   const open = db.invoices.filter(i => {
     syncPaidFlag(i);
-    return balanceDue(i) > 0.001 && i.status !== 'Draft';
+    return balanceDue(i) > 0.001 && !['Draft','Void','Cancelled'].includes(i.status);
   });
   const over = open
     .filter(i => new Date(i.due + 'T12:00:00') < new Date())
@@ -13273,15 +13267,24 @@ function pulseHBars(rows, fillClass) {
 }
 
 /** Monthly P&L series for last n months (reporting currency). */
+function pulsePlTotals(act, coa) {
+  let revenue=0, expenses=0;
+  for(const a of coa){
+    if(!(a.statement==='pl'||a.type==='income'||a.type==='expense')) continue;
+    const key=a.fsLine||(a.type==='income'?'revenue':'operating_expense');
+    const r=act[a.id]||{};
+    const net=['income','liability','equity'].includes(a.type)?(r.credit||0)-(r.debit||0):(r.debit||0)-(r.credit||0);
+    if(key==='revenue'||key==='other_income'||FS_LINES[key]?.section==='income') revenue+=net; else expenses+=net;
+  }
+  return {revenue,expenses,profit:revenue-expenses};
+}
 function pulseMonthlyPlSeries(n) {
   const months = Math.max(3, Math.min(12, n || 6));
   const series = [];
   const now = new Date();
   const coaAll = typeof getCoa === 'function' ? getCoa() : [];
-  const incomeIds = new Set(coaAll.filter(a => a.type === 'income' || a.fsLine === 'revenue' || a.fsLine === 'other_income').map(a => a.id));
-  const expenseIds = new Set(
-    (typeof isPlExpenseAccount === 'function' ? coaAll.filter(isPlExpenseAccount) : coaAll.filter(a => a.type === 'expense')).map(a => a.id)
-  );
+  const scope=booksStatementScope(db.journals||[]);
+  if(!scope.ready) throw new Error('Unresolved reporting currency');
   for (let i = months - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const y = d.getFullYear();
@@ -13289,19 +13292,9 @@ function pulseMonthlyPlSeries(n) {
     const from = y + '-' + String(m + 1).padStart(2, '0') + '-01';
     const lastDay = new Date(y, m + 1, 0).getDate();
     const to = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
-    let rev = 0, exp = 0;
-    (db.journals || []).forEach(j => {
-      const jd = (typeof booksDateOnly === 'function' ? booksDateOnly(j.date || j.entry_date) : String(j.date || '').slice(0, 10));
-      if (!jd || jd < from || jd > to) return;
-      (j.lines || []).forEach(l => {
-        const debit = Number(l.debit) || 0;
-        const credit = Number(l.credit) || 0;
-        if (incomeIds.has(l.accountId)) rev += credit - debit;
-        if (expenseIds.has(l.accountId)) exp += debit - credit;
-      });
-    });
-    const label = d.toLocaleString(undefined, { month: 'short' });
-    series.push({ label, revenue: rev, expenses: Math.max(0, exp), profit: rev - Math.max(0, exp), from, to });
+    const totals=pulsePlTotals(periodActivity(scope.rows.filter(j=>journalInDateRange(j,{from,to}))),coaAll);
+    const label=d.toLocaleString(undefined,{month:'short'});
+    series.push({label,...totals,from,to});
   }
   return series;
 }
@@ -13517,32 +13510,29 @@ function pulseView() {
 
   // ——— Live books metrics ———
   let cashEq = 0, arBal = 0, apBal = 0, revenue = 0, expenses = 0, profit = 0;
-  let cashLines = [];
+  let cashLines = [], pulseCurrency=booksFxBase(), pulseError=null;
   try {
     if (typeof ensureBooksDb === 'function') ensureBooksDb();
-    const act = typeof periodActivity === 'function' ? periodActivity() : {};
-    const coaAll = typeof getCoa === 'function' ? getCoa() : [];
-    const bal = typeof accountBalances === 'function' ? accountBalances(null) : {};
-    revenue = coaAll
-      .filter(a => a.type === 'income' || a.fsLine === 'revenue' || a.fsLine === 'other_income')
-      .reduce((n, a) => n + ((act[a.id]?.credit || 0) - (act[a.id]?.debit || 0)), 0);
-    const expenseAccounts = typeof isPlExpenseAccount === 'function'
-      ? coaAll.filter(isPlExpenseAccount)
-      : coaAll.filter(a => a.type === 'expense');
-    expenses = expenseAccounts.reduce((n, a) => {
-      if (typeof expensePeriodAmount === 'function') return n + expensePeriodAmount(a.id, act);
-      return n + ((act[a.id]?.debit || 0) - (act[a.id]?.credit || 0));
-    }, 0);
-    profit = revenue - expenses;
-    cashEq = typeof cashEquivalentsTotal === 'function' ? cashEquivalentsTotal(bal) : (bal['1000'] || 0);
-    arBal = Math.max(0, bal['1100'] || 0);
-    apBal = Math.max(0, -(bal['2000'] || 0));
+    const range=booksDateRange();
+    const scope=booksStatementScope((db.journals||[]).filter(j=>!range.to||booksDateOnly(j.date||j.entry_date)<=range.to));
+    if(!scope.ready) throw new Error('Unresolved journal currency: '+scope.excluded.length+' journal(s)');
+    const coaAll=getCoa();
+    const act=periodActivity(scope.rows.filter(j=>journalInDateRange(j,range)));
+    const bal=accountBalances(range.to,scope.rows);
+    ({revenue,expenses,profit}=pulsePlTotals(act,coaAll));
+    cashEq=cashEquivalentsTotal(bal);
+    const ar=getArControlId(), ap=getApControlId();
+    arBal=ar && ar!==resolveBooksControlAccount('inventory') ? (bal[ar]||0) : NaN;
+    apBal=ap ? -(bal[ap]||0) : NaN;
+    pulseCurrency=scope.currency;
     cashLines = coaAll
       .filter(a => typeof isCashEquivalentAccount === 'function' && isCashEquivalentAccount(a))
       .map(a => ({ id: a.id, name: a.name, bal: bal[a.id] || 0 }))
       .filter(r => Math.abs(r.bal) > 0.001)
       .sort((a, b) => Math.abs(b.bal) - Math.abs(a.bal));
   } catch (e) {
+    pulseError=e.message||String(e);
+    cashEq=arBal=apBal=revenue=expenses=profit=NaN;
     console.warn('pulse books metrics', e);
   }
 
@@ -13550,12 +13540,15 @@ function pulseView() {
     const el = document.getElementById(id);
     if (el) el.textContent = val;
   };
-  setTxt('pulseCash', money(cashEq));
-  setTxt('pulseAR', money(arBal));
-  setTxt('pulseAP', money(apBal));
-  setTxt('pulseProfit', money(profit));
-  setTxt('pulseRevenue', money(revenue));
-  setTxt('pulseExpenses', money(Math.max(0, expenses)));
+  const pulseMoney=n=>Number.isFinite(n)?money(n,pulseCurrency):'Unavailable';
+  setTxt('pulseCash',pulseMoney(cashEq));
+  setTxt('pulseAR',pulseMoney(arBal));
+  setTxt('pulseAP',pulseMoney(apBal));
+  setTxt('pulseProfit',pulseMoney(profit));
+  setTxt('pulseRevenue',pulseMoney(revenue));
+  setTxt('pulseExpenses',pulseMoney(expenses));
+  const notice=document.getElementById('pulsePeriodLabel');
+  if(notice) notice.title=pulseError||(!Number.isFinite(arBal)?'AR control missing or shared with inventory; review Books settings.':'Reporting currency: '+pulseCurrency);
   const profitEl = document.getElementById('pulseProfit');
   if (profitEl) profitEl.style.color = profit >= 0 ? '' : 'var(--red-text, #b42318)';
   const cashEl = document.getElementById('pulseCash');
@@ -13660,6 +13653,7 @@ function pulseView() {
   ).join('');
 
   try {
+    if(pulseError) throw new Error(pulseError);
     renderPulseCharts({
       revenue,
       expenses: Math.max(0, expenses),
@@ -13683,6 +13677,8 @@ function pulseView() {
   const insightEl = document.getElementById('insightText');
   if (insightEl) {
     const lines = [];
+    if(pulseError) lines.push('<div>Financial metrics unavailable. Review journal currency and reporting settings.</div>');
+    else {
     lines.push('<div style="margin-bottom:8px"><b style="color:var(--text)">Books</b> · Cash ' + money(cashEq) +
       ' · Profit ' + money(profit) + ' · Revenue ' + money(revenue) + ' · Expenses ' + money(Math.max(0, expenses)) + '</div>');
     if (arBal > 0.001) {
@@ -13706,6 +13702,7 @@ function pulseView() {
     }
     if (!all.length && !cashEq && !revenue && !expenses) {
       lines.push('<div style="margin-top:6px">Start with an invoice, POS sale, or bank import so these numbers light up.</div>');
+    }
     }
     insightEl.innerHTML = lines.join('');
   }
@@ -30244,7 +30241,7 @@ function renderBooksPnl(target) {
     g.lines.forEach(a => { html += row(a.id + ' · ' + a.name, a.net, false, a.id); });
     html += row('Total ' + g.label, g.total, true, null);
   });
-  const profit = totalIncome - totalExpense;
+  const profit = pulsePlTotals(act,plAccounts).profit;
   html += row('Net profit / (loss)', profit, true, null);
   el.innerHTML = html;
   booksStatementFinish(el,scope,()=>renderBooksPnl(),!!target);
