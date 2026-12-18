@@ -13291,7 +13291,7 @@ function pulseMonthlyPlSeries(n) {
     const m = d.getMonth();
     const from = y + '-' + String(m + 1).padStart(2, '0') + '-01';
     const lastDay = new Date(y, m + 1, 0).getDate();
-    const to = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
+    const to = i === 0 ? booksDateOnly(now) : y + '-' + String(m + 1).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
     const totals=pulsePlTotals(periodActivity(scope.rows.filter(j=>journalInDateRange(j,{from,to}))),coaAll);
     const label=d.toLocaleString(undefined,{month:'short'});
     series.push({label,...totals,from,to});
@@ -29634,7 +29634,9 @@ function booksMonthEndDate() {
 /** Inclusive date range for reports/ledger. */
 function booksDateRange() {
   const period = document.getElementById('booksPeriod')?.value || 'month';
-  if (period === 'all') return { from: null, to: null };
+  const now = new Date();
+  const today = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0') + '-' + String(now.getDate()).padStart(2,'0');
+  if (period === 'all') return { from: null, to: today };
   if (period === 'custom') {
     return {
       from: document.getElementById('booksDateFrom')?.value || null,
@@ -29642,9 +29644,9 @@ function booksDateRange() {
     };
   }
   if (period === 'month') {
-    return { from: booksPeriodCutoff('month'), to: booksMonthEndDate() };
+    return { from: booksPeriodCutoff('month'), to: today };
   }
-  return { from: booksPeriodCutoff(period), to: null };
+  return { from: booksPeriodCutoff(period), to: today };
 }
 
 /** Normalize any journal/bank date to YYYY-MM-DD for range compares (strips time / ISO). */
