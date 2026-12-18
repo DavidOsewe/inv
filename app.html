@@ -38273,8 +38273,8 @@ const LIVE_SYNC = {
   lastUiAt: 0,
   inFlight: false,
   pollTimer: null,
-  minPullMs: 15000,
-  pollMs: 60000
+  minPullMs: 60000,
+  pollMs: 180000
 };
 
 function refreshActiveViewAfterSync(reason) {
@@ -38333,7 +38333,22 @@ async function pullStockTransfersForApproval(org) {
   }
   return changed;
 }
+let approvalPullFlight = null;
+let approvalPullLast = null;
 async function pullApprovalsSliceFromCloud() {
+  if (!cloud?.hydrated || !cloud.organizationId) return false;
+  const key = cloud.user?.id + ":" + cloud.organizationId;
+  if (approvalPullFlight) return approvalPullFlight.key === key ? approvalPullFlight.promise : false;
+  if (approvalPullLast?.key === key && Date.now()-approvalPullLast.at < 15000) return false;
+  const flight = {key, promise: null};
+  approvalPullFlight = flight;
+  flight.promise = pullApprovalsSliceInner().finally(() => {
+    approvalPullLast = {key, at:Date.now()};
+    if (approvalPullFlight === flight) approvalPullFlight = null;
+  });
+  return flight.promise;
+}
+async function pullApprovalsSliceInner() {
   if (!cloud?.client || !cloud?.user) return false;
   ensureBooksDb();
   const organizationId = cloud.organizationId || (typeof ensureCloudOrganization === 'function' ? await ensureCloudOrganization() : null);
@@ -38386,15 +38401,17 @@ async function pullApprovalsSliceFromCloud() {
     const { data: cashRows, error: cashErr } = await recoveryReadAll('books_cash_entries',organizationId);
     if (!cashErr && cashRows) {
       if (!Array.isArray(db.cashEntries)) db.cashEntries = [];
+      const cashIndex = new Map();
+      for (const c of db.cashEntries) if (c && !cashIndex.has(String(c.id))) cashIndex.set(String(c.id),c);
       cashRows.forEach(row => {
         const lid = String(row.local_id || row.id || '');
         if (!lid) return;
         const meta = row.approval_meta || {};
-        const existing = db.cashEntries.find(c => c && String(c.id) === lid);
+        const existing = cashIndex.get(lid);
         if (existing) {
           if (mergeExpenseApprovalFromCloud(existing, row)) changed = true;
         } else {
-          db.cashEntries.push({
+          const added = {
             id: lid,
             type: row.entry_type || 'out',
             category: row.category,
@@ -38414,14 +38431,16 @@ async function pullApprovalsSliceFromCloud() {
             approval_level: meta.approval_level || null,
             approved_by: row.approved_by || null,
             approved_at: row.approved_at || null
-          });
+          };
+          db.cashEntries.push(added);
+          cashIndex.set(lid,added);
           changed = true;
         }
       });
     }
   } catch (e) { console.warn('pullApprovalsSlice cash', e.message || e); }
   if (changed) {
-    try { save(); } catch (_) {}
+    try { persistDb(); } catch (_) {}
   }
   return changed;
 }
@@ -38445,7 +38464,7 @@ async function refreshFromCloudLive(opts) {
       await pullApprovalsSliceFromCloud();
     } else {
       await Promise.all([
-        pullApprovalsSliceFromCloud().catch(e => console.warn('live appr', e.message || e)),
+        pullStockTransfersForApproval(cloud.organizationId).catch(e => console.warn('live transfers', e.message || e)),
         (typeof pullBooksFromCloud === 'function' ? pullBooksFromCloud() : Promise.resolve()).catch(e => console.warn('live books', e.message || e)),
         (typeof pullProductsFromCloud === 'function' ? pullProductsFromCloud() : Promise.resolve()).catch(e => console.warn('live products', e.message || e)),
         (typeof pullLocationsFromCloud === 'function' ? pullLocationsFromCloud() : Promise.resolve()).catch(e => console.warn('live locations', e.message || e)),
@@ -38465,7 +38484,7 @@ function onLiveTabVisible() {
   const onHome = document.getElementById('home')?.classList.contains('active')
     || document.getElementById('dashboard')?.classList.contains('active');
   if (onAppr || onHome) {
-    refreshFromCloudLive({ reason: 'visibility', approvalsOnly: true, minMs: 5000 }).catch(() => {});
+    refreshFromCloudLive({ reason: 'visibility', approvalsOnly: true, minMs: 60000 }).catch(() => {});
   } else {
     refreshFromCloudLive({ reason: 'visibility' }).catch(() => {});
   }
@@ -38491,7 +38510,7 @@ function startLiveSyncWatchers() {
     if (!uid) return;
     const myKey = typeof scopedDbKey === 'function' ? scopedDbKey(uid) : ('invoicedey-v2-user-' + uid);
     const bridgeKey = 'invoicedey-pos-bridge-' + uid;
-    if (e.key !== myKey && e.key !== bridgeKey && e.key.indexOf('invoicedey-') !== 0) return;
+    if (e.key !== bridgeKey) return; // snapshots are not POS bridge events; avoid cross-tab echo loops
     // Never loadUserLocalDb here — slim mirror would wipe in-memory journals/posSales.
     // Merge POS bridge artifacts into the live (IDB-backed) session instead.
     try {
@@ -38499,7 +38518,7 @@ function startLiveSyncWatchers() {
     } catch (_) {}
     try { if (typeof backfillArApPartyTags === 'function') backfillArApPartyTags(); } catch (_) {}
     refreshActiveViewAfterSync('storage');
-    refreshFromCloudLive({ minMs: 3000, reason: 'storage' }).catch(() => {});
+    refreshFromCloudLive({ minMs: 60000, reason: 'storage' }).catch(() => {});
   });
   window.addEventListener('focus', () => {
     try {
@@ -39115,10 +39134,14 @@ async function pullBooksFromCloud() {
     if (!/does not exist|schema cache/i.test(jErr.message || '')) console.warn('pull journals', jErr.message);
     return;
   }
+  const journalKeys = new Set(db.journals.map(j => j.sourceKey));
+  const journalIds = new Set(db.journals.map(j => j.id));
   (journals || []).forEach(row => {
     const sourceKey = row.source_key || null;
-    if (sourceKey && db.journals.some(j => j.sourceKey === sourceKey)) return;
-    if (row.local_id && db.journals.some(j => j.id === row.local_id)) return;
+    if (sourceKey && journalKeys.has(sourceKey)) return;
+    if (row.local_id && journalIds.has(row.local_id)) return;
+    journalKeys.add(sourceKey || ('cloud:' + row.id));
+    journalIds.add(row.local_id || row.id);
     db.journals.push({
       id: row.local_id || row.id,
       date: row.entry_date,
@@ -39166,15 +39189,17 @@ async function pullBooksFromCloud() {
   try {
     const { data: cashRows, error: cashErr } = await recoveryReadAll('books_cash_entries',organizationId);
     if (!cashErr && cashRows) {
+      const cashIndex = new Map();
+      for (const c of db.cashEntries || []) if (!cashIndex.has(c.id)) cashIndex.set(c.id,c);
       cashRows.forEach(row => {
         const lid = row.local_id || row.id;
         const meta = row.approval_meta || {};
-        const existing = (db.cashEntries || []).find(c => c.id === lid);
+        const existing = cashIndex.get(lid);
         if (existing) {
           mergeExpenseApprovalFromCloud(existing, row);
           return;
         }
-        db.cashEntries.push({
+        const added = {
           id: lid,
           type: row.entry_type || 'out',
           category: row.category,
@@ -39194,7 +39219,9 @@ async function pullBooksFromCloud() {
           approval_level: meta.approval_level || null,
           approved_by: row.approved_by || null,
           approved_at: row.approved_at || null
-        });
+        };
+        db.cashEntries.push(added);
+        cashIndex.set(lid,added);
       });
     }
   } catch (e) { throw e; }
