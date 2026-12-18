@@ -12118,7 +12118,8 @@ function switchTo(v) {
     if (v !== 'chat' && typeof chatStopRealtime === 'function') chatStopRealtime();
   } catch (_) {}
   if (v === 'practice') {
-    if (!cloud.user || !cloud.organizationId || !cloud.hydrated) { toast('Wait for workspace loading'); return; }
+    if (!cloud.user || !cloud.organizationId) { toast('Sign in and select a business workspace first'); return; }
+    // Practice independently verifies the session and active membership; ERP hydration is not required.
     location.href = 'practice.html?org=' + encodeURIComponent(cloud.organizationId); return;
   }
   try { applyRoleGates(); } catch (_) {}
