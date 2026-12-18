@@ -9043,6 +9043,11 @@ function showBusinessProfileWall() {
   });
 }
 
+const OMERA_UID='7dadc9d6-bc67-452b-b5e6-3ce0d0c6d7fc';
+const OMERA_ORG='ef78b29f-c158-435b-9d6c-a950eb58c421';
+const isOmera=()=>cloud.user?.id===OMERA_UID;
+let omeraReady=false;
+const omeraBaseline={journals:new Map(),cashEntries:new Map()};
 async function ensureCloudOrganizationInner() {
   if (cloud.organizationId) return cloud.organizationId;
   if (!cloud.client || !cloud.user) throw new Error('Sign in required');
@@ -9050,7 +9055,7 @@ async function ensureCloudOrganizationInner() {
   // Always re-query memberships — do not invent a second org after site-data clear.
   const { data: memberships, error } = await cloud.client
     .from('organization_members')
-    .select('organization_id, role').eq('user_id', cloud.user.id);
+    .select('organization_id, role').eq('user_id', cloud.user.id).eq('access_status','active');
   if (error) {
     // Fail closed: never create a new org when membership lookup fails
     console.warn('organization_members lookup', error.message || error);
@@ -9058,6 +9063,11 @@ async function ensureCloudOrganizationInner() {
   }
 
   const rows = memberships || [];
+  if(isOmera()) {
+    const member=rows.find(r=>r.organization_id===OMERA_ORG && r.role==='owner');
+    if(!member) throw new Error('Omera workspace membership not verified');
+    cloud.organizationId=OMERA_ORG; setCurrentOrgRole(member.role); setPreferredOrganizationId(OMERA_ORG); return OMERA_ORG;
+  }
   if (rows.length) {
     const preferred = getPreferredOrganizationId();
     const match = preferred && rows.find(r => r.organization_id === preferred);
@@ -9085,6 +9095,7 @@ async function ensureCloudOrganizationInner() {
 
 /** Switch active org, clear local cache, and reload shared invoices/clients. */
 async function switchActiveOrganization(organizationId) {
+  if(isOmera()){toast('Omera workspace is pinned during restoration');return false;}
   if (!organizationId || !cloud?.user) return false;
   const check = await cloud.client.from('organization_members').select('role').eq('organization_id', organizationId).eq('user_id', cloud.user.id).maybeSingle();
   if (check.error || !ORG_ROLES.includes(check.data?.role)) { toast('Organization access could not be verified'); return false; }
@@ -9144,6 +9155,7 @@ payment_details: db.profile.paymentDetails || '',
 }
 
 async function pushCloudState() {
+  if(isOmera()&&!omeraReady)return;
   if (!cloud.client || !cloud.user || cloud.syncing) return;
   cloud.syncing = true;
   try {
@@ -9788,7 +9800,9 @@ async function startCloudSyncInner(client, user) {
   // Hard account boundary: load ONLY this user's local cache.
   // Never carry the previous user's db, cloud IDs, clients or invoices.
   activeUserId = user.id;
-  try {
+  omeraReady=false;
+  if(isOmera()) { loadDefaultDb(); omeraBaseline.journals.clear(); omeraBaseline.cashEntries.clear(); }
+  else try {
     await loadUserLocalDbAsync(user.id);
   } catch (e) {
     console.warn('local db load', e);
@@ -9802,6 +9816,13 @@ async function startCloudSyncInner(client, user) {
 
   try {
     const loaded = await hydrateFromCloud();
+    if(isOmera()) {
+      await pullBooksFromCloud();
+      await pullRecurringFromCloud(); await pullProductsFromCloud(); await pullLocationsFromCloud(); await pullPurchasesBundleFromCloud();
+      if(cloud.organizationId!==OMERA_ORG || db.journals.length<4162 || db.cashEntries.length<2422) throw new Error('Omera restore incomplete; writes blocked');
+      for(const k of ['journals','cashEntries']) for(const r of db[k]) omeraBaseline[k].set(r.id,JSON.stringify(r));
+      omeraReady=true; cloud.hydrated=true; persistDb(); dashboard(); return;
+    }
     cloud.hydrated = true;
     if (!loaded) {
       // New account: db is the clean user-scoped database, so this cannot
@@ -9957,6 +9978,7 @@ function normalizeDbProfile() {
 normalizeDbProfile();
 
 function scopedDbKey(userId) {
+  if(userId===OMERA_UID) return 'invoicedey-v3-user-'+userId+'-org-'+OMERA_ORG;
   return 'invoicedey-v2-user-' + userId;
 }
 
@@ -10367,6 +10389,7 @@ function buildSlimLocalMirror() {
  * Users should never need to clear site data for normal growth.
  */
 function persistDb() {
+  if(isOmera()&&!omeraReady)return false;
   // Stash attachment bodies into IDB attachments store (keeps memory/IDB usable)
   try {
     (db.bills || []).forEach(b => { if (b && b.documents) b.documents = stashSupportingDocsBodies(b.documents); });
@@ -10374,7 +10397,7 @@ function persistDb() {
     (db.journals || []).forEach(j => { if (j && j.documents) j.documents = stashSupportingDocsBodies(j.documents); });
   } catch (_) {}
 
-  const uid = activeUserId || 'anon';
+  const uid = activeUserId===OMERA_UID ? OMERA_UID+':'+OMERA_ORG : (activeUserId || 'anon');
   // 1) IndexedDB userDb snapshot WITH dataUrls still present in memory
   try {
     const snapshot = JSON.parse(JSON.stringify(db));
@@ -38471,6 +38494,7 @@ function onLiveTabVisible() {
 }
 
 function startLiveSyncWatchers() {
+  if(isOmera())return;
   if (LIVE_SYNC._started) return;
   LIVE_SYNC._started = true;
   document.addEventListener('visibilitychange', () => {
@@ -38831,11 +38855,12 @@ async function pullCoaSettingsFromCloud(organizationId) {
 }
 
 async function pushBooksToCloud() {
+  if(isOmera()&&!omeraReady)return;
   if (!cloud.client || !cloud.user) return;
   ensureBooksDb();
   const organizationId = await ensureCloudOrganization();
   // Prefer recent / not-yet-pushed journals first so POS sales land fast
-  const all = (db.journals || []).slice();
+  const all = (db.journals || []).filter(j=>!isOmera() || !omeraBaseline.journals.has(j.id));
   all.sort((a, b) => {
     const ap = a._booksPushedAt ? 1 : 0;
     const bp = b._booksPushedAt ? 1 : 0;
@@ -38926,6 +38951,7 @@ async function pushBooksToCloud() {
   }
   // Cash entries (pending approval + posted)
   for (const c of db.cashEntries || []) {
+    if(isOmera() && omeraBaseline.cashEntries.has(c.id)) continue;
     if (c.source && c.source !== 'manual' && c.status === 'posted') continue; // skip auto-generated noise in bulk
     const payload = {
       organization_id: organizationId,
@@ -39095,12 +39121,20 @@ async function pushBooksToCloud() {
   }
 }
 
+async function recoveryReadAll(table, org, columns='*', key='id') {
+  const client=cloud.client, uid=cloud.user?.id;
+  const check=()=>{if(cloud.client!==client||cloud.user?.id!==uid||cloud.organizationId!==org)throw new Error('Workspace changed during retrieval');};
+  const query=()=>client.from(table).select(columns,{count:'exact'}).eq('organization_id',org);
+  const rows=[], seen=new Set(); let expected=null;
+  for(let offset=0;;offset+=200){check();const r=await query().order(key).range(offset,offset+199);check();if(r.error)throw r.error;if(expected===null)expected=r.count;if(r.count!==expected)throw new Error(table+' count changed');for(const row of r.data||[]){if(row.organization_id!==org||seen.has(row[key])||row[key]==null)throw new Error(table+' invalid row identity');seen.add(row[key]);rows.push(row);}if(rows.length===expected)break;if(!r.data?.length||rows.length>expected||r.data.length<200)throw new Error(table+' incomplete retrieval');}
+  return {data:rows,error:null};
+}
+
 async function pullBooksFromCloud() {
   if (!cloud.client || !cloud.user) return;
   ensureBooksDb();
   const organizationId = await ensureCloudOrganization();
-  const { data: journals, error: jErr } = await cloud.client.from('books_journals')
-    .select('*').eq('organization_id', organizationId).order('entry_date', { ascending: true });
+  const { data: journals, error: jErr } = await (isOmera()?recoveryReadAll('books_journals',organizationId):cloud.client.from('books_journals').select('*').eq('organization_id', organizationId).order('entry_date', { ascending: true }));
   if (jErr) {
     // table may not exist yet
     if (!/does not exist|schema cache/i.test(jErr.message || '')) console.warn('pull journals', jErr.message);
@@ -39155,8 +39189,7 @@ async function pullBooksFromCloud() {
   });
   // Cash entries from cloud
   try {
-    const { data: cashRows, error: cashErr } = await cloud.client.from('books_cash_entries')
-      .select('*').eq('organization_id', organizationId);
+    const { data: cashRows, error: cashErr } = await (isOmera()?recoveryReadAll('books_cash_entries',organizationId):cloud.client.from('books_cash_entries').select('*').eq('organization_id', organizationId));
     if (!cashErr && cashRows) {
       cashRows.forEach(row => {
         const lid = row.local_id || row.id;
