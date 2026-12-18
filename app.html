@@ -5285,7 +5285,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
           <span class="mini">Accrued sales &amp; income</span>
         </div>
         <div class="card" data-pulse-go="books">
-          <small>Expenses (period)</small>
+          <small>Total P&amp;L expenses (period)</small>
           <b id="pulseExpenses">—</b>
           <span class="mini">P&amp;L expense ledgers</span>
         </div>
@@ -13282,7 +13282,7 @@ function pulseMonthlyPlSeries(n) {
   const months = Math.max(3, Math.min(12, n || 6));
   const series = [];
   const now = new Date();
-  const coaAll = typeof getCoa === 'function' ? getCoa() : [];
+  const coaAll = typeof getCoaAll === 'function' ? getCoaAll() : [];
   const scope=booksStatementScope(db.journals||[]);
   if(!scope.ready) throw new Error('Unresolved reporting currency');
   for (let i = months - 1; i >= 0; i--) {
@@ -13516,7 +13516,7 @@ function pulseView() {
     const range=booksDateRange();
     const scope=booksStatementScope((db.journals||[]).filter(j=>!range.to||booksDateOnly(j.date||j.entry_date)<=range.to));
     if(!scope.ready) throw new Error('Unresolved journal currency: '+scope.excluded.length+' journal(s)');
-    const coaAll=getCoa();
+    const coaAll=getCoaAll();
     const act=periodActivity(scope.rows.filter(j=>journalInDateRange(j,range)));
     const bal=accountBalances(range.to,scope.rows);
     ({revenue,expenses,profit}=pulsePlTotals(act,coaAll));
@@ -13680,7 +13680,7 @@ function pulseView() {
     if(pulseError) lines.push('<div>Financial metrics unavailable. Review journal currency and reporting settings.</div>');
     else {
     lines.push('<div style="margin-bottom:8px"><b style="color:var(--text)">Books</b> · Cash ' + money(cashEq) +
-      ' · Profit ' + money(profit) + ' · Revenue ' + money(revenue) + ' · Expenses ' + money(Math.max(0, expenses)) + '</div>');
+      ' · Profit ' + money(profit) + ' · Revenue ' + money(revenue) + ' · Expenses ' + plMoney(expenses) + '</div>');
     if (arBal > 0.001) {
       lines.push('<div>Customers owe <b>' + money(arBal) + '</b>' +
         (out > 0.001 ? ' (invoices outstanding ' + money(out) + ')' : '') + '.</div>');
@@ -29673,7 +29673,7 @@ function booksDateOnly(val) {
 
 function journalInDateRange(j, range) {
   if (!range) return true;
-  const d = booksDateOnly(j && j.date);
+  const d = booksDateOnly(j && (j.date || j.entry_date));
   // Undated journals: include only when no lower bound (All time); otherwise skip
   if (!d) return !(range.from);
   const from = range.from ? booksDateOnly(range.from) : null;
@@ -29797,7 +29797,7 @@ function accountBalances(asOfCut, reportJournals) {
   getCoa().forEach(a => { balances[a.id] = 0; });
   const cut = asOfCut ? booksDateOnly(asOfCut) : null;
   (reportJournals || db.journals).forEach(j => {
-    const jd = booksDateOnly(j.date);
+    const jd = booksDateOnly(j.date || j.entry_date);
     if (cut && jd && jd > cut) return;
     (j.lines || []).forEach(l => {
       balances[l.accountId] = (balances[l.accountId] || 0) + (Number(l.debit) || 0) - (Number(l.credit) || 0);
@@ -30204,13 +30204,14 @@ function renderBooksPnl(target) {
   if (!scope.ready) { booksFunctionalReportReady(el, journalsInPeriod()); if(!target)booksStatementControls(el,scope,()=>renderBooksPnl()); return; }
   const fmt = n => money(n, scope.currency);
   const act = periodActivity(scope.rows.filter(j=>journalInDateRange(j,booksDateRange())));
-  const plAccounts = getCoa().filter(a => a.statement === 'pl' || a.type === 'income' || a.type === 'expense');
+  const plAccounts = getCoaAll().filter(a => a.statement === 'pl' || a.type === 'income' || a.type === 'expense');
   // Group by fsLine
   const groups = {};
   plAccounts.forEach(a => {
     const key = a.fsLine || (a.type === 'income' ? 'revenue' : 'operating_expense');
     if (!groups[key]) groups[key] = { key, label: fsLineLabel(key), meta: FS_LINES[key] || {}, lines: [], total: 0 };
-    const net = accountPeriodNet(a.id, act);
+    const r = act[a.id] || {};
+    const net = ['income','liability','equity'].includes(a.type) ? (r.credit||0)-(r.debit||0) : (r.debit||0)-(r.credit||0);
     if (Math.abs(net) < 0.001) return;
     groups[key].lines.push({ ...a, net });
     groups[key].total += net;
@@ -36043,13 +36044,17 @@ function booksView() {
   } catch {}
 
   const rep = db.profile.reporting || 'USD';
-  const act = periodActivity();
-  const coaAll = getCoa();
-  const revenue = coaAll.filter(a => a.type === 'income' || a.fsLine === 'revenue' || a.fsLine === 'other_income')
-    .reduce((n, a) => n + ((act[a.id]?.credit || 0) - (act[a.id]?.debit || 0)), 0);
-  // Full P&L expenses: every expense-type / FS expense line (not drawings)
-  const expenseAccounts = coaAll.filter(a => isPlExpenseAccount(a));
-  const expenses = expenseAccounts.reduce((n, a) => n + expensePeriodAmount(a.id, act), 0);
+  const rawAct = periodActivity();
+  const plScope = booksStatementScope(journalsInPeriod());
+  const act = plScope.ready ? periodActivity(plScope.rows) : {};
+  const coaAll = getCoaAll();
+  const totals = plScope.ready ? pulsePlTotals(act, coaAll) : {revenue:NaN,expenses:NaN,profit:NaN};
+  const {revenue,expenses} = totals;
+  const plMoney = n => plScope.ready && Number.isFinite(n) ? money(n,plScope.currency) : 'Unavailable';
+  const expenseAccounts = coaAll.filter(a => {
+    const key=a.fsLine||(a.type==='income'?'revenue':'operating_expense');
+    return (a.statement==='pl'||a.type==='income'||a.type==='expense') && key!=='revenue' && key!=='other_income' && FS_LINES[key]?.section!=='income';
+  });
   const bal = accountBalances(null);
   let arCtrl = '1100', apCtrl = '2000', taxOutId = '2100', taxInId = '1200';
   try { arCtrl = getArControlId(); } catch (_) {}
@@ -36063,12 +36068,12 @@ function booksView() {
   const elNet = document.getElementById('booksNetProfit');
   const elAR = document.getElementById('booksAR');
   if (elRev) {
-    elRev.textContent = money(revenue);
+    elRev.textContent = plMoney(revenue);
     elRev.style.color = revenue < 0 ? 'var(--red-text)' : '';
   }
-  if (elExp) elExp.textContent = money(Math.max(0, expenses));
+  if (elExp) elExp.textContent = plMoney(expenses);
   if (elNet) {
-    elNet.textContent = money(revenue - expenses);
+    elNet.textContent = plMoney(totals.profit);
     elNet.style.color = (revenue - expenses) >= 0 ? '' : 'var(--red-text)';
   }
   if (elAR) elAR.textContent = money(Math.max(0, ar));
@@ -36099,7 +36104,7 @@ function booksView() {
     name: a.name,
     fs: a.fsLine || 'operating_expense',
     total: expensePeriodAmount(a.id, act)
-  })).filter(r => r.total > 0.001).sort((a, b) => b.total - a.total);
+  })).filter(r => Math.abs(r.total) > 0.001).sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
 
   // Group by FS line for summary chips
   const byFs = {};
@@ -36112,7 +36117,7 @@ function booksView() {
     const chips = Object.keys(byFs).sort().map(k =>
       '<span style="display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);font-size:12px">' +
       '<span style="color:var(--muted)">' + (typeof fsLineLabel === 'function' ? fsLineLabel(k) : k) + '</span>' +
-      '<b>' + money(byFs[k]) + '</b></span>'
+      '<b>' + plMoney(byFs[k]) + '</b></span>'
     ).join('');
     sumEl.innerHTML = (chips
       ? '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:4px">' + chips + '</div>'
@@ -36125,12 +36130,12 @@ function booksView() {
     if (!expRows.length) {
       byCat.innerHTML = '<p class="section-sub" style="margin:0">No expense ledger activity in this period. Bank outflows may still sit under inventory, drawings, AP, or assets — see below.</p>';
     } else {
-      const max = Math.max(1, ...expRows.map(r => r.total));
+      const max = Math.max(1, ...expRows.map(r => Math.abs(r.total)));
       byCat.innerHTML = expRows.map(r =>
         `<div class="barrow" style="margin-bottom:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
           <button type="button" class="button small" data-gl-drill="${r.id}" style="min-width:160px;justify-content:flex-start;padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer;font-size:12px;text-align:left">${r.id} · ${String(r.name).replace(/</g, '')}</button>
-          <div class="track" style="flex:1;min-width:80px"><div class="fill b" style="width:${(r.total / max) * 100}%"></div></div>
-          <b class="right" style="font-size:12px;font-variant-numeric:tabular-nums">${money(r.total)}</b>
+          <div class="track" style="flex:1;min-width:80px"><div class="fill b" style="width:${(Math.abs(r.total) / max) * 100}%"></div></div>
+          <b class="right" style="font-size:12px;font-variant-numeric:tabular-nums">${plMoney(r.total)}</b>
         </div>`
       ).join('');
       byCat.querySelectorAll('[data-gl-drill]').forEach(btn => {
@@ -36146,8 +36151,8 @@ function booksView() {
       if (isPlExpenseAccount(a)) return;
       if (isCashEquivalentAccount(a)) return;
       if (a.type === 'income') return;
-      const deb = (act[a.id]?.debit || 0);
-      const cred = (act[a.id]?.credit || 0);
+      const deb = (rawAct[a.id]?.debit || 0);
+      const cred = (rawAct[a.id]?.credit || 0);
       // Money that left via non-expense: drawings (equity debit), inventory/asset debits, AP debits (paying bills), loan payments
       let amt = 0;
       let label = a.name;
