@@ -12117,6 +12117,10 @@ function switchTo(v) {
   try {
     if (v !== 'chat' && typeof chatStopRealtime === 'function') chatStopRealtime();
   } catch (_) {}
+  if (v === 'practice') {
+    if (!cloud.user || !cloud.organizationId || !cloud.hydrated) { toast('Wait for workspace loading'); return; }
+    location.href = 'practice.html?org=' + encodeURIComponent(cloud.organizationId); return;
+  }
   try { applyRoleGates(); } catch (_) {}
   if (document.querySelector('.view.active')?.id !== v) { const main = document.querySelector('.app > .main'); if(main) main.scrollTop = 0; }
   document.querySelectorAll('.view').forEach(x => {
