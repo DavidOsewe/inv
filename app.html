@@ -10778,7 +10778,7 @@ function roleGateMessage(permission) {
     'inventory.view': 'You cannot open Inventory with this role',
     'approvals.view': 'You cannot open Approvals with this role',
     'supply_chain.view': 'You cannot open Supply chain with this role',
-    'practice.view': 'Only managers and owners can open Practice'
+    'practice.view': 'Your organization access does not permit Practice'
 
   };
   return map[permission] || 'You do not have permission for this action';
@@ -15082,7 +15082,7 @@ const ROLE_PERMISSIONS = {
     'purchases.create',
     'expenses.request', // submit + track status — never posts journals
         'pos.sell', 'invoices.write',
-    'inventory.view', 'approvals.view', 'supply_chain.view', 'fleet.view' // read-only Fleet; no ledger posting
+    'inventory.view', 'approvals.view', 'supply_chain.view', 'practice.view', 'fleet.view' // read-only Fleet; no ledger posting
   ]
 };
 
