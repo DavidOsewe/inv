@@ -15756,11 +15756,12 @@ function expenseLevelsForAmount(amount, currency) {
 /** Cached org members for named-approver pickers (filled by loadTeamPanel). */
 let approvalDirectoryFlight = null;
 let approvalDirectoryState = null;
+let approvalDirectoryGeneration = 0;
 function approvalDirectoryScope() {
   return cloud?.user?.id && cloud.organizationId ? cloud.user.id + ':' + cloud.organizationId : '';
 }
-function cacheApprovalDirectory(members, org, uid) {
-  if (!org || !uid || cloud.organizationId !== org || cloud.user?.id !== uid) return false;
+function cacheApprovalDirectory(members, org, uid, generation=approvalDirectoryGeneration) {
+  if (generation!==approvalDirectoryGeneration || !workspaceVerified(uid,org) || !workspaceCacheCurrent()) return false;
   const prev = db.teamMembersCacheStamp === approvalDirectoryScope() ? (db.teamMembersCache || []) : [];
   const rt = (db.profile && db.profile.memberReportsTo) || {};
   const rows = (members || []).map(m => ({
@@ -15780,14 +15781,14 @@ async function refreshApprovalDirectory(force=false) {
   if (!scope || !client) return false;
   if (!force && approvalDirectoryState?.scope===scope && Date.now()-approvalDirectoryState.at<60000) return false;
   if (approvalDirectoryFlight?.scope===scope) return approvalDirectoryFlight.promise;
-  const flight={scope,promise:null}; approvalDirectoryFlight=flight;
+  const flight={scope,promise:null,generation:approvalDirectoryGeneration}; approvalDirectoryFlight=flight;
   flight.promise=(async()=>{
     const {data,error}=await client.rpc('list_organization_team',{p_organization_id:org});
     if(error) throw error;
-    if(client!==cloud.client || scope!==approvalDirectoryScope()) return false;
+    if(client!==cloud.client || scope!==approvalDirectoryScope() || approvalDirectoryFlight!==flight || flight.generation!==approvalDirectoryGeneration) return false;
     const payload=typeof data==='string'?JSON.parse(data):data;
     if(!Array.isArray(payload?.members)) return false;
-    return cacheApprovalDirectory(payload.members,org,uid);
+    return cacheApprovalDirectory(payload.members,org,uid,flight.generation);
   })().catch(e=>{console.warn('approval directory',e.message||e);return false;}).finally(()=>{if(approvalDirectoryFlight===flight)approvalDirectoryFlight=null;});
   return flight.promise;
 }
@@ -34255,20 +34256,21 @@ function orgMembersCapMessage() {
 function adminIsAuthError(e) { return /does not exist|could not find|PGRST202|schema cache|function/i.test(String((e && e.message) || e || '')); }
 async function adminLoadTeam() {
   const request = { members: [], invites: [], loaded: false, error: '', orgId: '', accessChecked:false }; _adminTeam = request; const tab = _adminTab;
-  if (!(cloud && cloud.client && cloud.user)) { request.error = 'Team management needs a signed-in workspace.'; request.loaded = true; return; }
+  if (!(cloud && cloud.client && cloud.user)) { request.error = 'Team management needs a signed-in workspace.'; request.loaded = true; return request; }
   try {
-    const orgId = await ensureCloudOrganization(), uid=cloud.user?.id, client=cloud.client;
+    const orgId = await ensureCloudOrganization(), uid=cloud.user?.id, client=cloud.client, generation=approvalDirectoryGeneration;
     const { data, error } = await client.rpc('list_organization_team', { p_organization_id: orgId });
-    if(cloud.organizationId!==orgId||cloud.user?.id!==uid||cloud.client!==client)throw Error('Workspace changed');
+    if(cloud.organizationId!==orgId||cloud.user?.id!==uid||cloud.client!==client||generation!==approvalDirectoryGeneration||_adminTeam!==request)throw Error('Team request superseded');
     if (error) throw error;
     const payload = typeof data === 'string' ? JSON.parse(data) : data;
     request.members = (payload && payload.members) || []; request.invites = (payload && payload.invites) || []; request.orgId = orgId;
     if(orgId!==cloud.organizationId)throw Error('Workspace changed');
-    cacheApprovalDirectory(request.members,orgId,cloud.user?.id);
+    cacheApprovalDirectory(request.members,orgId,uid,generation);
     db.teamMembersCount = request.members.length; db.teamInvitesPending = request.invites.length;
     if (tab==='permissions') { const r=await cloud.client.from('invoice_access_profiles').select('user_id,permissions,location_ids').eq('organization_id',orgId); const l=await cloud.client.from('locations').select('id,name').eq('organization_id',orgId); if(orgId!==cloud.organizationId)throw Error('Workspace changed'); request.accessChecked=true; const ready=await cloud.client.rpc('invoice_admin_access_ready',{p_org:orgId}); request.accessError=r.error?.message||l.error?.message||ready.error?.message||(ready.data!==true?'Access enforcement is not installed or verified.':''); request.profiles=r.data||[]; request.locations=l.data||[]; }
   } catch (e) { request.error = (e && e.message) || 'Could not load the team'; }
   request.loaded = true;
+  return request;
 }
 async function adminSetRole(userId, role) {
   try {
@@ -34372,20 +34374,54 @@ async function adminSaveMemberAccess(id) {
  try { const ready=await cloud.client.rpc('invoice_admin_access_ready',{p_org:org}); if(ready.error||ready.data!==true||org!==cloud.organizationId)throw Error('Access enforcement unavailable'); const {error}=await cloud.client.rpc('invoice_admin_save_access',payload); if(error)throw error; if(org!==cloud.organizationId)return; await adminLoadTeam(); if(_adminTeam.error||_adminTeam.accessError||_adminTeam.orgId!==org)throw Error('Write returned but reload failed'); const saved=(_adminTeam.profiles||[]).find(x=>x.user_id===id), member=_adminTeam.members.find(x=>x.user_id===id); if(!saved||!equalSet(saved.permissions,payload.p_permissions)||!equalSet(saved.location_ids,payload.p_locations)||member?.access_status!==payload.p_status)throw Error('Saved access differs from requested configuration'); toast('Access saved and verified'); adminRender(); } catch(e){toast('Access not confirmed: '+e.message);} finally {if(button.isConnected)button.disabled=!!_adminTeam.accessError||org!==cloud.organizationId;}
 
 }
+let adminIdentitySaveFlight=null;
 async function adminSaveMemberIdentity(id, button) {
   const T=_adminTeam, client=cloud?.client, org=cloud?.organizationId, uid=cloud?.user?.id;
-  if(!client||!org||!uid||T.orgId!==org||currentOrgRole()!=='owner'||!can('team.manage'))return toast('Owner and current workspace required');
-  const row=button.closest('tr');if(!row||button.disabled||!T.members.some(m=>m.user_id===id))return;
-  const job_title=row.querySelector('[data-job-title]').value.trim().slice(0,120)||null;
-  const department=row.querySelector('[data-department]').value.trim().slice(0,120)||null;
-  button.disabled=true;
+  const isCurrent=()=>client===cloud.client&&workspaceVerified(uid,org)&&workspaceCacheCurrent()&&cloud.hydrated;
+  if(!client||!org||!uid||!isCurrent()||!T.loaded||T.error||T.orgId!==org||currentOrgRole()!=='owner'||!can('team.manage'))
+    return toast('Owner and verified workspace required');
+  const member=T.members.find(m=>m.user_id===id&&m.access_status==='active');
+  const row=button.closest('tr'), titleInput=row?.querySelector('[data-job-title]'), departmentInput=row?.querySelector('[data-department]');
+  if(!member||!titleInput||!departmentInput||button.disabled)return;
+  if(adminIdentitySaveFlight)return toast('Another identity save is in progress');
+  const job_title=titleInput.value.trim()||null, department=departmentInput.value.trim()||null;
+  if((job_title?.length||0)>120||(department?.length||0)>120)return toast('Job title and department must each be at most 120 characters');
+  const flight={client,org,uid,id};adminIdentitySaveFlight=flight;
+  button.disabled=true;titleInput.disabled=true;departmentInput.disabled=true;button.textContent='Saving…';
+  let acknowledged=false;
   try{
-    const {data,error}=await client.from('organization_members').update({job_title,department}).eq('organization_id',org).eq('user_id',id).select('user_id,job_title,department').single();
+    const {data,error}=await client.rpc('invoice_admin_save_member_identity_v1',{
+      p_organization_id:org,p_user_id:id,p_job_title:job_title,p_department:department
+    });
     if(error)throw error;
-    if(client!==cloud.client||org!==cloud.organizationId||uid!==cloud.user?.id)return;
-    if(data?.user_id!==id||data.job_title!==job_title||data.department!==department)throw Error('Identity change not confirmed');
-    await adminLoadTeam();adminRender();toast('Job title and department saved');
-  }catch(e){toast('Identity not saved: '+(e.message||e));}finally{if(button.isConnected)button.disabled=false;}
+    if(!isCurrent())return;
+    const saved=typeof data==='string'?JSON.parse(data):data;
+    if(saved?.organization_id!==org||saved.user_id!==id||saved.job_title!==job_title||saved.department!==department)
+      throw Error('Database confirmation did not match the requested membership');
+    acknowledged=true;
+    // A stale request started before the server write must not overwrite this identity.
+    approvalDirectoryGeneration++;approvalDirectoryFlight=null;approvalDirectoryState=null;
+    Object.assign(member,{job_title,department});
+    cacheApprovalDirectory(T.members,org,uid);
+    const summary=row.querySelector('[data-identity-summary]');
+    if(summary)summary.textContent=(job_title||'Job title not set')+(department?' · '+department:'');
+    // Read the membership again through the shared approvals/team RPC.
+    const request=await adminLoadTeam();
+    if(!isCurrent())return;
+    const fresh=request?.members?.find(m=>m.user_id===id);
+    if(!request||request.error||request.orgId!==org||!fresh||fresh.job_title!==job_title||fresh.department!==department)
+      throw Error('Team directory read-back was not confirmed');
+    toast('Job title and department saved and verified');
+  }catch(e){
+    if(!isCurrent())return;
+    if(acknowledged)toast('Identity saved in Supabase, but directory refresh was not confirmed. Reopen People to verify.');
+    else if(e?.code==='PGRST202'||/Could not find the function.*invoice_admin_save_member_identity_v1/i.test(String(e?.message||'')))
+      toast('Identity save is unavailable until the team identity RPC is installed in Supabase.');
+    else toast('Identity save not confirmed: '+(e?.message||'Try again'));
+  }finally{
+    if(adminIdentitySaveFlight===flight)adminIdentitySaveFlight=null;
+    if(button.isConnected){button.disabled=false;titleInput.disabled=false;departmentInput.disabled=false;button.textContent='Save identity';}
+  }
 }
 function adminRender() {
   const body = document.getElementById('adminBody'); if (!body) return;
@@ -34400,7 +34436,7 @@ function adminRender() {
       const owners = T.members.filter(m => String(m.role).toLowerCase() === 'owner').length, cap = orgLimit('maxMembers');
       h += '<div class="insight" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-end"><div><h3 style="margin:0">People</h3><p class="section-sub" style="margin:4px 0 0">' + T.members.length + ' member(s)' + (T.invites.length ? ' · ' + T.invites.length + ' pending invite(s)' : '') + (cap ? ' · limit ' + cap : '') + '. Owners manage team, billing and apps; managers approve and run operations; members submit work.</p></div></div>' + (cap ? adminUsageBar(T.members.length + T.invites.length, cap) : '') +
         '<div style="overflow-x:auto;max-width:100%;margin-top:10px"><table class="table"><thead><tr><th>Person</th><th>Role</th><th></th></tr></thead><tbody>' +
-        T.members.map(m => { const isMe = m.user_id === myId, role = String(m.role || 'member').toLowerCase(); return '<tr><td><b>' + esc(m.name || m.full_name || m.email || 'Member') + '</b>' + (isMe ? ' ' + adminBadge('You', 'none') : '') + '<div style="font-size:12px;color:var(--muted)">' + esc(m.job_title || 'Job title not set') + (m.department?' · '+esc(m.department):'') + '</div><div style="font-size:11px;color:var(--muted)">' + esc(m.email || '') + '</div>' + (currentOrgRole()==='owner' ? '<details style="margin-top:6px"><summary> edit identity</summary><div class="field" style="margin:6px 0"><label>Job title</label><input data-job-title maxlength="120" value="'+esc(m.job_title||'')+'"></div><div class="field" style="margin:6px 0"><label>Department</label><input data-department maxlength="120" value="'+esc(m.department||'')+'"></div><button type="button" class="button small" data-ad="save-identity" data-id="'+esc(m.user_id)+'">Save identity</button></details>' : '') + '</td><td><select data-ad-role="' + esc(m.user_id) + '"' + ((isMe && owners <= 1) ? ' disabled title="The last owner cannot be changed"' : '') + '>' + ['owner', 'manager', 'member'].map(r => '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>' + roleLabel[r] + '</option>').join('') + '</select></td><td>' + (isMe ? '' : '<button type="button" class="button small" data-ad="remove" data-id="' + esc(m.user_id) + '" style="color:#991b1b">Remove</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+        T.members.map(m => { const isMe = m.user_id === myId, role = String(m.role || 'member').toLowerCase(); return '<tr><td><b>' + esc(m.name || m.full_name || m.email || 'Member') + '</b>' + (isMe ? ' ' + adminBadge('You', 'none') : '') + '<div data-identity-summary style="font-size:12px;color:var(--muted)">' + esc(m.job_title || 'Job title not set') + (m.department?' · '+esc(m.department):'') + '</div><div style="font-size:11px;color:var(--muted)">' + esc(m.email || '') + '</div>' + (currentOrgRole()==='owner' && m.access_status==='active' ? '<details style="margin-top:6px"><summary> edit identity</summary><div class="field" style="margin:6px 0"><label>Job title</label><input data-job-title maxlength="120" value="'+esc(m.job_title||'')+'"></div><div class="field" style="margin:6px 0"><label>Department</label><input data-department maxlength="120" value="'+esc(m.department||'')+'"></div><button type="button" class="button small" data-ad="save-identity" data-id="'+esc(m.user_id)+'">Save identity</button></details>' : '') + '</td><td><select data-ad-role="' + esc(m.user_id) + '"' + ((isMe && owners <= 1) ? ' disabled title="The last owner cannot be changed"' : '') + '>' + ['owner', 'manager', 'member'].map(r => '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>' + roleLabel[r] + '</option>').join('') + '</select></td><td>' + (isMe ? '' : '<button type="button" class="button small" data-ad="remove" data-id="' + esc(m.user_id) + '" style="color:#991b1b">Remove</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
       h += '<div class="insight" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Invite someone</h3><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div class="field" style="margin:0;flex:1;min-width:200px"><label>Email</label><input id="adminInviteEmail" type="email" placeholder="colleague@company.com"></div><div class="field" style="margin:0"><label>Role</label><select id="adminInviteRole"><option value="member">Member</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div><button type="button" class="button primary" data-ad="invite" style="min-height:40px">Send invite</button></div></div>';
       h += '<div class="insight"><h3 style="margin:0 0 8px">Pending invites</h3>' + (T.invites.length ? '<div style="overflow-x:auto"><table class="table"><thead><tr><th>Email</th><th>Role</th><th></th></tr></thead><tbody>' + T.invites.map(i => '<tr><td>' + esc(i.email) + '</td><td>' + esc(roleLabel[String(i.role || 'member').toLowerCase()] || i.role || 'Member') + '</td><td>' + (i.token ? '<button type="button" class="button small" data-ad="copyinvite" data-id="' + esc(i.token) + '">Copy link</button> ' : '') + '<button type="button" class="button small" data-ad="revoke" data-id="' + esc(i.id) + '" style="color:#991b1b">Revoke</button></td></tr>').join('') + '</tbody></table></div>' : '<p class="section-sub" style="margin:0">No pending invites.</p>') + '</div>';
     }
@@ -47279,18 +47315,18 @@ async function loadTeamPanel() {
       if (lead) lead.textContent = 'Pro lets you invite colleagues to the same business — shared invoices and clients.';
       return;
     }
-    const organizationId = await ensureCloudOrganization(), uid=cloud.user?.id, client=cloud.client;
+    const organizationId = await ensureCloudOrganization(), uid=cloud.user?.id, client=cloud.client, generation=approvalDirectoryGeneration;
     const { data, error } = await client.rpc('list_organization_team', {
       p_organization_id: organizationId
     });
     if (error) throw error;
-    if(cloud.organizationId!==organizationId||cloud.user?.id!==uid||cloud.client!==client) return;
+    if(cloud.organizationId!==organizationId||cloud.user?.id!==uid||cloud.client!==client||generation!==approvalDirectoryGeneration) return;
     const payload = typeof data === 'string' ? JSON.parse(data) : data;
     const members = payload?.members || [];
     const invites = payload?.invites || [];
     try { db.teamInvitesPending = invites.length; } catch (_) {}
     // Cache names and titles by account/workspace without using emails as display names.
-    cacheApprovalDirectory(members,organizationId,cloud.user?.id);
+    cacheApprovalDirectory(members,organizationId,uid,generation);
 
     const myId = cloud.user?.id;
     const myMembership = members.find(m => m.user_id === myId);
