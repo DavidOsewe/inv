@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html data-id-brand-surface="utility" lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -39,12 +39,38 @@ h1{margin:4px 0;font-size:29px}.sub{color:var(--m);margin:0}
 @media(max-width:900px){.cards{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:560px){.top{display:block}.actions{margin-top:12px}.actions .btn{flex:1}.cards{grid-template-columns:1fr 1fr}}
 </style>
+
+<link rel="preload" href="/assets/brand/lora-regular.ttf" as="font" type="font/ttf" crossorigin>
+<script src="/assets/js/brand-links.js"></script>
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+<style id="id-wordmark-style">@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;vertical-align:baseline;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif!important;font-style:normal!important;font-size:var(--id-wordmark-size, 26px)!important;font-weight:700!important;letter-spacing:-.045em!important;line-height:1!important;color:var(--id-ink,#172a45)!important;text-decoration:none!important;text-transform:none!important}
+.id-wordmark>.id-wordmark-ending{font-family:inherit!important;font-size:inherit!important;font-weight:400!important;font-style:normal!important;letter-spacing:inherit!important;line-height:inherit!important;color:inherit!important;text-transform:none!important}
+.id-wordmark--small{--id-wordmark-size:13px}
+.id-wordmark-credit{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;color:var(--id-muted,#43556a)}
+.id-wordmark-credit .id-wordmark{--id-wordmark-size:13px}
+.id-wordmark-utility{margin:0 0 24px}
+#appSide.compact .id-wordmark{display:none!important}
+#appSide.compact .logo::after{font-family:"ID Wordmark",Jost,Arial,sans-serif!important;font-weight:700!important;color:var(--id-ink,#172a45)!important;letter-spacing:-.045em!important}
+#appSide.compact .logo{border-color:var(--id-rule,#c9d2df)!important;background:var(--id-panel,#fff)!important}
+#appSide:not(.compact) .logo .id-wordmark{--id-wordmark-size:26px}
+#appSide .side-note .id-wordmark{--id-wordmark-size:15px}
+.business-onboarding-wall .onboard-brand .id-wordmark{--id-wordmark-size:29px}
+html[data-id-brand-surface="practice"] aside h2 .id-wordmark{--id-wordmark-size:26px;color:var(--id-ink,#fff)!important}
+html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:146px}
+html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:24px}
+html[data-id-brand-surface="pos"] .id-pos-label{font-family:"ID Jost",Jost,Arial,sans-serif!important;font-weight:600;font-size:14px;color:var(--id-muted,#43556a);letter-spacing:0}
+html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29px}
+@media(max-width:860px){html[data-id-brand-surface="pos"] .topbar{flex-wrap:wrap}html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{gap:8px;min-width:144px}html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:21px}}
+@media print{.id-wordmark{color:#172a45!important}.id-wordmark-credit{color:#43556a!important}}
+</style>
 </head>
 <body>
 <div class="wrap">
 <div class="top">
 <div>
-<div class="brand">invoice<em>dey</em></div>
+<div class="brand"><span class="id-wordmark" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></div>
 <h1>Growth Intelligence</h1>
 <p class="sub">Acquisition → referral → activation → retention → revenue.</p>
 </div>
@@ -121,7 +147,7 @@ async function load(){
 
   const {data:{session}}=await sb.auth.getSession();
   if(!session){
-    $('status').innerHTML='Please sign in first. <a href="/index.html">Open login →</a>';
+    $('status').innerHTML='Please sign in first. <a href="/signup.html?mode=login">Sign in →</a>';
     return;
   }
 
@@ -221,5 +247,29 @@ document.querySelectorAll('.range button').forEach(b=>b.onclick=()=>{
 $('refresh').onclick=load;
 load();
 </script>
+
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+
+<style id="id-wordmark-override">
+.id-wordmark{display:inline-block;white-space:nowrap;vertical-align:baseline;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif!important;font-style:normal!important;font-size:var(--id-wordmark-size, 26px)!important;font-weight:700!important;letter-spacing:-.045em!important;line-height:1!important;color:var(--id-ink,#172a45)!important;text-decoration:none!important;text-transform:none!important}
+.id-wordmark>.id-wordmark-ending{font-family:inherit!important;font-size:inherit!important;font-weight:400!important;font-style:normal!important;letter-spacing:inherit!important;line-height:inherit!important;color:inherit!important;text-transform:none!important}
+.id-wordmark--small{--id-wordmark-size:13px}
+.id-wordmark-credit{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;color:var(--id-muted,#43556a)}
+.id-wordmark-credit .id-wordmark{--id-wordmark-size:13px}
+.id-wordmark-utility{margin:0 0 24px}
+#appSide.compact .id-wordmark{display:none!important}
+#appSide.compact .logo::after{font-family:"ID Wordmark",Jost,Arial,sans-serif!important;font-weight:700!important;color:var(--id-ink,#172a45)!important;letter-spacing:-.045em!important}
+#appSide.compact .logo{border-color:var(--id-rule,#c9d2df)!important;background:var(--id-panel,#fff)!important}
+#appSide:not(.compact) .logo .id-wordmark{--id-wordmark-size:26px}
+#appSide .side-note .id-wordmark{--id-wordmark-size:15px}
+.business-onboarding-wall .onboard-brand .id-wordmark{--id-wordmark-size:29px}
+html[data-id-brand-surface="practice"] aside h2 .id-wordmark{--id-wordmark-size:26px;color:var(--id-ink,#fff)!important}
+html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:146px}
+html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:24px}
+html[data-id-brand-surface="pos"] .id-pos-label{font-family:"ID Jost",Jost,Arial,sans-serif!important;font-weight:600;font-size:14px;color:var(--id-muted,#43556a);letter-spacing:0}
+html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29px}
+@media(max-width:860px){html[data-id-brand-surface="pos"] .topbar{flex-wrap:wrap}html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{gap:8px;min-width:144px}html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:21px}}
+@media print{.id-wordmark{color:#172a45!important}.id-wordmark-credit{color:#43556a!important}}
+</style>
 </body>
 </html>

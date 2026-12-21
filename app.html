@@ -1,11 +1,11 @@
 
 
 <!doctype html>
-<html lang="en">
+<html data-id-brand-surface="workspace" lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>invoicedey — App</title>
+<title>InvoiceDey — Business workspace</title>
 <style>
 /* =========================================================
    DESIGN TOKENS
@@ -561,10 +561,7 @@ input:focus:not(:focus-visible) {
   height: min(420px, 55vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 70% 80% at 15% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%),
-    radial-gradient(ellipse 50% 60% at 85% 10%, color-mix(in srgb, #a78bfa 18%, transparent), transparent 55%),
-    radial-gradient(ellipse 40% 50% at 50% 30%, color-mix(in srgb, #38bdf8 10%, transparent), transparent 50%);
+  background:transparent;
   opacity: 0.9;
 }
 #dashboard.view.active > * { position: relative; z-index: 1; }
@@ -792,8 +789,7 @@ input:focus:not(:focus-visible) {
 .eco-tile {
   appearance: none;
   border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--panel, #fff) 92%, transparent) 0%, var(--card, var(--panel, #fff)) 100%);
+  background:var(--panel, #ffffff);
   border-radius: 20px;
   padding: 14px 12px 12px;
   text-align: center;
@@ -853,9 +849,7 @@ input:focus:not(:focus-visible) {
   justify-content: center;
   font-size: 26px;
   line-height: 1;
-  background: linear-gradient(145deg,
-    color-mix(in srgb, var(--eco-tone, var(--accent)) 28%, #fff),
-    color-mix(in srgb, var(--eco-tone, var(--accent)) 12%, var(--card, #f8fafc)));
+  background:var(--panel, #ffffff);
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--eco-tone, var(--accent)) 22%, transparent),
     0 6px 14px color-mix(in srgb, var(--eco-tone, var(--accent)) 18%, transparent);
@@ -865,9 +859,7 @@ input:focus:not(:focus-visible) {
   transform: scale(1.06);
 }
 [data-theme="dark"] .eco-tile-icon {
-  background: linear-gradient(145deg,
-    color-mix(in srgb, var(--eco-tone, var(--accent)) 40%, #1e293b),
-    color-mix(in srgb, var(--eco-tone, var(--accent)) 18%, #0f172a));
+  background:var(--panel, #ffffff);
 }
 .eco-tile-name {
   font-size: 14px;
@@ -938,9 +930,7 @@ input:focus:not(:focus-visible) {
   height: min(320px, 42vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 20% 0%, color-mix(in srgb, #8b5cf6 20%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 90% 15%, color-mix(in srgb, #3b82f6 14%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #pulse.view.active > * { position: relative; z-index: 1; }
@@ -968,7 +958,7 @@ input:focus:not(:focus-visible) {
   border-radius: 14px;
   padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 96%, transparent), var(--panel));
+  background:var(--panel, #ffffff);
   box-shadow:
     0 1px 2px color-mix(in srgb, var(--text) 4%, transparent),
     0 6px 16px color-mix(in srgb, var(--text) 3%, transparent);
@@ -1078,9 +1068,7 @@ input:focus:not(:focus-visible) {
   height: min(260px, 36vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #f59e0b 20%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 88% 12%, color-mix(in srgb, #fbbf24 12%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #approvals.view.active > * { position: relative; z-index: 1; }
@@ -1367,9 +1355,7 @@ body:has(.modalback.show) .notif-panel {
   height: min(300px, 40vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #3b82f6 22%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 88% 12%, color-mix(in srgb, #0ea5e9 14%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #invoices.view.active > * { position: relative; z-index: 1; }
@@ -1404,7 +1390,7 @@ body:has(.modalback.show) .notif-panel {
 .inv-summary-pill {
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--panel) 96%, transparent), var(--panel));
+  background:var(--panel, #ffffff);
   padding: 14px 16px;
   box-shadow: 0 6px 18px color-mix(in srgb, var(--text) 3%, transparent);
 }
@@ -1499,9 +1485,7 @@ body:has(.modalback.show) .notif-panel {
   height: min(300px, 40vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 14% 0%, color-mix(in srgb, #0ea5e9 22%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 90% 10%, color-mix(in srgb, #3b82f6 12%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #clients.view.active > * { position: relative; z-index: 1; }
@@ -1550,9 +1534,7 @@ body:has(.modalback.show) .notif-panel {
   height: min(280px, 38vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #6366f1 22%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 88% 10%, color-mix(in srgb, #8b5cf6 14%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #books.view.active > * { position: relative; z-index: 1; }
@@ -1620,9 +1602,7 @@ body:has(.modalback.show) .notif-panel {
   height: min(280px, 38vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #14b8a6 22%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 90% 10%, color-mix(in srgb, #22c55e 12%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #inventory.view.active > * { position: relative; z-index: 1; }
@@ -1685,14 +1665,10 @@ body:has(.modalback.show) .notif-panel {
   opacity: 0.85;
 }
 #receipts.view.active::before {
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #f97316 20%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 88% 12%, color-mix(in srgb, #f59e0b 12%, transparent), transparent 55%);
+  background:transparent;
 }
 #recurring.view.active::before {
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #06b6d4 20%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 88% 12%, color-mix(in srgb, #0ea5e9 12%, transparent), transparent 55%);
+  background:transparent;
 }
 #receipts.view.active > *,
 #recurring.view.active > * { position: relative; z-index: 1; }
@@ -1744,9 +1720,7 @@ body:has(.modalback.show) .notif-panel {
   height: min(240px, 32vh);
   pointer-events: none;
   z-index: 0;
-  background:
-    radial-gradient(ellipse 65% 80% at 12% 0%, color-mix(in srgb, #ec4899 18%, transparent), transparent 60%),
-    radial-gradient(ellipse 45% 55% at 88% 10%, color-mix(in srgb, #a78bfa 12%, transparent), transparent 55%);
+  background:transparent;
   opacity: 0.85;
 }
 #chat.view.active > * { position: relative; z-index: 1; }
@@ -2059,7 +2033,7 @@ body:has(.modalback.show) .notif-panel {
   display: grid;
   place-items: center;
   border-radius: 12px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--blue) 18%, transparent), color-mix(in srgb, var(--blue) 8%, transparent));
+  background:var(--panel, #ffffff);
   border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent);
   letter-spacing: 0;
   position: relative;
@@ -5064,7 +5038,7 @@ body:has(.modalback.show) .notif-panel {
 
 #approvalDetailModal .tr-review{width:min(1100px,96vw);max-width:1100px;max-height:92vh;padding:0;display:flex;flex-direction:column;overflow:hidden;border-radius:16px}#approvalDetailModal [hidden]{display:none!important}#approvalDetailModal .tr-review-foot:empty{display:none}#approvalDetailModal .tr-steps{overflow-x:auto}#approvalDetailModal .tr-step{min-width:72px}#approvalDetailModal .tr-panel{min-width:0}#approvalDetailModal .tr-route{overflow-wrap:anywhere}
 </style>
-<link rel="stylesheet" href="/assets/css/brand-system.css">
+
 
 <style id="invoicedey-ux-upgrade">
 /* UX upgrade — presentation only; original behavior remains intact. */
@@ -5115,11 +5089,37 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 <style>#admin .access-roster,#admin .access-editor{background:var(--panel);border:1px solid var(--line-strong);box-shadow:0 1px 3px rgba(15,23,42,.06)}#admin .access-layout{grid-template-columns:minmax(210px,260px) minmax(0,1fr)}#admin .access-matrix{border:1px solid var(--line-strong);border-radius:8px;overflow:hidden}#admin .access-matrix thead{background:var(--panel-2)}#admin .access-matrix td,#admin .access-matrix th{border-bottom:1px solid var(--line-strong);padding:10px 14px}#admin .access-editor h4{margin:20px 0 10px}#admin .access-notice{background:var(--panel);border-color:var(--line-strong);border-left:4px solid #b7791f}#admin .access-person.selected{background:var(--blue-soft);border-color:var(--blue)}#admin .access-editor footer{background:var(--panel-2);padding:12px;border-radius:6px} @media(max-width:760px){#admin .access-layout{grid-template-columns:1fr}}</style><style>#admin .access-roster{padding:12px;background:#f8fafc;border:1px solid #cbd5e1}#admin .access-person{display:block;width:100%;text-align:left;padding:12px;margin:4px 0;border:1px solid transparent;border-radius:7px}#admin .access-person.selected{background:#e8f0ff;border-color:#7b9dd8;color:#173b76}#admin .access-editor{padding:20px;border:1px solid #cbd5e1}#admin .access-matrix{width:100%;border-collapse:collapse;border:1px solid #cbd5e1}#admin .access-matrix th,#admin .access-matrix td{padding:12px;border-bottom:1px solid #dbe2ea}#admin .access-matrix thead{background:#eef2f7;color:#334155}#admin .access-matrix td{text-align:center}#admin .access-editor footer{border-top:1px solid #cbd5e1;padding-top:16px;margin-top:20px}#admin .access-notice{padding:14px;border:1px solid #d6b36a;border-radius:8px;background:#fff8e8;color:#704b12}</style><style>.business-onboarding-wall{position:fixed;inset:0;margin:auto;width:min(520px,calc(100% - 32px));max-height:90vh;overflow:auto;padding:36px;border:1px solid #dce3ed;border-radius:16px;background:#fff;color:#172b45;box-shadow:0 20px 80px #101d3630;font:15px/1.55 system-ui,sans-serif}.business-onboarding-wall::backdrop{background:#edf1f7;opacity:1}.business-onboarding-wall .onboard-brand{font-size:24px;font-weight:800;letter-spacing:-1px;color:#245ac5;margin-bottom:28px}.business-onboarding-wall .onboard-step{font-size:11px;font-weight:700;letter-spacing:.12em;color:#52647b}.business-onboarding-wall h1{font-size:29px;line-height:1.2;margin:10px 0}.business-onboarding-wall p{color:#52647b}.business-onboarding-wall label{display:block;font-weight:650;margin:18px 0 6px}.business-onboarding-wall input{width:100%;height:44px;border:1px solid #b9c5d5;border-radius:7px;padding:0 12px;font:inherit;color:#172b45;background:#fff}.business-onboarding-wall small{display:block;color:#52647b;margin-top:6px}.business-onboarding-wall button{width:100%;padding:12px;border:0;border-radius:7px;background:#245ac5;color:#fff;font:inherit;font-weight:650;cursor:pointer}.business-onboarding-wall button:disabled{opacity:.6}.business-onboarding-wall .onboard-exit{background:transparent;color:#52647b;margin-top:8px}.business-onboarding-wall .onboard-error{color:#b42318;font-size:13px}</style>
 <style id="stable-launcher">#dashboard .eco-tile,#dashboard .eco-tile:hover,#dashboard .eco-tile:active,#dashboard .eco-tile .eco-tile-icon,#dashboard .eco-tile:hover .eco-tile-icon{animation:none!important;transform:none!important;transition:background-color .15s,border-color .15s,box-shadow .15s!important}</style>
 <style>.bp-card[hidden]{display:none!important}.bp-card{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid var(--line);background:var(--panel-2);border-radius:12px;padding:16px;margin:12px 0 18px}.bp-card p{font-size:13px;color:var(--muted);margin:5px 0}.bp-card small{color:var(--muted)}.bp-card progress{display:block;width:100%;height:8px;margin:12px 0;accent-color:#2467e3}.business-onboarding-wall{max-height:90vh;overflow:auto}@media(max-width:550px){.bp-card{align-items:stretch;flex-direction:column}}</style><meta name="invoicedey-build" content="normal-restore-v2">
+
+<link rel="preload" href="/assets/brand/lora-regular.ttf" as="font" type="font/ttf" crossorigin>
+<script src="/assets/js/brand-links.js"></script>
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+<style id="id-wordmark-style">@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,d09GRgABAAAAAAbUABAAAAAACEQAA7XDAAAAAAAAAAAAAAAAAAAAAAAAAABHREVGAAAF2AAAABYAAAAWABEACUdQT1MAAAXwAAAAbQAAAKosMSTHR1NVQgAABmAAAAAvAAAAMBZ9KIVPUy8yAAAB4AAAAEYAAABgO+h2n1NUQVQAAAaQAAAAQQAAAEjngcwzY21hcAAAAkwAAABDAAAAVAECAdRnYXNwAAAF0AAAAAgAAAAIAAAAEGdseWYAAAKsAAACCAAAAn7u9EYsaGVhZAAAAWwAAAA2AAAANhVRRxpoaGVhAAABpAAAACAAAAAkCYYDGWhtdHgAAAIoAAAAIgAAACIO+gEdbG9jYQAAApgAAAAUAAAAFALlA4NtYXhwAAABxAAAABsAAAAgABkAs25hbWUAAAS0AAABBwAAAeItlEz0cG9zdAAABbwAAAATAAAAIP+fADJwcmVwAAACkAAAAAcAAAAHaAaMhQABAAAAA7XDbC9dfV8PPPUAAwPoAAAAANOBIXkAAAAA3WEsU/+R/qIFxAQGAAAABgACAAAAAAAAeJxjYGRgYNH718nAwPr8/8R/C1iPMABFUAAHAKGfBqd4nGNgZGBg4GRoAWJdBhYGEA8BmBgYARL6AM0AeJxjYGFSYpzAwMrAwNTFFMHAwOANoRnjGIwYRRhQASMyJ7NEi4HhAEMyQyWL3r9OBgYWPcZymBrGM0x7gJQCAxMAuC8KMQAAAfQAAAHeAB4COgAjAgMAIwEEAEsCDQBLAiIAIwG4AAAAAAAAeJxjYGBgYmBgYAZiESDJCKZZGByANA8DB1COhSGVIZMhn6GMofL/f6BoMpCXB+H9n/d/9v/p/yf+7wfrgwMA5MIQzQC4Af+FsASNAAAAAAAAMABqAKYAwwDmARcBKQE/eJyFkTFoE2EUx9+7s4nEYghJ7iK0Jndfe0kuTXNN7hJ61guxlya5c7hQrDSLFAsWc0EQxM2hmw4Ozo6ODk5ScdK5qw5SQRCKm4s42YvvLsXV5eN98N7///7vBwhXp7/xNX6GPMBjvdls1AVBNBSFybFYNiMIjXqzZVzmmKwoD8q96nJHS+R2a5t+u+1v1nZzCa2zXO2VTzVXFRVxfyFv+VvdiZVf2BeKYsUBHhjp/+LnqUoDA+ikGimc6TYNfeYjnvtmM7FYaISvvKBmHVjmztrajknFsNJXmb2yYjO1X+Hn/5De2RfHN03fccemOXYNR1EcI3oBMPL8RplKALdp/+JM1rC4c5d4S8pK+j//MOeZM1nqXOnXajdkZJ3VoinF+ELwFp+ivmfb99ZbdxPXzLJaLt1sGoOivFGOZ+dWbS4ZH9xf3/D7Pf86cOACwDvuA1yCJMB2JgxJHmQhUmpXEsRCQRSkpMc9E6To9ynQ8TjcmCbxI22cmV0oGoobLCyj2+BD79ag2hU9b9FgWh1zwQ+Ut/dKap8UcrK+aAL5h7mnpJKMaP7nyowI2uN2e2wTzSGxJY6z95QIWpPulm8RTSKruprmVIgmAky/4hGtPAcwTKcZz5+cjA4P8ThI4c/gPXYh6lmKei5SFsaLPEvzDTwaPZde3HnzZES9Ly/gQfAo+P4X2I2O6XicdZBNSgNBEIW/NqPxD9dBoswyivEXFMwqutKFhCBxPWqYtMQZmSSLXMGjuMwJPJCH8E1Pj4OCNEW9evXqdVcDG7xTwwRrwIeiwIZVVQVeYouFxzUO+PQ4oMGXx8tsm8DjFRpmt8AGNs25x/XKxzTFX3m8w7q545qUN+ZkWGJGTAk55dhFyL2YofKtVBPX60mZ8iL2ydVdZsojcZkUIS3nMZXnhEuOdGI554oZjxxqKuVVrCXhWS65a6Ze7malGItrC8/lMJSuvHnvB/XFx5oYE2nyTJ4XnOi1HXfPvnKpbP/RVlv85geq8tdb9RN1K8//nB5Ulf91o4jEW+3Qd9tFJN+7S0W+AHicY2BmAIP/cxiMGLAAACqDAdEAAAEAAf//AA8AAQAAAAwAAAAAAAAAAgABAAEACAABAAB4nGNgZGBg4GJQYTBiYHJx8wlh4MtJLMlj4GNgAYoz/P/PAJJnzE4tymPgALHAmIWBCUxzAGkDsEoHhjAgDdYD1PUbSn9kgAMwWw6ohw2ImRlYgTQ7UD8j1BSIyQxgOWaoKCNUlAkiCgAm4g5AAAAAeJxjYGRgYOBi0GHQY2B2cfMJYRBJL0rNZpDLSSzJY5BjYAHKMvz/zwAHAKx/Bz0AeJxjYGRgZOBgYGJgYBABkyoMTOXpGSWMQGZmSWIOowxQngUoxwwUYGJkZ5wApPYA2cxAcSZGWQYQACoGANSEBWUAAAA=) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,d09GRgABAAAAAAbcABAAAAAACCgAA7XDAAAAAAAAAAAAAAAAAAAAAAAAAABHREVGAAAF5AAAABYAAAAWABEACUdQT1MAAAX8AAAAbQAAAKosMSTHR1NVQgAABmwAAAAvAAAAMBZ9KIVPUy8yAAAB4AAAAEYAAABgPRR2uVNUQVQAAAacAAAAPgAAAETl7cw1Y21hcAAAAkwAAABDAAAAVAECAdRnYXNwAAAF3AAAAAgAAAAIAAAAEGdseWYAAAKsAAACFwAAAoBqg9dRaGVhZAAAAWwAAAA2AAAANhZmRyBoaGVhAAABpAAAACAAAAAkCpoED2htdHgAAAIoAAAAJAAAACQSQwDfbG9jYQAAApgAAAAUAAAAFALoA4ZtYXhwAAABxAAAABsAAAAgABkAs25hbWUAAATEAAABAgAAAcoqUEpecG9zdAAABcgAAAATAAAAIP+fADJwcmVwAAACkAAAAAcAAAAHaAaMhQABAAAAA7XDcX4/TV8PPPUAAwPoAAAAANOBIXkAAAAA3WEsU/9c/pMHDQQbAAEABgACAAAAAAAAeJxjYGRgYNH718nAwK7yP+ZfBDsvA1AEBXACAHaxBLV4nGNgZGBg4GRoAWJdBhYGEA8BmBgYARL6AM0AeJxjYGGKYdrDwMrAwNTFFMHAwOANoRnjGIwYRRhQASMyJ7NEi4FhAUMyQyWL3r9OBgYWPcZymBrGM0AzGRgUGJgA2SEKeAAAAfQAAAHuAB4CaQAgAj0AIAEUADICPwA7Ak4AIAIP//0CCf/3eJxjYGBgYmBgYAZiESDJCKZZGByANA8DB1COhSGVIZMhn6GMofL/f6BoMpCXB+H9n/d/9v/p/yf+7wfrgwMA5MIQzQC4Af+FsASNAAAAAAAAMABqAKcAxADnARgBKgFAeJyFkd9r01AUx89NWCNrae2aJnFLb9PmNitzjWtzk/6wbooNtOssg4lY8HGIrkX0YXTFP8BXcYqFISKIf4T4Loy++KLgo8jwVZD5YhNv2vksXC7n4Zzv5/s9BxBg/xR9QJ8hDTCgjmOVJEm2DUPPhkJJUZKsklO2o5yeNYz3WjVzgRaiSpNuDV13uEWbSvSipWaq2knW0c5j6XlcrvdazX5dThxKOI5t4EHzT7lLfIRVCdABrsWtOJrpOjadceQzblIMhQIQGr2c/NzYrdS6lHZrld2N17iEF4uaVlxkBR/584uPTL7e6FVq/c12r1bZ6xA7pdq5nK2mbAA0ZaosUx7AZf6XZ7L2OndGEcqZZMah//hBTpS7/Zg8iVfz+pqCZDO7lJeEOeJ9R2+52oPt7f31q/vzjUYG43R9xbyClVUsJAXzppAMb94rMx+t/mUADkoA8I07hjDEAHbEICajMIjMcpcoyVlWjtDYM25ITJOQQuGTR9E48ByM8+gLiLMdTYcEWw/K6XbQ3VedW5YrjkYiUUgaKd4PlN+5s2K4TEFZMsTVgB8kN5lKbHrP/+xZaxy02wPXHbTbB40jvIZTxRR7rDhhN6z3m63gbxGqqpQQS1UtQP7EP+YWmOU5gOsI6cIyj8Jo/s39PTSeeBzn+6znt0+mPedYFp2XeT3BW9zC0WHnxbuPD0do7D1F6JHX9fy/Af+MqwB4nGWQsU4CQRRFzwgaBGwojZitiJKgqIkkWqmVVIYYrBEJjIFds0DBL/gplJZ8jd/gF3h3dpYtyGbyzty5786bBSp8U8AUD4G1VsqGknYp74l/PBdosPFcpMav532O+fN8QM1UUzZQNaeej/IccyK96blO2dzyRMQXK2IsYyYsCLim7VbAq5SRaleuuTt7kTPiU+rQ7R9Yqk6kxXIEnLmMhTLn3HGpb6zkxLHknQt1RcykWkI+lJKkxjpL0qwcU2kt8UoJI/mym8+39Kg6Ve+N0jpcac57d0NTNfO0tq588kzpKzeZ1WofSs9zdrvf5M3+y7PWQKrVrD33igHhP8HZQOMAAHicY2BmAIP/cxiMGLAAACqDAdEAAAEAAf//AA8AAQAAAAwAAAAAAAAAAgABAAEACAABAAB4nGNgZGBg4GJQYTBiYHJx8wlh4MtJLMlj4GNgAYoz/P/PAJJnzE4tymPgALHAmIWBCUxzAGkDsEoHhjAgDdYD1PUbSn9kgAMwWw6ohw2ImRlYgTQ7UD8j1BSIyQxgOWaoKCNUlAkiCgAm4g5AAAAAeJxjYGRgYOBi0GHQY2B2cfMJYRBJL0rNZpDLSSzJY5BjYAHKMvz/zwAHAKx/Bz0AeJxjYGRgZOBgYGJgYBABkyoMTOXpGSWMQGZmSWIOowxQnoVBgAEkwMDIy7QHSDEDeUyMsgxgIQYGALdeBNIAAA==) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;vertical-align:baseline;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif!important;font-style:normal!important;font-size:var(--id-wordmark-size, 26px)!important;font-weight:700!important;letter-spacing:-.045em!important;line-height:1!important;color:var(--id-ink,#172a45)!important;text-decoration:none!important;text-transform:none!important}
+.id-wordmark>.id-wordmark-ending{font-family:inherit!important;font-size:inherit!important;font-weight:400!important;font-style:normal!important;letter-spacing:inherit!important;line-height:inherit!important;color:inherit!important;text-transform:none!important}
+.id-wordmark--small{--id-wordmark-size:13px}
+.id-wordmark-credit{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;color:var(--id-muted,#43556a)}
+.id-wordmark-credit .id-wordmark{--id-wordmark-size:13px}
+.id-wordmark-utility{margin:0 0 24px}
+#appSide.compact .id-wordmark{display:none!important}
+#appSide.compact .logo::after{font-family:"ID Wordmark",Jost,Arial,sans-serif!important;font-weight:700!important;color:var(--id-ink,#172a45)!important;letter-spacing:-.045em!important}
+#appSide.compact .logo{border-color:var(--id-rule,#c9d2df)!important;background:var(--id-panel,#fff)!important}
+#appSide:not(.compact) .logo .id-wordmark{--id-wordmark-size:26px}
+#appSide .side-note .id-wordmark{--id-wordmark-size:15px}
+.business-onboarding-wall .onboard-brand .id-wordmark{--id-wordmark-size:29px}
+html[data-id-brand-surface="practice"] aside h2 .id-wordmark{--id-wordmark-size:26px;color:var(--id-ink,#fff)!important}
+html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:146px}
+html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:24px}
+html[data-id-brand-surface="pos"] .id-pos-label{font-family:"ID Jost",Jost,Arial,sans-serif!important;font-weight:600;font-size:14px;color:var(--id-muted,#43556a);letter-spacing:0}
+html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29px}
+@media(max-width:860px){html[data-id-brand-surface="pos"] .topbar{flex-wrap:wrap}html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{gap:8px;min-width:144px}html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:21px}}
+@media print{.id-wordmark{color:#172a45!important}.id-wordmark-credit{color:#43556a!important}}
+</style>
 </head>
 <body>
 <div class="app">
   <aside class="side" id="appSide" title="Invoicedey">
-    <div class="logo" title="Invoicedey">invoice<em>dey</em></div>
+    <div class="logo" title="InvoiceDey"><span class="id-wordmark" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></div>
     <button class="side-toggle" id="sideToggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar"><span aria-hidden="true">‹</span></button>
     <nav class="nav" aria-label="Primary">
       <div class="nav-group" role="group" aria-label="Home">
@@ -5141,7 +5141,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
     </nav>
     <div class="side-footer">
       <div class="side-note">
-        <b>invoicedey</b>
+        <b><span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></b>
         <div id="growthMeter"></div>
       </div>
       <button class="theme-toggle" id="themeToggle" type="button" title="Toggle color theme">
@@ -7310,7 +7310,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
             <div style="display:flex;gap:12px;align-items:flex-start">
               <img id="pLogo" style="width:44px;height:44px;object-fit:contain;display:none" alt="">
               <div>
-                <div class="pbrand" id="pBusiness">invoice<em>dey</em></div>
+                <div class="pbrand" id="pBusiness">Your Company</div>
                 <div id="pContact" style="white-space:pre-line;font-size:11px;margin-top:4px;color:var(--muted)"></div>
               </div>
             </div>
@@ -9072,7 +9072,7 @@ function showBusinessProfileWall() {
   return new Promise((resolve, reject) => {
     const wall = document.createElement('dialog');
     wall.className = 'business-onboarding-wall';
-    wall.innerHTML = `<div class="onboard-brand logo">invoice<em>dey</em></div><div class="onboard-step">BUSINESS SETUP · 1 OF 1</div><h1>Set up your business</h1><p>Give your workspace an identity. Your business name will appear on your documents and reports.</p><form><label for="onboardName">Business name</label><input id="onboardName" required maxlength="160" autocomplete="organization" placeholder="Registered or trading name"><label for="onboardEmail">Business email</label><input id="onboardEmail" type="email" required maxlength="254" autocomplete="email"><label for="onboardPhone">Business phone</label><input id="onboardPhone" type="tel" required maxlength="40" autocomplete="tel"><label for="onboardAddress">Business address</label><input id="onboardAddress" required maxlength="400" autocomplete="street-address"><label for="onboardCurrency">Reporting currency</label><input id="onboardCurrency" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="NGN, USD, GBP…" list="onboardCurrencies"><datalist id="onboardCurrencies"><option value="NGN"><option value="USD"><option value="GBP"><option value="EUR"><option value="GHS"><option value="KES"><option value="ZAR"><option value="CAD"><option value="AED"></datalist><small>Choose the currency used for your primary financial records.</small><p role="alert" class="onboard-error"></p><button type="submit">Create business workspace</button><button type="button" class="onboard-exit">Sign out</button></form>`;
+    wall.innerHTML = `<div class="onboard-brand logo"><span class="id-wordmark" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></div><div class="onboard-step">BUSINESS SETUP · 1 OF 1</div><h1>Set up your business</h1><p>Give your workspace an identity. Your business name will appear on your documents and reports.</p><form><label for="onboardName">Business name</label><input id="onboardName" required maxlength="160" autocomplete="organization" placeholder="Registered or trading name"><label for="onboardEmail">Business email</label><input id="onboardEmail" type="email" required maxlength="254" autocomplete="email"><label for="onboardPhone">Business phone</label><input id="onboardPhone" type="tel" required maxlength="40" autocomplete="tel"><label for="onboardAddress">Business address</label><input id="onboardAddress" required maxlength="400" autocomplete="street-address"><label for="onboardCurrency">Reporting currency</label><input id="onboardCurrency" required maxlength="3" pattern="[A-Za-z]{3}" placeholder="NGN, USD, GBP…" list="onboardCurrencies"><datalist id="onboardCurrencies"><option value="NGN"><option value="USD"><option value="GBP"><option value="EUR"><option value="GHS"><option value="KES"><option value="ZAR"><option value="CAD"><option value="AED"></datalist><small>Choose the currency used for your primary financial records.</small><p role="alert" class="onboard-error"></p><button type="submit">Create business workspace</button><button type="button" class="onboard-exit">Sign out</button></form>`;
     wall.querySelector('#onboardEmail').value = cloud.user.email || '';
     document.body.append(wall); wall.showModal();
     wall.addEventListener('cancel', e => e.preventDefault());
@@ -9598,12 +9598,14 @@ function withAttribution(url) {
 }
 
 function referralLink(code = cloud?.referralCode || localStorage.getItem('invoicedey-my-referral-code') || '') {
+  if (window.InvoiceDeyBrand?.acquisition) return window.InvoiceDeyBrand.acquisition({ref:String(code||'').trim().toUpperCase(),utm_source:'referral',utm_medium:'referral_link'});
   // Prefer signup page so referred users land on account creation
   const base = new URL('signup.html', window.location.origin + window.location.pathname.replace(/[^/]*$/, ''));
   // Fallback if path resolution is odd
   try {
     const u = new URL('signup.html', window.location.href);
     if (code) u.searchParams.set('ref', String(code).trim().toUpperCase());
+    u.searchParams.set('mode','register');
     u.searchParams.set('utm_source', 'referral');
     u.searchParams.set('utm_medium', 'referral_link');
     return u.toString();
@@ -12924,7 +12926,8 @@ function shareMoneyPlain(amount, currency) {
 
 function publicInvoiceUrl(invoice) {
   if (!invoice || !invoice.publicShareToken || invoice.publicShareEnabled === false) return '';
-  const origin = (window.location && window.location.origin) ? window.location.origin : 'https://useinvoicedey.com';
+  if(window.InvoiceDeyBrand?.publicDocument) return window.InvoiceDeyBrand.publicDocument('invoice',invoice.publicShareToken);
+  const origin = (window.location && window.location.origin) ? window.location.origin : 'https://inv-pukka1.vercel.app';
   return origin.replace(/\/$/, '') + '/invoice.html?token=' + encodeURIComponent(invoice.publicShareToken);
 }
 
@@ -13554,7 +13557,7 @@ function renderEcosystemHome() {
       const canManage = canManageApps();
       const installedCount = all.length;
       const barMarkup =
-        '<p class="eco-home-label" style="margin:0">Your apps · ' + installedCount + ' available</p>' +
+        '<p class="eco-home-label" style="margin:0">Your apps (' + installedCount + ' available)</p>' +
         (canManage
           ? '<button type="button" class="manage-apps-link" id="btnManageApps">Manage apps <span aria-hidden="true">→</span></button>'
           : '');
@@ -19166,9 +19169,9 @@ function buildTransferPrintBody(t, opts) {
           '<img src="' + ds.dataUrl + '" alt="driver signature" style="max-width:100%;height:64px;object-fit:contain;border:1px solid #e5e7eb;border-radius:6px;background:#fff"/></div>');
       } else {
         blocks.push('<div><div style="font-weight:700;margin-bottom:20px">Driver</div>' +
-          '<div style="border-bottom:1px solid #9ca3af;margin-bottom:14px;padding-bottom:4px">Name: </div>' +
-          '<div style="border-bottom:1px solid #9ca3af;margin-bottom:14px;padding-bottom:4px">Phone: </div>' +
-          '<div style="border-bottom:1px solid #9ca3af;padding-bottom:4px">Sign / date: </div></div>');
+          '<div style="border-bottom:1px solid #52647b;margin-bottom:14px;padding-bottom:4px">Name: </div>' +
+          '<div style="border-bottom:1px solid #52647b;margin-bottom:14px;padding-bottom:4px">Phone: </div>' +
+          '<div style="border-bottom:1px solid #52647b;padding-bottom:4px">Sign / date: </div></div>');
       }
     }
     if (opts.showReceiverSign) {
@@ -19179,9 +19182,9 @@ function buildTransferPrintBody(t, opts) {
           '<img src="' + rs.dataUrl + '" alt="receiver signature" style="max-width:100%;height:64px;object-fit:contain;border:1px solid #e5e7eb;border-radius:6px;background:#fff"/></div>');
       } else {
         blocks.push('<div><div style="font-weight:700;margin-bottom:20px">Received at destination</div>' +
-          '<div style="border-bottom:1px solid #9ca3af;margin-bottom:14px;padding-bottom:4px">Name: </div>' +
-          '<div style="border-bottom:1px solid #9ca3af;margin-bottom:14px;padding-bottom:4px">Sign / date: </div>' +
-          '<div style="border-bottom:1px solid #9ca3af;padding-bottom:4px">Qty OK? Y / N · Variance: </div></div>');
+          '<div style="border-bottom:1px solid #52647b;margin-bottom:14px;padding-bottom:4px">Name: </div>' +
+          '<div style="border-bottom:1px solid #52647b;margin-bottom:14px;padding-bottom:4px">Sign / date: </div>' +
+          '<div style="border-bottom:1px solid #52647b;padding-bottom:4px">Qty OK? Y / N · Variance: </div></div>');
       }
     }
     const cols = blocks.length === 2 ? '1fr 1fr' : '1fr';
@@ -19190,18 +19193,18 @@ function buildTransferPrintBody(t, opts) {
   }
 
   const footer = opts.showFooter
-    ? '<p style="margin-top:24px;font-size:11px;color:#9ca3af">Generated with InvoiceDay · ' +
+    ? '<p style="margin-top:24px;font-size:11px;color:#52647b">Generated with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span> — ' +
       new Date().toISOString().slice(0, 16).replace('T', ' ') + '</p>'
     : '';
 
   return (
-    '<div style="max-width:720px;margin:0 auto;font-family:system-ui,sans-serif;color:#111;font-size:' + font + '">' +
+    '<div style="max-width:720px;margin:0 auto;font-family:ID Jost, Arial, sans-serif;color:#172a45;font-size:' + font + '">' +
     '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px">' +
     '<div>' + headerLeft + '</div><div style="text-align:right">' + metaRight + '</div></div>' +
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:18px;font-size:' + font + '">' +
-    '<div style="padding:12px;border:1px solid #e5e7eb;border-radius:8px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:700">From</div>' +
+    '<div style="padding:12px;border:1px solid #e5e7eb;border-radius:8px"><div style="font-size:11px;color:#6b7280;text-transform:none;font-weight:700">From</div>' +
     '<div style="font-weight:700;margin-top:4px">' + (from?.name || '—') + '</div>' + fromAddr + '</div>' +
-    '<div style="padding:12px;border:1px solid #e5e7eb;border-radius:8px"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;font-weight:700">To</div>' +
+    '<div style="padding:12px;border:1px solid #e5e7eb;border-radius:8px"><div style="font-size:11px;color:#6b7280;text-transform:none;font-weight:700">To</div>' +
     '<div style="font-weight:700;margin-top:4px">' + (to?.name || '—') + '</div>' + toAddr + '</div></div>' +
     (opts.showNote && t.note ? '<p style="margin:0 0 14px"><b>Note:</b> ' + t.note + '</p>' : '') +
     '<table style="width:100%;border-collapse:collapse;font-size:' + font + '">' +
@@ -19644,6 +19647,7 @@ const PUBLIC_PO_LS_KEY = 'invoicedey-public-pos';
 function purchasePublicUrl(po) {
   const token = po && po.publicShareToken;
   if (!token) return '';
+  if(window.InvoiceDeyBrand?.publicDocument) return window.InvoiceDeyBrand.publicDocument('purchase',token);
   const origin = (typeof window !== 'undefined' && window.location && window.location.origin) || '';
   return origin + '/po.html?token=' + encodeURIComponent(token);
 }
@@ -19854,11 +19858,11 @@ function buildPurchaseOrderAuditHtml(po) {
       '</td><td style="text-align:right">' + escapeAuditHtml(formatPosMoney(qty * cost)) + '</td></tr>';
   }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><title>Purchase order ' + escapeAuditHtml(num) +
-    '</title><style>body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;padding:28px;max-width:720px;margin:0 auto}' +
-    'h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin:0 0 16px}' +
-    '.meta{color:#64748b;font-size:13px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}' +
-    'table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}th,td{border-bottom:1px solid #e2e8f0;padding:8px;text-align:left}' +
-    'th{font-size:11px;text-transform:uppercase;color:#64748b}.total{margin-top:16px;font-size:16px;font-weight:800;text-align:right}' +
+    '</title><style>' + (window.InvoiceDeyBrand?.printFontCss?.() || '') + "@font-face{font-family:\"ID Wordmark\";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n@font-face{font-family:\"ID Wordmark\";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n.id-wordmark{display:inline-block;white-space:nowrap;font-family:\"ID Wordmark\", \"ID Jost\", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}\n.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}\n" + 'body{font-family:ID Jost, Arial, sans-serif;color:#172a45;padding:28px;max-width:720px;margin:0 auto}' +
+    'h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;color:#43556a;text-transform:none;letter-spacing:0;margin:0 0 16px}' +
+    '.meta{color:#43556a;font-size:13px;margin:4px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}' +
+    'table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}th,td{border-bottom:1px solid #c9d2df;padding:8px;text-align:left}' +
+    'th{font-size:11px;text-transform:none;color:#43556a}.total{margin-top:16px;font-size:16px;font-weight:800;text-align:right}' +
     '@media print{body{padding:0}}</style></head><body>' +
     '<h2>Purchase order</h2><h1>' + escapeAuditHtml(num) + '</h1>' +
     '<div class="meta">Date: ' + escapeAuditHtml(po.order_date || '') +
@@ -19872,7 +19876,7 @@ function buildPurchaseOrderAuditHtml(po) {
     (rows || '<tr><td colspan="4">No lines</td></tr>') + '</tbody></table>' +
     '<div class="total">Total ' + escapeAuditHtml(formatPosMoney(po.total || 0)) + '</div>' +
     (po.note ? '<p class="meta" style="margin-top:16px">Note: ' + escapeAuditHtml(po.note) + '</p>' : '') +
-    '<p class="meta" style="margin-top:24px">Generated for audit · Invoicedey</p></body></html>';
+    '<p class="meta" style="margin-top:24px">Generated for audit with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></p></body></html>';
 }
 
 /** Formal HTML GRN for audit supporting documents. */
@@ -19885,10 +19889,10 @@ function buildGrnAuditHtml(po, receipt, index) {
     return '<tr><td>' + escapeAuditHtml(name) + '</td><td style="text-align:right">' + qty + '</td></tr>';
   }).join('');
   return '<!doctype html><html><head><meta charset="utf-8"><title>GRN ' + (index + 1) + ' · ' + escapeAuditHtml(num) +
-    '</title><style>body{font-family:system-ui,-apple-system,sans-serif;color:#0f172a;padding:28px;max-width:720px;margin:0 auto}' +
-    'h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.06em;margin:0 0 16px}' +
-    '.meta{color:#64748b;font-size:13px;margin:4px 0}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}' +
-    'th,td{border-bottom:1px solid #e2e8f0;padding:8px;text-align:left}th{font-size:11px;text-transform:uppercase;color:#64748b}' +
+    '</title><style>' + (window.InvoiceDeyBrand?.printFontCss?.() || '') + "@font-face{font-family:\"ID Wordmark\";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n@font-face{font-family:\"ID Wordmark\";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n.id-wordmark{display:inline-block;white-space:nowrap;font-family:\"ID Wordmark\", \"ID Jost\", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}\n.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}\n" + 'body{font-family:ID Jost, Arial, sans-serif;color:#172a45;padding:28px;max-width:720px;margin:0 auto}' +
+    'h1{font-size:20px;margin:0 0 4px}h2{font-size:13px;color:#43556a;text-transform:none;letter-spacing:0;margin:0 0 16px}' +
+    '.meta{color:#43556a;font-size:13px;margin:4px 0}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}' +
+    'th,td{border-bottom:1px solid #c9d2df;padding:8px;text-align:left}th{font-size:11px;text-transform:none;color:#43556a}' +
     '.total{margin-top:16px;font-weight:800}</style></head><body>' +
     '<h2>Goods received note</h2><h1>GRN ' + (index + 1) + ' · ' + escapeAuditHtml(num) + '</h1>' +
     '<div class="meta">Received: ' + escapeAuditHtml(String(receipt.received_at || '').replace('T', ' ').slice(0, 16)) + '</div>' +
@@ -19896,7 +19900,7 @@ function buildGrnAuditHtml(po, receipt, index) {
     (receipt.note ? '<div class="meta">Note: ' + escapeAuditHtml(receipt.note) + '</div>' : '') +
     '<table><thead><tr><th>Item</th><th style="text-align:right">Qty received</th></tr></thead><tbody>' +
     (lines || '<tr><td colspan="2">No lines</td></tr>') + '</tbody></table>' +
-    '<p class="meta" style="margin-top:24px">Generated for audit · Invoicedey</p></body></html>';
+    '<p class="meta" style="margin-top:24px">Generated for audit with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></p></body></html>';
 }
 
 /** Normalize invoice data URL (RPC/jsonb may wrap the string). */
@@ -20406,7 +20410,7 @@ async function sharePurchaseOrder(purchaseId, mode) {
         '</td><td style="text-align:right">' + escape(formatPosMoney(qty * cost)) + '</td></tr>';
     }).join('');
     w.document.write('<!doctype html><html><head><title>' + escape(po.purchase_number) +
-      '</title><style>body{font-family:system-ui,sans-serif;padding:24px;color:#111}h1{font-size:20px;margin:0 0 8px}' +
+      '</title><style>' + (window.InvoiceDeyBrand?.printFontCss?.() || '') + "@font-face{font-family:\"ID Wordmark\";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n@font-face{font-family:\"ID Wordmark\";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n.id-wordmark{display:inline-block;white-space:nowrap;font-family:\"ID Wordmark\", \"ID Jost\", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}\n.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}\n" + 'body{font-family:ID Jost,Arial,sans-serif;padding:24px;color:#172a45}h1{font-family:ID Lora,Georgia,serif;font-weight:400;font-size:20px;margin:0 0 8px}' +
       'table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;font-size:13px}' +
       '.meta{color:#64748b;font-size:13px}</style></head><body>');
     w.document.write('<h1>Purchase order ' + escape(po.purchase_number) + '</h1>');
@@ -29101,9 +29105,9 @@ function exportSalesSummaryPdf() {
   const w = window.open('', '_blank');
   if (!w) { toast('Allow pop-ups to download PDF'); return; }
   w.document.write('<!DOCTYPE html><html><head><title>Sales summary</title>' +
-    '<style>body{font-family:system-ui,sans-serif;padding:24px;color:#111}h1{font-size:18px;margin:0 0 4px}' +
+    '<style>' + (window.InvoiceDeyBrand?.printFontCss?.() || '') + "@font-face{font-family:\"ID Wordmark\";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n@font-face{font-family:\"ID Wordmark\";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format(\"woff\")}\n.id-wordmark{display:inline-block;white-space:nowrap;font-family:\"ID Wordmark\", \"ID Jost\", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}\n.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}\n" + 'body{font-family:ID Jost, Arial, sans-serif;padding:24px;color:#172a45}h1{font-size:18px;margin:0 0 4px}' +
     'table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}' +
-    'th{background:#f3f4f6}.muted{color:#666;font-size:12px}</style></head><body>' +
+    'th{background:#f3f4f6}.muted{color:#43556a;font-size:12px}</style></head><body>' +
     '<h1>Sales Summary Report</h1>' +
     '<div class="muted">' + String(org).replace(/</g, '') + ' · ' + periodBit + '</div>' +
     body +
@@ -29324,16 +29328,16 @@ function exportVatSummaryPdf() {
   body += '<table style="width:100%;border-collapse:collapse;margin-bottom:14px;font-size:13px">';
   body += '<tr><td style="padding:6px;border-bottom:1px solid #ddd">Output VAT (sales)</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:right;font-weight:700">' + fmt(data.outputNet) + '</td></tr>';
   body += '<tr><td style="padding:6px;border-bottom:1px solid #ddd">Input VAT (purchases)</td><td style="padding:6px;border-bottom:1px solid #ddd;text-align:right;font-weight:700">' + fmt(data.inputNet) + '</td></tr>';
-  body += '<tr><td style="padding:6px;border-bottom:1px solid #111;font-weight:700">' + (data.payable >= 0 ? 'Net VAT payable' : 'Net VAT recoverable') + '</td>';
-  body += '<td style="padding:6px;border-bottom:1px solid #111;text-align:right;font-weight:800">' + fmt(Math.abs(data.payable)) + '</td></tr></table>';
-  body += '<p style="font-size:12px;color:#555;margin:0 0 12px">Accounts: output ' + data.outId + ' · input ' + data.inId + ' · POS default rate ' + data.rate + '%</p>';
+  body += '<tr><td style="padding:6px;border-bottom:1px solid #172a45;font-weight:700">' + (data.payable >= 0 ? 'Net VAT payable' : 'Net VAT recoverable') + '</td>';
+  body += '<td style="padding:6px;border-bottom:1px solid #172a45;text-align:right;font-weight:800">' + fmt(Math.abs(data.payable)) + '</td></tr></table>';
+  body += '<p style="font-size:12px;color:#43556a;margin:0 0 12px">Accounts: output ' + data.outId + ' · input ' + data.inId + ' · POS default rate ' + data.rate + '%</p>';
   if (data.rows.length) {
     body += '<table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr>'
-      + '<th style="text-align:left;border-bottom:1px solid #111;padding:4px">Side</th>'
-      + '<th style="text-align:left;border-bottom:1px solid #111;padding:4px">Date</th>'
-      + '<th style="text-align:left;border-bottom:1px solid #111;padding:4px">Memo</th>'
-      + '<th style="text-align:right;border-bottom:1px solid #111;padding:4px">Debit</th>'
-      + '<th style="text-align:right;border-bottom:1px solid #111;padding:4px">Credit</th>'
+      + '<th style="text-align:left;border-bottom:1px solid #172a45;padding:4px">Side</th>'
+      + '<th style="text-align:left;border-bottom:1px solid #172a45;padding:4px">Date</th>'
+      + '<th style="text-align:left;border-bottom:1px solid #172a45;padding:4px">Memo</th>'
+      + '<th style="text-align:right;border-bottom:1px solid #172a45;padding:4px">Debit</th>'
+      + '<th style="text-align:right;border-bottom:1px solid #172a45;padding:4px">Credit</th>'
       + '</tr></thead><tbody>';
     data.rows.forEach(r => {
       body += '<tr>'
@@ -29346,28 +29350,34 @@ function exportVatSummaryPdf() {
     });
     body += '</tbody></table>';
   } else {
-    body += '<p style="font-size:13px;color:#555">No VAT movements in this period.</p>';
+    body += '<p style="font-size:13px;color:#43556a">No VAT movements in this period.</p>';
   }
   const generated = new Date().toLocaleString();
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>VAT summary</title>
 <style>
+${window.InvoiceDeyBrand?.printFontCss?.() || ''}
+@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}
+.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}
+
   @page { size: A4; margin: 14mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; padding: 16px; }
+  body { font-family:ID Jost, Arial, sans-serif; color: #172a45; background: #fff; margin: 0; padding: 16px; }
 </style></head><body>
-  <div style="display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px">
+  <div style="display:flex;justify-content:space-between;border-bottom:2px solid #172a45;padding-bottom:10px;margin-bottom:14px">
     <div>
       <div style="font-size:18px;font-weight:800">${String(data.biz).replace(/</g, '')}</div>
-      <div style="font-size:12px;color:#555">${String(db.profile && db.profile.address || '').replace(/</g, '')}</div>
+      <div style="font-size:12px;color:#43556a">${String(db.profile && db.profile.address || '').replace(/</g, '')}</div>
     </div>
     <div style="text-align:right">
       <div style="font-size:16px;font-weight:700">VAT summary</div>
-      <div style="font-size:12px;color:#555">Period: ${String(data.periodLabel).replace(/</g, '')}</div>
-      <div style="font-size:12px;color:#555">Currency: ${data.currency}</div>
-      <div style="font-size:11px;color:#777">Generated ${generated}</div>
+      <div style="font-size:12px;color:#43556a">Period: ${String(data.periodLabel).replace(/</g, '')}</div>
+      <div style="font-size:12px;color:#43556a">Currency: ${data.currency}</div>
+      <div style="font-size:11px;color:#52647b">Generated ${generated}</div>
     </div>
   </div>
   ${body}
-  <div style="margin-top:24px;font-size:10px;color:#888;border-top:1px solid #ddd;padding-top:8px">Prepared with invoicedey Books</div>
+  <div style="margin-top:24px;font-size:10px;color:#52647b;border-top:1px solid #ddd;padding-top:8px">Prepared with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span> Books</div>
 <script>window.onload=function(){setTimeout(function(){try{window.focus();window.print();}catch(e){}},250);};</` + `script>
 </body></html>`;
   try {
@@ -29827,7 +29837,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
       doc.setFont('helvetica', style || 'normal');
       doc.setFontSize(size || 10);
       if (color) doc.setTextColor(color[0], color[1], color[2]);
-      else doc.setTextColor(17, 17, 17);
+      else doc.setTextColor(23, 42, 69);
       const opts = align ? { align: align } : undefined;
       doc.text(String(txt == null ? '' : txt), x == null ? left : x, y, opts);
     };
@@ -29855,7 +29865,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
     put('Credit', 9, 'bold', null, colCre, 'right');
     put('Balance', 9, 'bold', null, colBal, 'right');
     y += 2;
-    doc.setDrawColor(17, 17, 17);
+    doc.setDrawColor(83, 100, 126);
     doc.setLineWidth(0.3);
     doc.line(left, y, right, y);
     y += 5;
@@ -29873,7 +29883,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
         const memoLines = doc.splitTextToSize(memoRaw, Math.max(18, colDeb - colMemo - 50));
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
-        doc.setTextColor(17, 17, 17);
+        doc.setTextColor(23, 42, 69);
         doc.text(String(j.date || '—'), colDate, y);
         doc.text(memoLines[0] || '—', colMemo, y);
         if (deb > 0.001) doc.text(fmt(deb,j.currency), colDeb, y, { align: 'right' });
@@ -29903,7 +29913,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
         ensureSpace(7);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(9);
-        doc.setTextColor(17, 17, 17);
+        doc.setTextColor(23, 42, 69);
         doc.text(String(d.label || '—').slice(0, 40), left, y);
         doc.text(String(d.date || '—'), left + 70, y);
         doc.text(fmt(d.amount,d.currency), right - 26, y, { align: 'right' });
@@ -29913,7 +29923,7 @@ async function exportPartyStatementPdf(partyType, partyId, partyName) {
 
     y += 8;
     ensureSpace(6);
-    put('Invoicedey · Party statement · ' + new Date().toLocaleString(), 8, 'normal', [136, 136, 136]);
+    put('InvoiceDey party statement — ' + new Date().toLocaleString(), 8, 'normal', [82, 100, 123]);
 
     doc.save(filename);
     toast('Statement PDF downloaded · ' + displayName);
@@ -34298,7 +34308,7 @@ async function adminInvite(email, role) {
     const { data, error } = await cloud.client.rpc('create_organization_invite', { p_organization_id: _adminTeam.orgId, p_email: email, p_role: role });
     if (error) throw error;
     const row = Array.isArray(data) ? data[0] : data; const token = row && row.token;
-    if (token) { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(token)); } catch (_) {} toast('Invite created — link copied'); } else toast('Invite created');
+    if (token) { try { await navigator.clipboard.writeText((window.InvoiceDeyBrand?.invite?.(token) || (window.location.origin + '/?invite=' + encodeURIComponent(token)))); } catch (_) {} toast('Invite created — link copied'); } else toast('Invite created');
     await sendTeamInviteEmail(row);
     try { appendBooksAudit('team.invite_created', 'invite', email, 'Invited ' + email + ' as ' + role, null, { email, role }, {}); } catch (_) {}
   } catch (e) { toast((e && e.message) || 'Could not create invite'); return false; }
@@ -34474,7 +34484,7 @@ async function adminView() {
       if(a==='select-access'){adminSelectedAccess=id;adminRender();return;} else if(a==='cancel-access'){adminRender();return;} else if (a === 'retry-policy') { await orgPolicyPush(); adminRender(); } else if (a === 'retry-access') { await adminLoadTeam(); adminRender(); } else if (a === 'save-access') { await adminSaveMemberAccess(id); } else if(a==='save-identity'){await adminSaveMemberIdentity(id,b);}
       else if (a === 'invite') { const em = document.getElementById('adminInviteEmail'), rl = document.getElementById('adminInviteRole'); await adminInvite((em && em.value || '').trim(), (rl && rl.value) || 'member'); }
       else if (a === 'revoke') await adminRevoke(id);
-      else if (a === 'copyinvite') { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(id)); } catch (_) {} toast('Invite link copied'); }
+      else if (a === 'copyinvite') { try { await navigator.clipboard.writeText((window.InvoiceDeyBrand?.invite?.(id) || (window.location.origin + '/?invite=' + encodeURIComponent(id)))); } catch (_) {} toast('Invite link copied'); }
       else if (a === 'remove') confirmAction('Remove this member?', 'They lose access to this business immediately. Their past work stays.', () => adminRemoveMember(id), { okLabel: 'Remove' });
       else if (a === 'install' || a === 'uninstall') { try { if (a === 'install') installApp(id); else uninstallApp(id); } catch (err) { toast(err.message || 'Could not change app'); } adminRender(); }
     });
@@ -34822,7 +34832,7 @@ function exportLedgerPdf(accountId) {
 
   let rowsHtml = '';
   if (!data.rows.length) {
-    rowsHtml = '<tr><td colspan="5" style="padding:10px;color:#666">No movements in this period.</td></tr>';
+    rowsHtml = '<tr><td colspan="5" style="padding:10px;color:#43556a">No movements in this period.</td></tr>';
   } else {
     data.rows.forEach(r => {
       rowsHtml += '<tr>' +
@@ -34837,35 +34847,41 @@ function exportLedgerPdf(accountId) {
 
   const body =
     (logo ? '<div style="margin-bottom:8px"><img src="' + logo + '" alt="" style="max-height:48px;max-width:160px"></div>' : '') +
-    '<div style="font-size:11px;color:#666;margin-bottom:4px">' + String(biz).replace(/</g, '') + ' · ' + currency + '</div>' +
+    '<div style="font-size:11px;color:#43556a;margin-bottom:4px">' + String(biz).replace(/</g, '') + ' · ' + currency + '</div>' +
     '<h1 style="font-size:18px;margin:0 0 4px">Account ledger</h1>' +
     '<div style="font-size:14px;font-weight:700;margin-bottom:4px">' +
       String(acc.id).replace(/</g, '') + ' · ' + String(acc.name || '').replace(/</g, '') +
     '</div>' +
-    '<div style="font-size:12px;color:#555;margin-bottom:12px">Period: ' + String(data.periodLabel).replace(/</g, '') +
+    '<div style="font-size:12px;color:#43556a;margin-bottom:12px">Period: ' + String(data.periodLabel).replace(/</g, '') +
       ' (' + rangeLabel + ') · Generated ' + new Date().toLocaleString() + '</div>' +
     '<div style="font-size:12px;margin-bottom:10px">Opening balance <b>' + money(data.opening, data.currency) + '</b></div>' +
     '<table style="width:100%;border-collapse:collapse;font-size:12px">' +
     '<thead><tr>' +
-    '<th style="text-align:left;border-bottom:2px solid #111;padding:6px">Date</th>' +
-    '<th style="text-align:left;border-bottom:2px solid #111;padding:6px">Memo</th>' +
-    '<th style="text-align:right;border-bottom:2px solid #111;padding:6px">Debit</th>' +
-    '<th style="text-align:right;border-bottom:2px solid #111;padding:6px">Credit</th>' +
-    '<th style="text-align:right;border-bottom:2px solid #111;padding:6px">Balance</th>' +
+    '<th style="text-align:left;border-bottom:2px solid #172a45;padding:6px">Date</th>' +
+    '<th style="text-align:left;border-bottom:2px solid #172a45;padding:6px">Memo</th>' +
+    '<th style="text-align:right;border-bottom:2px solid #172a45;padding:6px">Debit</th>' +
+    '<th style="text-align:right;border-bottom:2px solid #172a45;padding:6px">Credit</th>' +
+    '<th style="text-align:right;border-bottom:2px solid #172a45;padding:6px">Balance</th>' +
     '</tr></thead><tbody>' + rowsHtml + '</tbody>' +
     '<tfoot><tr>' +
-    '<td colspan="2" style="padding:8px 6px;font-weight:700;border-top:2px solid #111">Totals / closing</td>' +
-    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.totalDebit, data.currency) + '</td>' +
-    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.totalCredit, data.currency) + '</td>' +
-    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #111">' + money(data.closing, data.currency) + '</td>' +
+    '<td colspan="2" style="padding:8px 6px;font-weight:700;border-top:2px solid #172a45">Totals / closing</td>' +
+    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #172a45">' + money(data.totalDebit, data.currency) + '</td>' +
+    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #172a45">' + money(data.totalCredit, data.currency) + '</td>' +
+    '<td style="padding:8px 6px;text-align:right;font-weight:700;border-top:2px solid #172a45">' + money(data.closing, data.currency) + '</td>' +
     '</tr></tfoot></table>' +
-    '<p style="font-size:10px;color:#888;margin-top:16px">Invoicedey · Account ledger export</p>';
+    '<p style="font-size:10px;color:#52647b;margin-top:16px"><span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span> account ledger export</p>';
 
   const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Ledger ${String(acc.id).replace(/</g, '')}</title>
 <style>
+${window.InvoiceDeyBrand?.printFontCss?.() || ''}
+@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}
+.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}
+
   @page { size: A4 landscape; margin: 12mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; padding: 0; }
+  body { font-family:ID Jost, Arial, sans-serif; color: #172a45; background: #fff; margin: 0; padding: 0; }
  table { table-layout: fixed; }
  th:nth-child(1) {width:12%} th:nth-child(2) {width:34%} th:nth-child(n+3) {width:18%}
  td {vertical-align:top; overflow-wrap:anywhere; white-space:normal;}
@@ -36959,7 +36975,7 @@ function buildBooksReportHtml(kind) {
     const kinds=kind==='all'?['pnl','balance','cashflow','trial']:[kind];
     const titles={pnl:'Profit & Loss',balance:'Balance Sheet',cashflow:'Cash Flow',trial:'Trial Balance'};
     const renderers={pnl:renderBooksPnl,balance:renderBooksBalance,cashflow:renderBooksCashflow};
-    const host=document.createElement('div');host.style.cssText='font-family:Arial;color:#111;background:#fff;--line:#ddd;--muted:#555';
+    const host=document.createElement('div');host.style.cssText='font-family:ID Jost, Arial, sans-serif;color:#172a45;background:#fff;--line:#ddd;--muted:#43556a';
     const heading=document.createElement('h2');heading.textContent=db.profile.name||'Business';host.append(heading);
     for(const k of kinds){const h=document.createElement('h3');h.textContent=titles[k];host.append(h);const panel=document.createElement('div');host.append(panel);
       if(k==='trial'){const scope=booksStatementScope(db.journals);if(!scope.ready){panel.textContent='Trial balance unavailable on functional basis. Select transaction currency.';continue;}const note=document.createElement('p');note.textContent=booksStatementNotice(scope);panel.append(note);const table=document.createElement('table');table.style.width='100%';const add=vs=>{const r=table.insertRow();vs.forEach(v=>r.insertCell().textContent=v);};add(['Account','Debit','Credit']);const map=new Map();for(const j of scope.rows)for(const l of j.lines||[])map.set(l.accountId,(map.get(l.accountId)||0)+Number(l.debit||0)-Number(l.credit||0));let dr=0,cr=0;for(const [id,n] of map){dr+=Math.max(n,0);cr+=Math.max(-n,0);add([id,money(Math.max(n,0),scope.currency),money(Math.max(-n,0),scope.currency)]);}add(['Total',money(dr,scope.currency),money(cr,scope.currency)]);panel.append(table);}
@@ -37001,7 +37017,7 @@ function buildBooksReportHtml(kind) {
       body += '<tr><td style="padding:4px 6px">' + a.id + ' · ' + a.name + '</td><td style="text-align:right;padding:4px 6px">' + money(a.net) + '</td></tr>';
     });
     body += '<tr><td style="padding:6px;font-weight:700">Total expenses</td><td style="text-align:right;padding:6px;font-weight:700">' + money(exp) + '</td></tr>';
-    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:2px solid #111">Net profit / (loss)</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #111">' + money(rev - exp) + '</td></tr>';
+    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:2px solid #172a45">Net profit / (loss)</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #172a45">' + money(rev - exp) + '</td></tr>';
     body += '</tbody></table>';
   }
 
@@ -37094,7 +37110,7 @@ function buildBooksReportHtml(kind) {
     function emitSection(title, filterFn) {
       const list = ordered.filter(filterFn).filter(g => g.lines.length || Math.abs(g.total) >= 0.001);
       if (!list.length && title !== 'Equity') return;
-      body += '<tr><td colspan="2" style="padding:8px 6px 4px;font-weight:700;background:#f8fafc">' + title + '</td></tr>';
+      body += '<tr><td colspan="2" style="padding:8px 6px 4px;font-weight:700;background:#f2f5fa">' + title + '</td></tr>';
       list.forEach(g => {
         body += '<tr><td colspan="2" style="padding:6px 6px 2px;font-weight:600;color:#334155">' + g.label + '</td></tr>';
         g.lines.forEach(l => {
@@ -37105,12 +37121,12 @@ function buildBooksReportHtml(kind) {
     }
 
     emitSection('Assets', g => g.section === 'assets');
-    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:1px solid #111">Total assets</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:1px solid #111">' + money(assetT) + '</td></tr>';
+    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:1px solid #172a45">Total assets</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:1px solid #172a45">' + money(assetT) + '</td></tr>';
 
     emitSection('Liabilities', g => g.section === 'liabilities');
     body += '<tr><td style="padding:6px;font-weight:700">Total liabilities</td><td style="text-align:right;padding:6px;font-weight:700">' + money(liabT) + '</td></tr>';
 
-    body += '<tr><td colspan="2" style="padding:8px 6px 4px;font-weight:700;background:#f8fafc">Equity</td></tr>';
+    body += '<tr><td colspan="2" style="padding:8px 6px 4px;font-weight:700;background:#f2f5fa">Equity</td></tr>';
     ordered.filter(g => g.section === 'equity').forEach(g => {
       if (!g.lines.length) return;
       body += '<tr><td colspan="2" style="padding:6px 6px 2px;font-weight:600;color:#334155">' + g.label + '</td></tr>';
@@ -37124,13 +37140,13 @@ function buildBooksReportHtml(kind) {
     }
     if (Math.abs(balancingRE) >= 0.02) {
       body += '<tr><td style="padding:4px 6px 3px 16px">Retained earnings (balancing figure)</td><td style="text-align:right;padding:3px 6px">' + money(balancingRE) + '</td></tr>';
-      body += '<tr><td colspan="2" style="padding:2px 6px;font-size:10px;color:#64748b">Plug so Assets = Liabilities + Equity. Post opening balances or equity journals to clear this line.</td></tr>';
+      body += '<tr><td colspan="2" style="padding:2px 6px;font-size:10px;color:#43556a">Plug so Assets = Liabilities + Equity. Post opening balances or equity journals to clear this line.</td></tr>';
     }
     if (Math.abs(currentEarnings) < 0.02 && Math.abs(balancingRE) < 0.02 && Math.abs(equityAcctT) < 0.02) {
       body += '<tr><td style="padding:4px 6px 3px 16px">Retained earnings</td><td style="text-align:right;padding:3px 6px">' + money(0) + '</td></tr>';
     }
     body += '<tr><td style="padding:6px;font-weight:700">Total equity</td><td style="text-align:right;padding:6px;font-weight:700">' + money(equityT) + '</td></tr>';
-    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:2px solid #111">Liabilities + equity</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #111">' + money(liabT + equityT) + '</td></tr>';
+    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:2px solid #172a45">Liabilities + equity</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #172a45">' + money(liabT + equityT) + '</td></tr>';
     body += '</tbody></table>';
   }
 
@@ -37152,7 +37168,7 @@ function buildBooksReportHtml(kind) {
       dr += debit; cr += credit;
       body += '<tr><td style="padding:4px 6px">' + a.id + ' · ' + a.name + '</td><td style="text-align:right;padding:4px 6px">' + (debit ? money(debit) : '') + '</td><td style="text-align:right;padding:4px 6px">' + (credit ? money(credit) : '') + '</td></tr>';
     });
-    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:2px solid #111">Total</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #111">' + money(dr) + '</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #111">' + money(cr) + '</td></tr>';
+    body += '<tr><td style="padding:8px 6px;font-weight:700;border-top:2px solid #172a45">Total</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #172a45">' + money(dr) + '</td><td style="text-align:right;padding:8px 6px;font-weight:700;border-top:2px solid #172a45">' + money(cr) + '</td></tr>';
     body += '</tbody></table>';
   }
 
@@ -37170,26 +37186,26 @@ function buildBooksReportHtml(kind) {
     title,
     filename: 'invoicedey-' + kind + '-' + (today || 'report') + '.pdf',
     html: `
-      <div style="font-family:Arial,Helvetica,sans-serif;color:#111111;background:#ffffff;padding:16px;width:760px;box-sizing:border-box">
-        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;border-bottom:2px solid #111">
+      <div style="font-family:ID Jost, Arial, sans-serif;color:#172a45;background:#ffffff;padding:16px;width:760px;box-sizing:border-box">
+        <table style="width:100%;border-collapse:collapse;margin-bottom:14px;border-bottom:2px solid #172a45">
           <tr>
             <td style="vertical-align:top;padding-bottom:10px">
               ${logoHtml}
               <div style="font-size:18px;font-weight:800;margin-top:6px">${biz}</div>
-              <div style="font-size:12px;color:#555">${db.profile.address || ''}</div>
-              <div style="font-size:12px;color:#555">${db.profile.email || ''}${db.profile.phone ? ' · ' + db.profile.phone : ''}</div>
+              <div style="font-size:12px;color:#43556a">${db.profile.address || ''}</div>
+              <div style="font-size:12px;color:#43556a">${db.profile.email || ''}${db.profile.phone ? ' · ' + db.profile.phone : ''}</div>
             </td>
             <td style="vertical-align:top;text-align:right;padding-bottom:10px">
               <div style="font-size:16px;font-weight:700">${title}</div>
-              <div style="font-size:12px;color:#555">Period: ${period}</div>
-              <div style="font-size:12px;color:#555">Currency: ${currency}</div>
-              <div style="font-size:11px;color:#777">Generated ${generated}</div>
+              <div style="font-size:12px;color:#43556a">Period: ${period}</div>
+              <div style="font-size:12px;color:#43556a">Currency: ${currency}</div>
+              <div style="font-size:11px;color:#52647b">Generated ${generated}</div>
             </td>
           </tr>
         </table>
         ${body || '<p>No activity in this period.</p>'}
-        <div style="margin-top:24px;font-size:10px;color:#888;border-top:1px solid #ddd;padding-top:8px">
-          Prepared with invoicedey Books · ${biz}
+        <div style="margin-top:24px;font-size:10px;color:#52647b;border-top:1px solid #ddd;padding-top:8px">
+          Prepared with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span> Books — ${biz}
         </div>
       </div>`
   };
@@ -37214,8 +37230,14 @@ async function exportBooksPdf(kind) {
   const html = `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>${String(report.title || 'Report').replace(/</g, '')}</title>
 <style>
+${window.InvoiceDeyBrand?.printFontCss?.() || ''}
+@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}
+.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}
+
   @page { size: A4; margin: 14mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: #111; background: #fff; margin: 0; padding: 12px; }
+  body { font-family:ID Jost, Arial, sans-serif; color: #172a45; background: #fff; margin: 0; padding: 12px; }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 6px; vertical-align: top; }
   h2 { font-size: 16px; margin: 18px 0 8px; }
@@ -45839,12 +45861,18 @@ async function doLogout(opts) {
 
 function getPrintCSS() {
   return `
+    ${window.InvoiceDeyBrand?.printFontCss?.() || ''}
+@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}
+.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}
+
     * { box-sizing: border-box; }
     body {
       margin: 0;
       padding: 28px 32px;
-      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
-      color: #0f172a;
+      font: 14px/1.5 ID Jost, Arial, sans-serif;
+      color: #172a45;
       background: #fff;
     }
     .phead {
@@ -45852,22 +45880,22 @@ function getPrintCSS() {
       justify-content: space-between;
       align-items: flex-start;
       gap: 24px;
-      border-bottom: 2px solid #2467E3;
+      border-bottom: 1px solid #c9d2df;
       padding-bottom: 20px;
       margin-bottom: 4px;
     }
-    .pbrand { font-size: 22px; font-weight: 800; color: #0f172a; letter-spacing: -0.4px; }
+    .pbrand { font-family: ID Lora, Georgia, serif; font-size: 22px; font-weight: 400; color: #172a45; letter-spacing: -0.4px; }
     .ptitle {
-      color: #2467E3;
+      color: #204fba;
       font-size: 12px;
       font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 1.6px;
+      text-transform:none;
+      letter-spacing:0;
       text-align: right;
     }
     .pnum {
       font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
-      color: #64748b;
+      color: #43556a;
       margin-top: 6px;
       text-align: right;
       line-height: 1.4;
@@ -45878,42 +45906,43 @@ function getPrintCSS() {
       gap: 28px;
       padding: 24px 0 20px;
     }
-    .parties b { font-size: 15px; font-weight: 700; color: #0f172a; display: block; }
+    .parties b { font-size: 15px; font-weight: 700; color: #172a45; display: block; }
     .cap {
       font-size: 10px;
-      color: #94a3b8;
-      text-transform: uppercase;
+      color: #52647b;
+      text-transform:none;
       font-weight: 700;
-      letter-spacing: 1px;
+      letter-spacing:0;
       margin-bottom: 6px;
     }
     .project {
+      font-family: ID Lora, Georgia, serif;
       font-size: 22px;
       font-weight: 800;
       letter-spacing: -0.5px;
       margin: 0 0 10px;
-      color: #0f172a;
+      color: #172a45;
     }
-    .note { color: #64748b; margin: 0 0 24px; font-size: 13.5px; }
+    .note { color: #43556a; margin: 0 0 24px; font-size: 13.5px; }
     table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
     th {
       text-align: left;
       font-size: 10px;
-      color: #94a3b8;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      border-bottom: 2px solid #e2e8f0;
+      color: #52647b;
+      text-transform:none;
+      letter-spacing:0;
+      border-bottom: 2px solid #c9d2df;
       padding: 10px 8px;
       font-weight: 700;
     }
     td {
       padding: 14px 8px;
       border-bottom: 1px solid #f1f5f9;
-      border-right: 1px solid #e2e8f0;
+      border-right: 1px solid #c9d2df;
       vertical-align: top;
-      color: #0f172a;
+      color: #172a45;
     }
-    th { border-right: 1px solid #e2e8f0; }
+    th { border-right: 1px solid #c9d2df; }
     th:last-child, td:last-child { border-right: 0; }
     table { table-layout: fixed; }
     table .col-desc { width: 46%; }
@@ -45930,28 +45959,28 @@ function getPrintCSS() {
       display: flex;
       justify-content: space-between;
       gap: 24px;
-      color: #64748b;
+      color: #43556a;
       padding: 6px 0;
       font-size: 13px;
     }
     .total .grand {
-      border-top: 2px solid #0f172a;
-      color: #0f172a;
+      border-top: 2px solid #172a45;
+      color: #172a45;
       margin-top: 8px;
       padding-top: 12px;
       font-weight: 800;
       font-size: 17px;
     }
-    .footer-grid { display:flex; justify-content:space-between; gap:24px; margin-top:34px; padding-top:12px; border-top:1px solid #e2e8f0; color:#94a3b8; font-size:10px; }
+    .footer-grid { display:flex; justify-content:space-between; gap:24px; margin-top:34px; padding-top:12px; border-top:1px solid #c9d2df; color:#52647b; font-size:10px; }
     .viral-footer {
-      margin-top: 10px; padding-top: 8px; text-align:center; color:#64748b; font-size:10px;
+      margin-top: 10px; padding-top: 8px; text-align:center; color:#43556a; font-size:10px;
     }
-    .viral-footer a { color: #2467E3; text-decoration: none; }
-    .viral-footer strong { color: #2467E3; }
+    .viral-footer a { color: #204fba; text-decoration: none; }
+    .viral-footer strong { color: #204fba; }
     .terms {
-      border-top: 1px solid #e2e8f0;
+      border-top: 1px solid #c9d2df;
       padding-top: 18px;
-      color: #64748b;
+      color: #43556a;
       font-size: 12px;
       line-height: 1.55;
       white-space: pre-line;
@@ -45971,8 +46000,8 @@ function getPrintCSS() {
 }
 
 function openPrintDocument(title, bodyHtml) {
-  const footerMeta = '<div class="footer-grid"><span>Generated with invoicedey</span><span>Invoice · ' + title + '</span></div>';
-  const viralFooter = '<div class="viral-footer">Need to create an invoice? <a href="https://useinvoicedey.com/?utm_source=invoice_pdf&utm_medium=pdf&utm_campaign=viral_invoice" target="_blank" rel="noopener noreferrer"><strong>Try invoicedey — free.</strong></a></div>';
+  const footerMeta = '<div class="footer-grid"><span>Generated with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></span><span>Document: ' + title + '</span></div>';
+  const viralFooter = '<div class="viral-footer">Need to create an invoice? <a href="' + (window.InvoiceDeyBrand?.acquisition?.({utm_source:'invoice_pdf',utm_medium:'pdf',utm_campaign:'viral_invoice'}) || 'https://useinvoicedey.com/?utm_source=invoice_pdf&utm_medium=pdf&utm_campaign=viral_invoice') + '" target="_blank" rel="noopener noreferrer"><strong>Create a free InvoiceDey account.</strong></a></div>';
   const htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     title + '</title><style>' + getPrintCSS() + '</style></head><body>' + bodyHtml + footerMeta + viralFooter + '</body></html>';
   const w = window.open('', '_blank');
@@ -46009,7 +46038,7 @@ function printInvoice() {
   let body = panel.innerHTML;
   // Clickable online view link when share token exists
   if (edit.publicShareToken && edit.publicShareEnabled !== false) {
-    const shareUrl = window.location.origin + '/invoice.html?token=' + encodeURIComponent(edit.publicShareToken);
+    const shareUrl = publicInvoiceUrl(edit);
     body += '<div class="share-link-box" style="margin-top:20px;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc">' +
       '<div style="font-size:10px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#94a3b8;margin-bottom:6px">View online</div>' +
       '<a href="' + shareUrl + '" target="_blank" rel="noopener noreferrer" style="color:#2467E3;font-size:13px;word-break:break-all">' + shareUrl + '</a>' +
@@ -46050,7 +46079,7 @@ function buildReceiptHtml(inv, payment) {
   const isFull = bal <= 0.001;
   const banner = isFull
     ? '<div class="paid-banner">Paid in full</div>'
-    : '<div class="paid-banner" style="background:#FFF7ED;color:#C2410C">Partial payment received</div>';
+    : '<div class="paid-banner" style="background:#f2f5fa;color:#43556a">Partial payment received</div>';
 
   return `
     <div class="phead">
@@ -46058,7 +46087,7 @@ function buildReceiptHtml(inv, payment) {
         ${p.logo ? `<img src="${p.logo}" alt="">` : ''}
         <div>
           <div class="pbrand">${p.name || 'Your Company'}</div>
-          <div style="white-space:pre-line;font-size:11px;margin-top:4px;color:#666">${contactBits.join('\\n')}</div>
+          <div style="white-space:pre-line;font-size:11px;margin-top:4px;color:#43556a">${contactBits.join('\\n')}</div>
         </div>
       </div>
       <div>
@@ -46072,13 +46101,13 @@ function buildReceiptHtml(inv, payment) {
       <div>
         <div class="cap">Received from</div>
         <b>${c?.name || 'Client'}</b>
-        ${addr ? `<div style="font-size:11px;color:#666;margin-top:2px;white-space:pre-line">${addr}</div>` : ''}
+        ${addr ? `<div style="font-size:11px;color:#43556a;margin-top:2px;white-space:pre-line">${addr}</div>` : ''}
       </div>
       <div>
         <div class="cap">Invoice reference</div>
         <span>${inv.number || '—'}</span>
-        ${issueLabel ? `<div style="font-size:11px;color:#666;margin-top:4px">Invoiced ${issueLabel}</div>` : ''}
-        ${pay.note ? `<div style="font-size:11px;color:#666;margin-top:4px">${pay.note}</div>` : ''}
+        ${issueLabel ? `<div style="font-size:11px;color:#43556a;margin-top:4px">Invoiced ${issueLabel}</div>` : ''}
+        ${pay.note ? `<div style="font-size:11px;color:#43556a;margin-top:4px">${pay.note}</div>` : ''}
       </div>
     </div>
     <h2 class="project">${inv.title || 'Payment receipt'}</h2>
@@ -46102,7 +46131,7 @@ function buildReceiptHtml(inv, payment) {
       <div class="grand"><span>${isFull ? 'Amount paid' : 'Balance due'}</span><span>${money(isFull ? totalPaid : bal, inv.currency)}</span></div>
     </div>
     <div class="terms">Thank you for your payment.${inv.number ? ' Reference: ' + inv.number + '.' : ''}</div>
-    <div class="viral-footer" style="margin-top:16px">Need to create an invoice? <a href="https://useinvoicedey.com/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" target="_blank" rel="noopener noreferrer"><strong>Try invoicedey — free.</strong></a></div>
+    <div class="viral-footer" style="margin-top:16px">Need to create an invoice? <a href="${window.InvoiceDeyBrand?.acquisition?.({utm_source:'receipt_pdf',utm_medium:'pdf',utm_campaign:'viral_receipt'}) || 'https://useinvoicedey.com/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt'}" target="_blank" rel="noopener noreferrer"><strong>Create a free InvoiceDey account.</strong></a></div>
   `;
 }
 
@@ -46195,22 +46224,28 @@ function buildReceiptDocument(inv, payment) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Receipt ${esc(inv.number || '')}</title>
 <style>
+${window.InvoiceDeyBrand?.printFontCss?.() || ''}
+@font-face{font-family:"ID Wordmark";font-weight:400;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+@font-face{font-family:"ID Wordmark";font-weight:700;font-style:normal;font-display:swap;src:url(data:font/woff;base64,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) format("woff")}
+.id-wordmark{display:inline-block;white-space:nowrap;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif;font-style:normal;font-size:13px;font-weight:700;letter-spacing:-.045em;line-height:1;color:#172a45;text-decoration:none;text-transform:none}
+.id-wordmark>.id-wordmark-ending{font-family:inherit;font-weight:400;font-style:normal;letter-spacing:inherit;color:inherit}
+
   @page { size: A4; margin: 14mm; }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     padding: 0;
-    font-family: Arial, Helvetica, sans-serif;
+    font-family:ID Jost, Arial, sans-serif;
     font-size: 13px;
     line-height: 1.45;
-    color: #0f172a;
+    color: #172a45;
     background: #fff;
   }
   .page { max-width: 700px; margin: 0 auto; padding: 8px 4px; }
   .head {
     display: table;
     width: 100%;
-    border-bottom: 2px solid #2467E3;
+    border-bottom:1px solid #c9d2df;
     padding-bottom: 16px;
     margin-bottom: 16px;
   }
@@ -46218,16 +46253,16 @@ function buildReceiptDocument(inv, payment) {
   .head-right { text-align: right; width: 42%; }
   .brand-wrap { display: flex; gap: 12px; align-items: flex-start; }
   .logo { width: 48px; height: 48px; object-fit: contain; flex-shrink: 0; }
-  .brand { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; margin: 0 0 6px; }
-  .contact { font-size: 11px; color: #64748b; line-height: 1.55; }
+  .brand { font-family: ID Lora, Georgia, serif; font-size:20px; font-weight:400; letter-spacing: -0.3px; margin: 0 0 6px; }
+  .contact { font-size: 11px; color: #43556a; line-height: 1.55; }
   .doc-type {
-    color: #2467E3;
+    color: #204fba;
     font-size: 11px;
     font-weight: 800;
-    letter-spacing: 1.8px;
+    letter-spacing:0;
     margin: 0 0 8px;
   }
-  .meta { font-size: 12px; color: #64748b; line-height: 1.5; }
+  .meta { font-size: 12px; color: #43556a; line-height: 1.5; }
   .banner {
     padding: 10px 14px;
     border-radius: 8px;
@@ -46236,7 +46271,7 @@ function buildReceiptDocument(inv, payment) {
     margin-bottom: 18px;
   }
   .banner.full { background: #ecfdf5; color: #047857; }
-  .banner.partial { background: #fff7ed; color: #c2410c; }
+  .banner.partial { background: #f2f5fa; color: #43556a; }
   .parties {
     display: table;
     width: 100%;
@@ -46247,23 +46282,23 @@ function buildReceiptDocument(inv, payment) {
   .party:last-child .party-body { text-align: right; }
   .label {
     font-size: 10px;
-    color: #94a3b8;
-    text-transform: uppercase;
+    color: #52647b;
+    text-transform:none;
     font-weight: 700;
-    letter-spacing: 0.7px;
+    letter-spacing:0;
     margin-bottom: 4px;
   }
   .party-body { font-size: 13px; }
   .party-body strong { font-size: 14px; font-weight: 700; }
-  .addr { font-size: 12px; color: #64748b; margin-top: 4px; white-space: pre-line; }
+  .addr { font-size: 12px; color: #43556a; margin-top: 4px; white-space: pre-line; }
   .title { font-size: 18px; font-weight: 800; letter-spacing: -0.3px; margin: 0 0 4px; }
-  .subtitle { font-size: 12px; color: #64748b; margin: 0 0 20px; }
+  .subtitle { font-size: 12px; color: #43556a; margin: 0 0 20px; }
   .section-label {
     font-size: 10px;
-    color: #94a3b8;
-    text-transform: uppercase;
+    color: #52647b;
+    text-transform:none;
     font-weight: 700;
-    letter-spacing: 0.7px;
+    letter-spacing:0;
     margin: 0 0 8px;
   }
   table.grid {
@@ -46274,13 +46309,13 @@ function buildReceiptDocument(inv, payment) {
   }
   table.grid th {
     font-size: 10px;
-    color: #94a3b8;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    color: #52647b;
+    text-transform:none;
+    letter-spacing:0;
     font-weight: 700;
     text-align: left;
     padding: 8px 6px;
-    border-bottom: 2px solid #e2e8f0;
+    border-bottom: 2px solid #c9d2df;
   }
   table.grid td {
     padding: 10px 6px;
@@ -46299,11 +46334,11 @@ function buildReceiptDocument(inv, payment) {
   table.pays th:nth-child(2), table.pays td:nth-child(2) { width: 22%; }
   table.pays th:nth-child(4), table.pays td:nth-child(4) { width: 22%; text-align: right; }
   table.pays th:nth-child(4) { text-align: right; }
-  tr.row-this td { background: #f8fafc; font-weight: 600; }
+  tr.row-this td { background: #f2f5fa; font-weight: 600; }
   .tag {
     display: inline-block;
     font-size: 10px;
-    color: #2467E3;
+    color: #204fba;
     font-weight: 700;
     margin-left: 4px;
   }
@@ -46316,368 +46351,22 @@ function buildReceiptDocument(inv, payment) {
   .totals td {
     padding: 6px 0;
     font-size: 13px;
-    color: #64748b;
+    color: #43556a;
   }
-  .totals td:last-child { text-align: right; color: #0f172a; white-space: nowrap; }
+  .totals td:last-child { text-align: right; color: #172a45; white-space: nowrap; }
   .totals tr.grand td {
     padding-top: 10px;
-    border-top: 2px solid #0f172a;
+    border-top: 2px solid #172a45;
     font-weight: 800;
     font-size: 15px;
-    color: #0f172a;
+    color: #172a45;
   }
   .foot {
-    border-top: 1px solid #e2e8f0;
+    border-top: 1px solid #c9d2df;
     padding-top: 14px;
     font-size: 12px;
-    color: #64748b;
+    color: #43556a;
   }
-
-/* =========================================================
-   INVOICED EY — PRODUCT HOME / APP SHELL
-   Scoped visual pass. Keep existing workflows and data hooks.
-   ========================================================= */
-:root {
-  --blue: #2459C6;
-  --blue-hover: #1949AC;
-  --blue-soft: #EAF0FA;
-  --blue-soft-text: #1949AC;
-  --bg: #F4F6F9;
-  --panel: #FFFFFF;
-  --panel-2: #F8FAFC;
-  --line: #DCE3EB;
-  --line-strong: #B9C7D8;
-  --text: #172B45;
-  --text-secondary: #344B66;
-  --muted: #53677F;
-  --muted-2: #71839A;
-  --radius: 10px;
-  --radius-sm: 7px;
-  --ease: 180ms ease;
-  --ease-out: 220ms ease;
-}
-[data-theme="dark"] {
-  --blue: #7DA6F7;
-  --blue-hover: #9AB9FA;
-  --blue-soft: #1C2D49;
-  --blue-soft-text: #BBD0FF;
-  --bg: #101925;
-  --panel: #172333;
-  --panel-2: #1D2C3E;
-  --line: #2A3A4E;
-  --line-strong: #40546C;
-  --text: #EDF3FA;
-  --text-secondary: #D5E0EC;
-  --muted: #A7B8CA;
-  --muted-2: #8195AB;
-}
-body {
-  font-family: "Public Sans", system-ui, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-}
-.app { background: var(--bg); }
-.side {
-  background: var(--panel);
-  border-right: 1px solid var(--line);
-  padding-top: 24px;
-  padding-bottom: 18px;
-}
-.logo {
-  color: var(--text);
-  font-size: 20px;
-  letter-spacing: -1px;
-  font-weight: 750;
-}
-.logo em, .brand-mark em { color: var(--blue); }
-.nav { gap: 4px; margin-top: 18px; }
-.nav-group { gap: 3px; }
-.nav button, .nav a.nav-link-pos {
-  min-height: 42px;
-  border-radius: 8px;
-  color: var(--muted);
-  font-weight: 600;
-  transition: color 180ms ease, background-color 180ms ease;
-}
-.nav button:hover, .nav a.nav-link-pos:hover {
-  color: var(--text);
-  background: var(--panel-2);
-}
-.nav button.active {
-  color: var(--blue-soft-text);
-  background: var(--blue-soft);
-}
-.nav button.active::before { display: none; }
-.nav-section { letter-spacing: 0; text-transform: none; font-size: 12px; font-weight: 650; }
-.side-note { border-top: 0; padding: 10px 12px; }
-.theme-toggle { min-height: 40px; border-radius: 8px; }
-.account-card { border-radius: 9px; }
-.main {
-  padding: clamp(20px, 3vw, 40px);
-  padding-bottom: 48px;
-  max-width: none;
-}
-.top {
-  min-height: 52px;
-  margin-bottom: 24px;
-  align-items: center;
-}
-.top h1 {
-  font-family: "Newsreader", Georgia, serif;
-  font-size: 25px;
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-.top p { color: var(--muted); font-size: 13px; }
-.button {
-  min-height: 40px;
-  padding: 9px 15px;
-  border-radius: 8px;
-  border-color: var(--line);
-  box-shadow: none;
-  font-weight: 650;
-  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
-}
-.button:hover { background: var(--panel-2); border-color: var(--line-strong); }
-.button.primary {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: #fff;
-  box-shadow: none;
-}
-.button.primary:hover { background: var(--blue-hover); border-color: var(--blue-hover); }
-.button.small { min-height: 34px; padding: 7px 11px; border-radius: 7px; }
-#dashboard.view.active::before { display: none; }
-#dashboard.view.active > * { position: relative; z-index: auto; }
-#dashboard .dash-hero {
-  max-width: 1120px;
-  margin: 0 0 34px;
-  padding: 4px 0 0;
-  display: flex;
-  align-items: flex-end;
-  gap: 24px;
-}
-#dashboard .dash-hero-text { max-width: 680px; }
-#dashboard .brand-mark {
-  margin-bottom: 18px;
-  gap: 7px;
-  font-size: 14px;
-  font-weight: 750;
-  letter-spacing: -0.45px;
-}
-#dashboard .brand-mark .brand-chip {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--blue-soft);
-  color: var(--blue-soft-text);
-  box-shadow: none;
-}
-#dashboard .dash-greeting {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-#dashboard .dash-title {
-  max-width: 15ch;
-  color: var(--text);
-  font-family: "Newsreader", Georgia, serif;
-  font-size: clamp(34px, 4vw, 48px);
-  line-height: 1.02;
-  font-weight: 550;
-  letter-spacing: -0.035em;
-}
-#dashboard .dash-sub {
-  max-width: 54ch;
-  margin-top: 12px;
-  color: var(--muted);
-  font-size: 15px;
-  line-height: 1.65;
-}
-#dashboard .dash-hero-actions { gap: 8px; }
-#dashboard .eco-home {
-  max-width: 1120px;
-  margin: 0;
-  padding: 0;
-}
-#dashboard .eco-home-bar {
-  margin: 0 0 14px;
-  padding: 0;
-  align-items: center;
-}
-#dashboard .eco-home-label {
-  margin: 0;
-  color: var(--text);
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  text-transform: none;
-  text-align: left;
-}
-#dashboard .eco-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-#dashboard .eco-tile {
-  min-height: 154px;
-  padding: 18px;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 9px;
-  text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel);
-  box-shadow: none;
-  animation: none;
-  transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
-}
-#dashboard .eco-tile:hover {
-  transform: translateY(-2px);
-  border-color: var(--line-strong);
-  background: var(--panel);
-  box-shadow: none;
-}
-#dashboard .eco-tile:active { transform: translateY(0); }
-#dashboard .eco-tile-icon {
-  width: 38px;
-  height: 38px;
-  margin-bottom: 5px;
-  border-radius: 8px;
-  background: var(--panel-2);
-  color: var(--text-secondary);
-  box-shadow: inset 0 0 0 1px var(--line);
-  font-size: 21px;
-  transition: none;
-}
-#dashboard .eco-tile:hover .eco-tile-icon { transform: none; }
-#dashboard .eco-tile-name {
-  margin: 0;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-}
-#dashboard .eco-tile-desc {
-  max-width: 28ch;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-#dashboard .eco-tile-badge {
-  top: 12px;
-  right: 12px;
-  padding: 3px 7px;
-  border: 0;
-  border-radius: 5px;
-  background: var(--panel-2);
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0;
-}
-#dashboard .eco-tile-badge.eco-badge-new {
-  background: var(--blue-soft);
-  color: var(--blue-soft-text);
-}
-#dashboard .eco-tile[disabled],
-#dashboard .eco-tile.eco-tile-locked {
-  opacity: .58;
-  filter: none;
-}
-@media (max-width: 1100px) {
-  #dashboard .eco-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 760px) {
-  .main { padding: 20px 18px calc(28px + var(--bottom-nav-height)); }
-  .top { align-items: flex-start; margin-bottom: 20px; }
-  .top h1 { font-size: 22px; }
-  #dashboard .dash-hero { align-items: flex-start; flex-direction: column; margin-bottom: 26px; gap: 18px; }
-  #dashboard .dash-title { font-size: clamp(34px, 9vw, 42px); }
-  #dashboard .dash-sub { font-size: 14px; }
-  #dashboard .eco-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-  #dashboard .eco-tile { min-height: 142px; padding: 14px; }
-}
-@media (max-width: 380px) {
-  #dashboard .eco-grid { grid-template-columns: 1fr; }
-  #dashboard .eco-tile { min-height: 120px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  #dashboard .eco-tile, #dashboard .eco-tile:hover { transition: none; transform: none; }
-}
-
-
-/* Invoice workspace refinement — visual-only layer */
-#invoices.view.active::before { display: none; }
-#invoices .inv-hero { padding: 4px 0 18px; margin-bottom: 8px; }
-#invoices .inv-hero .dash-title { font-size: clamp(25px, 2.2vw, 30px); letter-spacing: -.045em; }
-#invoices .inv-hero .dash-sub { max-width: 560px; line-height: 1.55; }
-#invoices .inv-hero .dash-hero-actions { gap: 10px; }
-#invoices .inv-hero .dash-hero-actions .button:not(.primary) {
-  background: transparent; border-color: var(--line); color: var(--text);
-}
-#invoices .inv-hero .dash-hero-actions .button.primary { box-shadow: none; }
-#invoices .inv-summary {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px; margin-bottom: 22px;
-}
-#invoices .inv-summary-pill {
-  min-width: 0; border: 1px solid var(--line); border-radius: 12px;
-  background: var(--panel); box-shadow: none; padding: 13px 15px;
-}
-#invoices .inv-summary-pill[data-tone] { border-color: var(--line); }
-#invoices .inv-summary-pill small {
-  text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 600;
-}
-#invoices .inv-summary-pill b { margin-top: 7px; font-size: 23px; line-height: 1.1; }
-#invoices .inv-summary-pill .mini {
-  display: block; margin-top: 6px; color: var(--muted);
-  font-size: 11px; font-weight: 500; line-height: 1.3;
-}
-@media (min-width: 680px) {
-  #invoices .inv-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-}
-#invoices .inv-toolbar {
-  align-items: stretch; gap: 14px; padding: 14px 0 16px;
-  border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  margin-bottom: 14px;
-}
-#invoices .inv-search { max-width: 100%; min-width: 220px; }
-#invoices .inv-search input { min-height: 42px; }
-#invoices .inv-filters { align-items: center; gap: 6px; }
-#invoices .inv-filter {
-  padding: 8px 12px; border-radius: 8px; font-size: 12px;
-  font-weight: 600; background: transparent;
-}
-#invoices .inv-filter.primary, #invoices .inv-filter[aria-pressed="true"] {
-  box-shadow: none; background: color-mix(in srgb, var(--accent) 10%, var(--panel));
-}
-#invoices #invoiceList .table {
-  border: 1px solid var(--line); border-radius: 12px; box-shadow: none;
-}
-#invoices #invoiceList .table th { white-space: nowrap; }
-#invoices #invoiceList .table td { vertical-align: middle; }
-#invoices #invoiceList .mobile-card {
-  border: 1px solid var(--line); border-radius: 12px; box-shadow: none;
-}
-#invoices .empty {
-  border: 1px dashed var(--line); border-radius: 14px;
-  background: var(--panel); padding: 44px 24px;
-}
-@media (max-width: 520px) {
-  #invoices .inv-hero { align-items: flex-start; }
-  #invoices .inv-hero .dash-hero-actions { width: 100%; }
-  #invoices .inv-hero .dash-hero-actions .button { flex: 1; }
-  #invoices .inv-summary { gap: 8px; }
-  #invoices .inv-summary-pill { padding: 12px; }
-  #invoices .inv-summary-pill b { font-size: 20px; }
-  #invoices .inv-toolbar { padding: 12px 0; }
-  #invoices .inv-filters { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
-  #invoices .inv-filter { flex: 0 0 auto; }
-}
 
 </style>
 </head>
@@ -46733,7 +46422,7 @@ body {
       </tr>
     </thead>
     <tbody>
-      ${itemRows || '<tr><td colspan="5" style="color:#64748b;padding:12px 6px;">No line items</td></tr>'}
+      ${itemRows || '<tr><td colspan="5" style="color:#43556a;padding:12px 6px;">No line items</td></tr>'}
     </tbody>
   </table>
 
@@ -46762,21 +46451,14 @@ body {
   </div>
 
   <div class="foot">Thank you for your payment.${inv.number ? ' Reference: ' + esc(inv.number) + '.' : ''}</div>
-  ${inv.publicShareToken ? '<div style="margin-top:16px;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc"><div style="font-size:10px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#94a3b8;margin-bottom:6px">View invoice online</div><a href="' + (window.location.origin + '/invoice.html?token=' + encodeURIComponent(inv.publicShareToken)) + '" style="color:#2467E3;font-size:13px;word-break:break-all">' + (window.location.origin + '/invoice.html?token=' + encodeURIComponent(inv.publicShareToken)) + '</a></div>' : ''}
-  <div style="margin-top:18px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b">
-    Generated with invoicedey ·
-    <a href="https://useinvoicedey.com/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" style="color:#2467E3;font-weight:700;text-decoration:none">Try invoicedey — free</a>
+  ${inv.publicShareToken && inv.publicShareEnabled !== false ? '<div style="margin-top:16px;padding:12px 14px;border:1px solid #c9d2df;border-radius:10px;background:#f2f5fa"><div style="font-size:10px;font-weight:700;letter-spacing:0;text-transform:none;color:#52647b;margin-bottom:6px">View invoice online</div><a href="' + publicInvoiceUrl(inv) + '" style="color:#204fba;font-size:13px;word-break:break-all">' + publicInvoiceUrl(inv) + '</a></div>' : ''}
+  <div style="margin-top:18px;padding-top:12px;border-top:1px solid #c9d2df;font-size:12px;color:#43556a">
+    Generated with <span class="id-wordmark id-wordmark--small" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span>. 
+    <a href="${window.InvoiceDeyBrand?.acquisition?.({utm_source:'receipt_pdf',utm_medium:'pdf',utm_campaign:'viral_receipt'}) || 'https://useinvoicedey.com/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt'}" style="color:#204fba;font-weight:700;text-decoration:none">Create your free InvoiceDey account</a>
   </div>
 </div>
 
-<style id="stage9b81-workspace">
-.business-onboarding-wall .onboard-brand.logo{font-size:24px;font-weight:800;letter-spacing:-.8px;padding:0;color:var(--text);width:auto;height:auto;margin:0 0 18px}.business-onboarding-wall .onboard-brand.logo em{color:var(--blue);font-style:normal}
-@media screen and (min-width:641px){html,body{height:100%;overflow:hidden}.app{height:100dvh;min-height:0;overflow:hidden}.app>.side{height:100%;min-height:0;position:relative;top:auto;flex-shrink:0;overflow:visible}.app>.side .nav{min-height:0;overflow-y:auto;overflow-x:hidden}.app>.side .side-footer{flex-shrink:0}.app>.main{height:100%;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-top:0;scroll-padding-top:90px}.app>.main>.top{position:sticky;top:0;z-index:20;background:var(--bg);padding:14px 0;border-bottom:1px solid var(--line);margin:0 0 20px}.app>.main>.top h1{font-family:inherit;font-size:19px}.app>.main>.top p{font-size:12px}}
-#dashboard #dashHero{padding:4px 0 12px;margin:0}#dashboard #dashTitle{font-size:clamp(23px,2.4vw,32px)}#dashboard #dashSub{font-size:13px;margin-top:5px}#dashboard .home-org{max-width:none;padding:12px 16px;margin-bottom:16px;border-radius:8px}#dashboard .home-org-mark{width:38px;height:38px;font-size:15px}#dashboard .home-quick{margin-bottom:16px}#dashboard .home-quick-actions{margin-top:6px}#dashboard .home-quick .button{min-height:34px;padding:7px 12px}#dashboard .eco-home{max-width:none}#dashboard .eco-home-bar{padding:12px 0 8px;margin:0}#dashboard .eco-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr));gap:10px}#dashboard .eco-tile{min-height:112px;padding:13px;gap:5px;border-radius:9px;justify-content:flex-start}#dashboard .eco-tile-icon{width:34px;height:34px;font-size:19px;margin-bottom:2px;border-radius:8px}#dashboard .eco-tile-desc{font-size:11px;line-height:1.35}#dashboard .eco-tile:hover{border-color:var(--blue);background:var(--panel-2);box-shadow:0 2px 7px #0001}#dashboard .eco-tile:active{background:var(--blue-soft)}#dashboard .eco-tile:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-#dashboard .home-work-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:0 0 16px}#dashboard .home-work-metric{font:inherit;text-align:left;display:grid;gap:5px;padding:13px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer}#dashboard .home-work-metric span{font-size:12px;color:var(--muted)}#dashboard .home-work-metric strong{font-size:24px;font-variant-numeric:tabular-nums}#dashboard .home-work-metric small{color:var(--blue);font-size:11px}#dashboard .home-work-metric:hover{border-color:var(--blue)}
-@media(max-width:640px){#dashboard .eco-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .eco-tile{min-height:112px}#dashboard .home-work-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media print{html,body,.app,.app>.main{height:auto!important;overflow:visible!important}.app>.main>.top{position:static!important}}
-</style>
+
 </body>
 </html>`;
 }
@@ -47514,7 +47196,7 @@ async function loadTeamPanel() {
         }
         const rows = unique.map(inv => {
           const email = inv.email || 'Invite';
-          const link = window.location.origin + '/?invite=' + encodeURIComponent(inv.token || '');
+          const link = (window.InvoiceDeyBrand?.invite?.(inv.token || '') || (window.location.origin + '/?invite=' + encodeURIComponent(inv.token || '')));
           const invId = inv.id || '';
           return `<div class="team-row">
             <div class="team-row-main">
@@ -47564,7 +47246,7 @@ document.getElementById('teamInviteBtn')?.addEventListener('click', async () => 
     const row = Array.isArray(data) ? data[0] : data;
     const token = row?.token;
     if (token) {
-      const link = window.location.origin + '/?invite=' + encodeURIComponent(token);
+      const link = (window.InvoiceDeyBrand?.invite?.(token) || (window.location.origin + '/?invite=' + encodeURIComponent(token)));
       try { await navigator.clipboard.writeText(link); } catch {}
       toast('Invite created — link copied');
     } else {
@@ -49142,6 +48824,30 @@ try {
 #dashboard .home-work-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin:0 0 16px}#dashboard .home-work-metric{font:inherit;text-align:left;display:grid;gap:5px;padding:13px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer}#dashboard .home-work-metric span{font-size:12px;color:var(--muted)}#dashboard .home-work-metric strong{font-size:24px;font-variant-numeric:tabular-nums}#dashboard .home-work-metric small{color:var(--blue);font-size:11px}#dashboard .home-work-metric:hover{border-color:var(--blue)}
 @media(max-width:640px){#dashboard .eco-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#dashboard .eco-tile{min-height:112px}#dashboard .home-work-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{html,body,.app,.app>.main{height:auto!important;overflow:visible!important}.app>.main>.top{position:static!important}}
+</style>
+
+<link rel="stylesheet" href="/assets/css/brand-system.css">
+
+<style id="id-wordmark-override">
+.id-wordmark{display:inline-block;white-space:nowrap;vertical-align:baseline;font-family:"ID Wordmark", "ID Jost", Jost, Arial, sans-serif!important;font-style:normal!important;font-size:var(--id-wordmark-size, 26px)!important;font-weight:700!important;letter-spacing:-.045em!important;line-height:1!important;color:var(--id-ink,#172a45)!important;text-decoration:none!important;text-transform:none!important}
+.id-wordmark>.id-wordmark-ending{font-family:inherit!important;font-size:inherit!important;font-weight:400!important;font-style:normal!important;letter-spacing:inherit!important;line-height:inherit!important;color:inherit!important;text-transform:none!important}
+.id-wordmark--small{--id-wordmark-size:13px}
+.id-wordmark-credit{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;color:var(--id-muted,#43556a)}
+.id-wordmark-credit .id-wordmark{--id-wordmark-size:13px}
+.id-wordmark-utility{margin:0 0 24px}
+#appSide.compact .id-wordmark{display:none!important}
+#appSide.compact .logo::after{font-family:"ID Wordmark",Jost,Arial,sans-serif!important;font-weight:700!important;color:var(--id-ink,#172a45)!important;letter-spacing:-.045em!important}
+#appSide.compact .logo{border-color:var(--id-rule,#c9d2df)!important;background:var(--id-panel,#fff)!important}
+#appSide:not(.compact) .logo .id-wordmark{--id-wordmark-size:26px}
+#appSide .side-note .id-wordmark{--id-wordmark-size:15px}
+.business-onboarding-wall .onboard-brand .id-wordmark{--id-wordmark-size:29px}
+html[data-id-brand-surface="practice"] aside h2 .id-wordmark{--id-wordmark-size:26px;color:var(--id-ink,#fff)!important}
+html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;min-width:146px}
+html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:24px}
+html[data-id-brand-surface="pos"] .id-pos-label{font-family:"ID Jost",Jost,Arial,sans-serif!important;font-weight:600;font-size:14px;color:var(--id-muted,#43556a);letter-spacing:0}
+html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29px}
+@media(max-width:860px){html[data-id-brand-surface="pos"] .topbar{flex-wrap:wrap}html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{gap:8px;min-width:144px}html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:21px}}
+@media print{.id-wordmark{color:#172a45!important}.id-wordmark-credit{color:#43556a!important}}
 </style>
 </body>
 </html>
