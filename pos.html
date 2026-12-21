@@ -588,7 +588,7 @@ function readWorkspaceRoute(uid,org){
   if(!key)return 'primary';
   const value=localStorage.getItem(key);
   if(value===null)return 'primary';
-  if(value==='recovery-v1')return value;
+  if(['recovery-v1','file-v1'].includes(value))return value;
   throw Error('Browser cache route is invalid; records preserved');
 }
 function pinWorkspaceRoute(uid,org){
@@ -605,14 +605,14 @@ function workspaceRouteCurrent(uid,org){
 }
 function workspaceLocalKey(prefix,uid,org){
   const token=workspaceToken(uid,org);
-  return token?prefix+token+(pinnedWorkspaceRoute(uid,org)==='recovery-v1'?':recovery-v1':''):null;
+  const mode=pinnedWorkspaceRoute(uid,org);return token?prefix+token+(mode==='primary'?'':':'+mode):null;
 }
 function workspaceIdbKey(uid,org){return workspaceLocalKey('workspace-v3:',uid,org);}
 function workspaceDatabaseForUserKey(key){
-  return typeof key==='string'&&key.startsWith('workspace-v3:')&&key.endsWith(':recovery-v1')?WORKSPACE_RECOVERY_IDB:WORKSPACE_PRIMARY_IDB;
+  if(typeof key==='string'&&key.startsWith('workspace-v3:')){if(key.endsWith(':file-v1'))return WORKSPACE_FILE_CACHE;if(key.endsWith(':recovery-v1'))return WORKSPACE_RECOVERY_IDB;}return WORKSPACE_PRIMARY_IDB;
 }
 function workspaceDatabaseForScope(uid,org){
-  return pinnedWorkspaceRoute(uid,org)==='recovery-v1'?WORKSPACE_RECOVERY_IDB:WORKSPACE_PRIMARY_IDB;
+  const mode=pinnedWorkspaceRoute(uid,org);return mode==='file-v1'?WORKSPACE_FILE_CACHE:mode==='recovery-v1'?WORKSPACE_RECOVERY_IDB:WORKSPACE_PRIMARY_IDB;
 }
 
 function workspaceTagged(value,uid,org){return {...value,_workspace:workspaceMarker(uid,org)};}
@@ -832,7 +832,74 @@ async function openInvoicedeyIdb(databaseName=WORKSPACE_PRIMARY_IDB){
   }
   throw workspaceIdbError('IDBOpenError','Browser database open failed');
 }
+// Alternate durable browser storage. This namespace is never shared with IndexedDB,
+// localStorage legacy records, other workspaces, or app/service-worker asset caches.
+const WORKSPACE_FILE_CACHE='invoicedey-origin-file-cache-v1';
+function workspaceFileKeyAllowed(store,key){
+  if(typeof key!=='string')return false;
+  if(store==='userDb')return /^workspace-v3:[^:]+:[^:]+:file-v1$/.test(key)||/^__file_storage_probe:[^:]+:[^:]+:[^:]+$/.test(key);
+  return store==='attachments'&&/^workspace-v3-att:[^:]+:[^:]+:file-v1:.+$/.test(key);
+}
+async function workspaceFileHandle(store,key){
+  if(!workspaceFileKeyAllowed(store,key))throw workspaceIdbError('FileCacheInvalidKey','Invalid file cache identity');
+  if(!navigator.storage?.getDirectory||!navigator.locks?.request||!crypto.subtle)throw workspaceIdbError('FileCacheUnavailable','Separate browser file storage unavailable');
+  const name=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))),v=>v.toString(16).padStart(2,'0')).join('')+'.json';
+  const root=await navigator.storage.getDirectory();
+  const space=await root.getDirectoryHandle(WORKSPACE_FILE_CACHE,{create:true});
+  const dir=await space.getDirectoryHandle(store,{create:true});
+  return {dir,name,lock:WORKSPACE_FILE_CACHE+':'+store+':'+name};
+}
+async function workspaceFileGet(entry,key){
+  let handle;
+  try{handle=await entry.dir.getFileHandle(entry.name);}catch(e){if(e.name==='NotFoundError')return null;throw e;}
+  const raw=await (await handle.getFile()).text();
+  // An empty/invalid file is a recovery conflict, not a missing record.
+  let parsed;try{parsed=JSON.parse(raw);}catch(_){throw workspaceIdbError('FileCacheInvalidRecord','Browser file could not be decoded; preserved');}
+  if(parsed?.version!==1||parsed.key!==key||!Object.prototype.hasOwnProperty.call(parsed,'value'))throw workspaceIdbError('FileCacheIdentityConflict','Browser file identity mismatch; preserved');
+  return parsed.value;
+}
+async function workspaceFilePut(entry,key,value){
+  // Verify existing envelope before replacing it; never overwrite malformed data.
+  await workspaceFileGet(entry,key);
+  const body=JSON.stringify({version:1,key,value});
+  const handle=await entry.dir.getFileHandle(entry.name,{create:true});
+  let stream;try{
+    stream=await handle.createWritable();await stream.write(body);await stream.close();
+  }catch(e){try{await stream?.abort();}catch(_){}throw e;}
+  // A completed write is acknowledged only after reading the exact bytes back.
+  if(await (await handle.getFile()).text()!==body)throw workspaceIdbError('FileCacheWriteMismatch','Browser file write not verified');
+}
+async function workspaceFileRequest(store,mode,operation){
+  let descriptor,entry;
+  const op=(kind,key,value)=>{if(descriptor)throw workspaceIdbError('FileCacheInvalidOperation','Only one request allowed');descriptor={kind,key,value};return descriptor;};
+  try{
+    operation({get:key=>op('get',key),put:(v,key)=>op('put',key,v),delete:key=>op('delete',key),count:key=>op('count',key)});
+    if(!descriptor||(!['get','count'].includes(descriptor.kind)&&mode!=='readwrite'))throw workspaceIdbError('FileCacheInvalidOperation','Invalid file cache transaction');
+    entry=await workspaceFileHandle(store,descriptor.key);
+  }catch(e){throw identifyWorkspaceIdbStage(e,'open');}
+  const {kind,key,value}=descriptor;
+  try{return await navigator.locks.request(entry.lock,async()=>{
+    if(kind==='get')return workspaceFileGet(entry,key);
+    if(kind==='count')return (await workspaceFileGet(entry,key))===null?0:1;
+    if(kind==='put'){await workspaceFilePut(entry,key,value);return key;}
+    if(kind==='delete'){try{await entry.dir.removeEntry(entry.name);}catch(e){if(e.name!=='NotFoundError')throw e;}return undefined;}
+  });}catch(e){throw identifyWorkspaceIdbStage(e,mode==='readonly'?'read':'write');}
+}
+async function probeWorkspaceFileCache(uid,org){
+  const nonce=crypto.randomUUID(),key='__file_storage_probe:'+workspaceToken(uid,org)+':'+nonce;
+  let timer;
+  const work=(async()=>{
+    try{
+      await workspaceFileRequest('userDb','readwrite',s=>s.put(nonce,key));
+      if(await workspaceFileRequest('userDb','readonly',s=>s.get(key))!==nonce)throw workspaceIdbError('FileCacheProbeMismatch','Separate browser file could not be verified');
+    }finally{try{await workspaceFileRequest('userDb','readwrite',s=>s.delete(key));}catch(_){}}
+  })();
+  // Late work is confined to the disposable probe; it cannot activate a route.
+  try{await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(workspaceIdbError('FileCacheProbeTimeout','Separate browser file check took too long')),12000);})]);}finally{clearTimeout(timer);}
+}
+
 async function invoicedeyIdbRequest(storeName,mode,operation,databaseName=WORKSPACE_PRIMARY_IDB){
+  if(databaseName===WORKSPACE_FILE_CACHE)return workspaceFileRequest(storeName,mode,operation);
   let idb;
   try{idb=await openInvoicedeyIdb(databaseName);}catch(error){throw identifyWorkspaceIdbStage(error,'open');}
   return new Promise((resolve,reject)=>{
@@ -860,7 +927,7 @@ async function invoicedeyIdbRequest(storeName,mode,operation,databaseName=WORKSP
 
 /** Merge a captured, marker-verified POS slice into this exact workspace's IDB. */
 function mergePosIntoIdb(extraSale){
-  if(!posScopeCurrent()||typeof indexedDB==='undefined')return;
+  if(!posScopeCurrent())return;
   const uid=activeUserId,org=organizationId,key=workspaceIdbKey(uid,org);
   const captured={
     posSales:structuredClone((extraSale?[extraSale]:(db.posSales||[])).filter(r=>workspaceRowBelongs(r,org))),
@@ -868,6 +935,22 @@ function mergePosIntoIdb(extraSale){
     journals:structuredClone((db.journals||[]).filter(r=>workspaceRowBelongs(r,org)&&(/pos/.test(String(r.source||'')+' '+String(r.sourceKey||''))))),
     clients:structuredClone((db.clients||[]).filter(r=>workspaceRowBelongs(r,org)))
   };
+  if(workspaceDatabaseForUserKey(key)===WORKSPACE_FILE_CACHE){
+    workspaceFileHandle('userDb',key).then(entry=>navigator.locks.request(entry.lock,async()=>{
+      let snap=await workspaceFileGet(entry,key);
+      if(snap&&!workspaceSnapshotSafe(snap,uid,org))throw Error('POS file cache identity conflict');
+      snap=snap||workspaceTagged({_slim:true},uid,org);
+      for(const [field,rows] of Object.entries(captured)){
+        if(!Array.isArray(snap[field]))snap[field]=[];
+        const idOf=x=>field==='journals'?(x?.sourceKey||x?.id):x?.id;
+        const ids=new Set(snap[field].map(idOf));
+        for(const row of rows){const id=idOf(row);if(id&&!ids.has(id)){snap[field].push(row);ids.add(id);}}
+      }
+      await workspaceFilePut(entry,key,snap);
+    })).catch(e=>{console.warn('POS file cache write failed',workspaceIdbErrorCode(e));if(posScopeCurrent()&&activeUserId===uid&&organizationId===org){posReady=false;document.getElementById('gateTitle').textContent='Browser storage unavailable';document.getElementById('gateMsg').textContent='Keep this tab open. Review the pending POS queue before trying another sale.';document.getElementById('gate').style.display='grid';document.getElementById('app').classList.remove('show');}});
+    return;
+  }
+  if(typeof indexedDB==='undefined')return;
   openInvoicedeyIdb(workspaceDatabaseForUserKey(key)).then(d=>{
       try{const tx=d.transaction('userDb','readwrite'),store=tx.objectStore('userDb'),get=store.get(key);
         get.onsuccess=()=>{
@@ -3016,6 +3099,11 @@ try {
   activeUserId=session.user.id;
   try {
     const chosen=await resolveOrg();
+    if(pinnedWorkspaceRoute(activeUserId,organizationId)==='file-v1'){
+      await probeWorkspaceFileCache(activeUserId,organizationId);
+      const snap=await workspaceFileRequest('userDb','readonly',s=>s.get(workspaceIdbKey(activeUserId,organizationId)));
+      if(!workspaceSnapshotSafe(snap,activeUserId,organizationId)||snap._slim)throw Error('Open the main app and complete the separate file cache restore first.');
+    }
     loadUserLocalDb(activeUserId,organizationId);
     db.myOrgRole=chosen.role;
     await pullPosWorkspaceIdentity();
