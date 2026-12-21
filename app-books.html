@@ -5185,7 +5185,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="dash-hero" id="dashHero">
         <div class="dash-hero-text"><div class="dash-greeting" id="dashGreeting">Welcome</div><h1 class="dash-title" id="dashTitle">Your workspace</h1><p class="dash-sub" id="dashSub">Open your business applications.</p></div>
       </div>
-      <div class="home-org" aria-label="Active organization"><div class="home-org-mark" id="homeOrgMark">—</div><div class="home-org-identity"><div class="home-kicker">Active organization</div><strong id="homeOrgName">Loading workspace…</strong><button type="button" class="button" id="homeWorkspaceSwitch" hidden style="margin-top:6px">Switch workspace</button><button type="button" class="button" id="homeLegacyCacheReview" hidden style="margin:6px 0 0 4px">Legacy cache review</button></div><div class="home-org-meta"><div><span>Access role</span><strong id="homeOrgRole">—</strong></div><div><span>Reporting currency</span><strong id="homeOrgCurrency">—</strong></div></div></div>
+      <div class="home-org" aria-label="Active organization"><div class="home-org-mark" id="homeOrgMark">—</div><div class="home-org-identity"><div class="home-kicker">Active organization</div><strong id="homeOrgName">Loading workspace…</strong><button type="button" class="button" id="homeWorkspaceSwitch" hidden style="margin-top:6px">Switch workspace</button><button type="button" class="button" id="homeLegacyCacheReview" hidden style="margin-top:6px">Legacy cache review</button></div><div class="home-org-meta"><div><span>Access role</span><strong id="homeOrgRole">—</strong></div><div><span>Reporting currency</span><strong id="homeOrgCurrency">—</strong></div></div></div>
       <div id="bpHome" hidden class="bp-card"><div><strong>Complete your business profile</strong><p id="bpHomeText"></p></div><button class="button" type="button" onclick="switchTo('profile')">Complete profile</button></div>
       <div class="home-quick" id="homeQuick" hidden><div class="home-kicker">Quick actions</div><div class="home-quick-actions">
         <button class="button" type="button" id="homeNewInvoice">+ Create invoice</button>
@@ -6576,10 +6576,10 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div id="booksPanelRecurringJ" hidden>
         <div class="insight">
           <h3>Recurring journals</h3>
-          <p class="section-sub">Rent, subscriptions, retainers — post on a schedule when you open Books. Pause, edit, or run once from the list.</p>
+          <p class="section-sub">Rent, subscriptions, retainers — view scheduled journals and run due entries manually. Pause or edit schedules from the list.</p>
           <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;align-items:center">
             <button type="button" class="button primary" id="btnAddRecurringJournal" data-role-gate="books.write" data-open-recurring-journal>New schedule</button>
-            <span id="booksRecurringJStats" class="section-sub"></span>
+            <button type="button" class="button small" id="booksRecurringJRefresh" hidden>Refresh</button><span id="booksRecurringJStats" class="section-sub" aria-live="polite"></span>
           </div>
           <div id="booksRecurringJList"></div>
         </div>
@@ -9887,6 +9887,8 @@ async function startCloudSyncInner(client, user) {
     if(!workspaceCacheReady)await loadUserLocalDbAsync(user.id,org);
     if(!workspaceCacheCurrent())throw new Error('Workspace cache boundary failed');
     setCurrentOrgRole(cloud.memberRole);
+    // Independent Books schedule prefetch, never a gate on invoices/ledger hydration.
+    refreshBooksRecurringSlice(true).catch(()=>{});
     loadTierCache(); await getEntitlements(true); updateGrowthMeter();
     try { switchTo('dashboard'); } catch (_) { try { dashboard(); } catch (__) {} }
     const loaded = await hydrateFromCloud();
@@ -30203,6 +30205,7 @@ function setBooksPage(page, tab) {
 function setBooksTab(tab) {
   const conf = BOOKS_PAGES[booksPage] || BOOKS_PAGES.home;
   const allowed = (conf.tabs || []).map(t => t.id);
+  const previousBooksTab=booksTab;
   booksTab = allowed.includes(tab) ? tab : (conf.defaultTab || 'overview');
   document.querySelectorAll('#booksTabs [data-books-tab]').forEach(btn => {
     btn.classList.toggle('primary', btn.getAttribute('data-books-tab') === booksTab);
@@ -30255,6 +30258,10 @@ function setBooksTab(tab) {
       el.setAttribute('hidden', '');
     }
   });
+  if (booksTab === 'recurringj') {
+    renderBooksRecurringJ();
+    refreshBooksRecurringSlice(previousBooksTab!=='recurringj').catch(()=>{});
+  }
   if (booksTab === 'controls') renderCoreAccountingConfig();
   if (['payables', 'apqueue', 'apsuppliers', 'appaid'].includes(booksTab)) {
     try {
@@ -36143,6 +36150,9 @@ function renderArApSubledgers() {
 }
 
 function booksView() {
+  if(booksPage==='recurring'&&booksTab==='recurringj'){
+    setBooksPage('recurring','recurringj');return;
+  }
   try { wireReportPreviewModal(); } catch (_) {}
   ensureBooksDb();
   const __sig0 = (db.journals || []).length + '|' + (db.cashEntries || []).length + '|' + (db.invoices || []).length;
@@ -38418,6 +38428,10 @@ function mergeBooksRecurringRows(rows) {
       _booksRecurringCloudAt:row.updated_at,_booksRecurringCloudId:row.id};
     const old=(db.recurringJournals||[]).find(x=>x.id===id);
     if(!old){db.recurringJournals.push(mapped);changed=true;continue;}
+    // A poll started before a successful atomic run must not rewind its due date.
+    const before=Date.parse(old._booksRecurringCloudAt||''),incoming=Date.parse(row.updated_at||'');
+    if(Number.isFinite(before)&&Number.isFinite(incoming)&&incoming<before)continue;
+    if(old._booksRecurringCloudId&&old._booksRecurringCloudId!==row.id){old._booksRecurringConflict=true;changed=true;continue;}
     if(old._booksRecurringDirty){
       if(old._booksRecurringCloudAt && row.updated_at!==old._booksRecurringCloudAt){old._booksRecurringConflict=true;changed=true;}
       continue;
@@ -38427,10 +38441,79 @@ function mergeBooksRecurringRows(rows) {
   return changed;
 }
 
+// Schedule reads have their own flight, freshness state, and visible-tab timer.
+let booksRecurringReadFlight=null, booksRecurringReadState=null;
+function booksRecurringReadAllowed(){
+  return !!(cloud?.client&&cloud?.user&&workspaceCacheCurrent()&&can('books.view'));
+}
+function booksRecurringReadScopeCurrent(s){
+  return !!(s&&booksRecurringReadAllowed()&&s.scope===booksReadScope()&&s.db===db&&s.client===cloud.client&&s.org===cloud.organizationId);
+}
+function booksRecurringVisible(){
+  return document.visibilityState!=='hidden'&&document.getElementById('books')?.classList.contains('active')&&booksTab==='recurringj';
+}
+function booksRecurringStatusText(){
+  if(!cloud?.user)return '';
+  if(!booksRecurringReadAllowed())return 'Workspace access must be verified';
+  const state=booksRecurringReadState;
+  if(!booksRecurringReadScopeCurrent(state))return 'Loading schedules…';
+  if(state.status==='loading')return 'Refreshing schedules…';
+  if(state.status==='error')return 'Refresh failed — retry';
+  return 'Synced '+new Date(state.lastSuccess).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+function repaintBooksRecurringIfVisible(){
+  if(booksRecurringVisible())try{renderBooksRecurringJ();}catch(e){console.warn('recurring render',e.message||e);}
+}
+function refreshBooksRecurringSlice(force=false){
+  if(!booksRecurringReadAllowed())return Promise.resolve(false);
+  if(booksRecurringReadScopeCurrent(booksRecurringReadFlight))return booksRecurringReadFlight.promise;
+  const previous=booksRecurringReadState;
+  if(!force&&booksRecurringReadScopeCurrent(previous)&&Date.now()-previous.lastAttempt<10000)return Promise.resolve(false);
+  const flight={scope:booksReadScope(),db,client:cloud.client,org:cloud.organizationId,lastAttempt:Date.now(),lastSuccess:booksRecurringReadScopeCurrent(previous)?previous.lastSuccess:0,status:'loading',promise:null};
+  booksRecurringReadFlight=flight;
+  booksRecurringReadState=flight;
+  // Defer to a microtask so coalesced callers always receive the same promise.
+  flight.promise=Promise.resolve().then(async()=>{
+    if(!booksRecurringReadScopeCurrent(flight))return false;
+    repaintBooksRecurringIfVisible();
+    try{
+      const result=await recoveryReadAll('books_recurring_journals',flight.org);
+      if(!booksRecurringReadScopeCurrent(flight)||booksRecurringReadFlight!==flight)return false;
+      if(result.error)throw result.error;
+      const rows=result.data||[];
+      const ids=new Set(),localIds=new Set();
+      for(const row of rows){
+        if(row.organization_id!==flight.org||!row.id||!row.local_id||ids.has(row.id)||localIds.has(row.local_id))throw Error('Unexpected schedule identity');
+        ids.add(row.id);localIds.add(row.local_id);
+      }
+      const changed=mergeBooksRecurringRows(rows);
+      // Retain local drafts and local-only records; this read is not a deletion workflow.
+      flight.lastSuccess=Date.now();flight.status='fresh';
+      if(changed&&cloud.hydrated)persistDb();
+      console.info('InvoiceDey recurring schedule refresh', {durationMs:flight.lastSuccess-flight.lastAttempt,count:rows.length});
+      return true;
+    }catch(e){
+      if(booksRecurringReadScopeCurrent(flight)){
+        flight.status='error';console.warn('Recurring schedule refresh',e.message||e);
+      }
+      return false;
+    }finally{
+      if(booksRecurringReadFlight===flight)booksRecurringReadFlight=null;
+      if(booksRecurringReadScopeCurrent(flight))repaintBooksRecurringIfVisible();
+    }
+  });
+  return flight.promise;
+}
 function renderBooksRecurringJ() {
   const el = document.getElementById('booksRecurringJList');
   const stats = document.getElementById('booksRecurringJStats');
   if (!el) return;
+  const refreshButton=document.getElementById('booksRecurringJRefresh');
+  if(refreshButton){refreshButton.hidden=!cloud?.user;refreshButton.disabled=!!cloud?.user&&!booksRecurringReadAllowed();}
+  if(cloud?.user&&!booksRecurringReadAllowed()){
+    if(stats)stats.textContent='Workspace access must be verified';
+    el.textContent='Recurring schedules are unavailable until workspace access is verified.';return;
+  }
   ensureBooksDb();
   const list = (db.recurringJournals || []).slice().sort((a, b) => {
     const aa = a.active === false ? 1 : 0;
@@ -38445,8 +38528,13 @@ function renderBooksRecurringJ() {
     stats.textContent = list.length
       ? (list.length + ' schedule' + (list.length === 1 ? '' : 's') + ' · ' + activeN + ' active' + (pausedN ? (' · ' + pausedN + ' paused') : '') + (cloud?.user&&!BOOKS_ATOMIC_RECURRING_AUTO_RUN?' · Preview: run due schedules manually':'')+(cloud?.user&&localReviewCount?' · '+localReviewCount+' local occurrence(s) need reconciliation':''))
       : '';
+    const syncText=booksRecurringStatusText();
+    if(syncText)stats.textContent+=(stats.textContent?' · ':'')+syncText;
   }
   if (!list.length) {
+    if(cloud?.user&&(!booksRecurringReadScopeCurrent(booksRecurringReadState)||booksRecurringReadState.status!=='fresh')){
+      el.textContent=booksRecurringStatusText();return;
+    }
     el.innerHTML = '<div style="padding:16px;border:1px dashed var(--line);border-radius:12px">' +
       '<p class="section-sub" style="margin:0">No recurring journals yet.</p>' +
       '<p class="section-sub" style="margin:8px 0 0">Example: Dr Rent expense / Cr Bank every month.</p></div>';
@@ -38771,6 +38859,10 @@ function startLiveSyncWatchers() {
   });
   clearInterval(LIVE_SYNC.pollTimer);
   setInterval(()=>{if(document.visibilityState==='visible'&&document.getElementById('books')?.classList.contains('active'))refreshBooksJournalSlice().catch(()=>{});},15000);
+  setInterval(()=>{if(booksRecurringVisible())refreshBooksRecurringSlice().catch(()=>{});},10000);
+  window.addEventListener('focus',()=>{if(booksRecurringVisible())refreshBooksRecurringSlice(true).catch(()=>{});});
+  window.addEventListener('online',()=>{if(booksRecurringVisible())refreshBooksRecurringSlice(true).catch(()=>{});});
+  document.addEventListener('visibilitychange',()=>{if(booksRecurringVisible())refreshBooksRecurringSlice(true).catch(()=>{});});
   LIVE_SYNC.pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refreshFromCloudLive({ reason: 'poll' }).catch(() => {});
@@ -38789,10 +38881,12 @@ try {
 
 /** Immediate push of pending bills + cash so other approvers see level advances. */
 async function pushBillApprovalToCloud(bill) {
-  if (!bill || !cloud?.client || !cloud?.user) return false;
-  try {
-    const organizationId = cloud.organizationId || await ensureCloudOrganization();
-    if (!organizationId) return false;
+  if(!bill||!workspaceCacheCurrent()||!workspaceRowBelongs(bill,cloud.organizationId)||!cloud?.client||!cloud?.user)return false;
+  const originDb=db,originClient=cloud.client,originUser=cloud.user.id,originOrg=cloud.organizationId;
+  const current=()=>db===originDb&&cloud.client===originClient&&cloud.user?.id===originUser&&cloud.organizationId===originOrg&&workspaceCacheCurrent();
+  try{
+    const organizationId = originOrg;
+    if(!current())return false;
     bill.updated_at = new Date().toISOString();
     const payload = {
       organization_id: organizationId,
@@ -38824,10 +38918,12 @@ async function pushBillApprovalToCloud(bill) {
       },
       updated_at: bill.updated_at
     };
-    const { data: existing } = await cloud.client.from('books_bills')
+    const { data: existing,error:lookupError } = await cloud.client.from('books_bills')
       .select('id').eq('organization_id', organizationId).eq('local_id', bill.id).maybeSingle();
+    if(lookupError){console.warn('Bill identity lookup failed; insert prevented');return false;}
+    if(!current())return false;
     if (existing?.id) {
-      let up = await cloud.client.from('books_bills').update(payload).eq('id', existing.id);
+      let up = await cloud.client.from('books_bills').update(payload).eq('organization_id',organizationId).eq('id', existing.id);
       if (up.error) { console.warn('bill approval push', up.error.message); return false; }
       return true;
     }
@@ -39203,24 +39299,17 @@ async function pushBooksToCloudInner() {
       },
       updated_at: new Date().toISOString()
     };
-    const { data: existing } = await cloud.client.from('books_bills')
+    if(!current())return;
+    const { data: existing,error:lookupError } = await cloud.client.from('books_bills')
       .select('id').eq('organization_id', organizationId).eq('local_id', b.id).maybeSingle();
+    if(!current())return;
+    if(lookupError){console.warn('Bill identity lookup failed; insert prevented');continue;}
     if (existing?.id) {
-      const up = await cloud.client.from('books_bills').update(payload).eq('id', existing.id);
-      if (up.error) {
-        // Fallback without new columns if migration not run yet
-        const slim = Object.assign({}, payload);
-        delete slim.approval_meta; delete slim.requested_by; delete slim.requested_by_email; delete slim.documents;
-        await cloud.client.from('books_bills').update(slim).eq('id', existing.id);
-      }
+      const up = await cloud.client.from('books_bills').update(payload).eq('organization_id',organizationId).eq('id', existing.id);
+      if(up.error)console.warn('Bill update not confirmed',up.error.message);
     } else {
-      const ins = await cloud.client.from('books_bills').insert(payload);
-      if (ins.error) {
-        const slim = Object.assign({}, payload);
-        delete slim.approval_meta; delete slim.requested_by; delete slim.requested_by_email; delete slim.documents;
-        const ins2 = await cloud.client.from('books_bills').insert(slim);
-        if (ins2.error) console.warn('books_bills', ins2.error.message);
-      }
+      const ins=await cloud.client.from('books_bills').insert(payload);
+      if(ins.error)console.warn('Bill insert not confirmed; no fallback',ins.error.message);
     }
   }
   // Cash entries (pending approval + posted)
@@ -39380,7 +39469,20 @@ async function recoveryReadAll(table, org, columns='*', key='id') {
   const check=()=>{if(cloud.client!==client||cloud.user?.id!==uid||cloud.organizationId!==org)throw new Error('Workspace changed during retrieval');};
   const query=()=>client.from(table).select(columns,{count:'exact'}).eq('organization_id',org);
   const rows=[], seen=new Set(); let expected=null;
-  for(let offset=0;;offset+=200){check();const r=await query().order(key).range(offset,offset+199);check();if(r.error)throw r.error;if(expected===null)expected=r.count;if(r.count!==expected)throw new Error(table+' count changed');for(const row of r.data||[]){if(row.organization_id!==org||seen.has(row[key])||row[key]==null)throw new Error(table+' invalid row identity');seen.add(row[key]);rows.push(row);}if(rows.length===expected)break;if(!r.data?.length||rows.length>expected||r.data.length<200)throw new Error(table+' incomplete retrieval');}
+  const pageSize=['books_journals','books_cash_entries'].includes(table)?1000:200;
+  for(let offset=0;;){
+    check();const r=await query().order(key).range(offset,offset+pageSize-1);check();
+    if(r.error)throw r.error;
+    if(expected===null){expected=r.count;if(!Number.isInteger(expected)||expected<0)throw Error(table+' missing exact count');}
+    if(r.count!==expected)throw Error(table+' count changed');
+    const page=r.data||[];
+    if(page.length>pageSize)throw Error(table+' unexpected page size');
+    for(const row of page){if(row.organization_id!==org||seen.has(row[key])||row[key]==null)throw Error(table+' invalid row identity');seen.add(row[key]);rows.push(row);}
+    if(rows.length===expected)break;
+    if(!page.length||rows.length>expected)throw Error(table+' incomplete retrieval');
+    // Respect a lower API row cap; never skip rows by advancing the requested size.
+    offset+=page.length;
+  }
   return {data:rows,error:null};
 }
 
@@ -39423,9 +39525,9 @@ async function refreshBooksJournalSlice(force=false){
     }
     if(!check())return false;
     const changed=mergeBooksJournalRows(rows);
-    const rj=await client.from('books_recurring_journals').select('*').eq('organization_id',org);
     if(!check())return false;
-    const scheduleChanged=!rj.error&&!(rj.data||[]).some(r=>r.organization_id!==org)&&mergeBooksRecurringRows(rj.data||[]);
+    // Recurring schedules are refreshed by their independent visible-tab reader.
+    const scheduleChanged=false;
     if(booksFastReadBaseline===base)base.from=started;
     if(changed||scheduleChanged) {
       persistDb();
@@ -39445,6 +39547,7 @@ async function pullBooksFromCloud() {
   if (!workspaceCacheCurrent()||!cloud.client || !cloud.user) return;
   ensureBooksDb();
   const organizationId = await ensureCloudOrganization();
+  refreshBooksRecurringSlice().catch(()=>{});
   const journalReadStarted=Date.now(), journalDb=db, journalScope=booksReadScope();
   const { data: journals, error: jErr } = await recoveryReadAll('books_journals',organizationId);
   if(journalDb!==db||journalScope!==booksReadScope())throw Error('Workspace changed during Books retrieval');
@@ -39554,8 +39657,7 @@ async function pullBooksFromCloud() {
       db.coaExtra.push({ id: row.code, name: row.name, type: row.account_type || 'asset' });
     });
   } catch (_) {}
-  const { data: rjs, error: rjError } = await cloud.client.from('books_recurring_journals').select('*').eq('organization_id', organizationId);
-  if(!rjError) mergeBooksRecurringRows(rjs || []);
+  // Do not issue a slower duplicate schedule read here; the independent reader started first.
   // Audit events (append-only merge)
   try {
     const { data: audits, error: aErr } = await cloud.client.from('books_audit_events')
@@ -43301,6 +43403,7 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   openRecurringJournalModal();
 });
+document.getElementById('booksRecurringJRefresh')?.addEventListener('click',()=>refreshBooksRecurringSlice(true).catch(()=>{}));
 document.getElementById('rjCancel')?.addEventListener('click', closeRecurringJournalModal);
 document.getElementById('rjAddLine')?.addEventListener('click', () => { rjLineCount++; rjRenderLines(); });
 document.getElementById('rjSave')?.addEventListener('click', () => {
