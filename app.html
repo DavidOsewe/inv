@@ -5442,6 +5442,126 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 -->
+<style id="id-preflight-v4">
+/* InvoiceDey pre-migration: approvals, activity and mobile layout. */
+html[data-id-brand-surface="workspace"] #workspaceUtility{display:flex;align-items:center;justify-content:flex-end;gap:12px;min-height:60px;padding:8px 0;margin:0 0 12px;background:var(--bg);color:var(--text)}
+#workspaceUtility .wu-home{display:none;background:transparent;border:0;padding:0;text-align:left;cursor:pointer;color:inherit}
+#workspaceUtility .wu-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--muted);font-weight:600}
+html[data-id-brand-surface="workspace"] #workspaceUtility #notifBell{position:relative!important;inset:auto!important;display:grid;place-items:center;height:44px;width:44px;min-width:44px;border-radius:8px!important;border:1px solid var(--line);background:var(--panel);color:var(--text);box-shadow:none!important;transform:none!important}
+#notifBell svg{display:block}#notifBellBadge{position:absolute;top:2px;right:2px;min-width:18px;height:18px;font-size:11px;line-height:18px;padding:0 3px}
+html[data-id-brand-surface="workspace"] #notifPanel{position:fixed;top:64px;right:24px;bottom:auto;left:auto;max-height:min(76vh,640px);width:min(440px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 12px 40px #172a4526;color:var(--text);z-index:85}
+#notifPanel[hidden]{display:none!important}
+#notifPanel:not([hidden]){display:flex;flex-direction:column}
+#notifPanel .notif-panel-head{padding:18px 18px 12px;align-items:flex-start;gap:8px;border:0}
+#notifPanel h2{font-size:22px;margin:0;font-weight:650}
+#notifSyncStatus{font-size:12px;color:var(--muted);margin:3px 0 0}
+#notifPanel .notif-settings{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel-2);margin:0 12px;padding:12px;border-radius:8px}
+#notifPermissionLabel{flex:1 1 150px;font-size:13px;line-height:1.45}
+#notifPanel .notif-panel-actions{padding:10px 12px;justify-content:space-between}
+#notifPanel .notif-item{display:grid;gap:4px;padding:16px 18px;margin:0;border:0;border-bottom:1px solid var(--line);border-radius:0;text-align:left;color:var(--text);background:var(--panel);width:100%;white-space:normal;overflow-wrap:anywhere;min-height:70px}
+#notifPanel .notif-item.is-unread{background:var(--panel-2);border-left:0}
+#notifPanel .notif-item.is-unread .notif-item-title::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--blue,#234e85);border-radius:50%;vertical-align:middle}
+#notifPanel .notif-item-title{font-size:15px;font-weight:700}
+#notifPanel .notif-item-body{font-size:13px;color:var(--text)}
+#notifPanel .notif-item-meta{font-size:12px;color:var(--muted);margin:0}
+#notifPanel .notif-panel-list{overflow-y:auto;overscroll-behavior:contain;min-height:140px}
+#approvals .approvals-hero{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;align-items:flex-end;margin-bottom:20px!important;gap:18px}
+#approvals .approvals-hero .dash-title{font-size:clamp(28px,3.7vw,44px)!important;font-weight:500;line-height:1.1;letter-spacing:-.045em}
+#approvals .approvals-hero .dash-sub{font-size:15px!important;max-width:560px;margin-top:8px;line-height:1.5}
+#approvals .approval-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0 0 24px}
+#approvals .ar-metric{display:grid;grid-template-columns:1fr auto;align-items:end;text-align:left;gap:10px;padding:16px 18px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:10px;cursor:pointer;min-width:0}
+#approvals .ar-metric>span:first-child{grid-column:1/-1;font-size:13px;font-weight:650;color:var(--muted);line-height:1.3}
+#approvals .ar-metric strong{font-size:35px;line-height:1;letter-spacing:-.04em;font-weight:550;font-variant-numeric:tabular-nums}
+#approvals .ar-metric-arrow{font-size:19px;color:var(--muted)}
+#approvals .ar-register{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;min-width:0}
+#approvals #approvalsTabs{display:flex;align-items:center;gap:16px;flex-wrap:wrap;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0 0 18px;padding:0;background:transparent}
+#approvals #approvalsTabs button{order:0;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;min-height:46px;padding:8px 2px 12px;color:var(--muted)!important;font-weight:650;font-size:14px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+#approvals #approvalsTabs button[aria-selected="true"]{color:var(--text)!important;box-shadow:inset 0 -2px 0 var(--blue,#234e85)!important}
+#approvals #approvalsTabs [data-appr-count]{color:inherit;font-size:12px;font-weight:500;min-width:1ch}
+#approvals #approvalsActionBadge{display:none!important}
+#approvals .ar-toolbar{display:grid;grid-template-columns:minmax(170px,1fr) minmax(125px,200px) minmax(120px,170px) auto;align-items:end;gap:10px;margin-bottom:12px}
+#approvals .ar-toolbar .field{margin:0;min-width:0;max-width:none}
+#approvals .ar-toolbar label{font-size:13px;font-weight:600;color:var(--text);margin-bottom:5px;display:block}
+#approvals .ar-toolbar input,#approvals .ar-toolbar select{min-height:44px;width:100%;font-size:14px}
+#approvals .ar-summary{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted);margin:14px 0}
+#approvals .ar-records{display:grid;gap:0}
+#approvals .ar-record{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,.88fr) auto;gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line);min-width:0}
+#approvals .ar-record>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;overflow-wrap:anywhere}
+#approvals .ar-record h3{font-size:16px;line-height:1.35;margin:0;font-weight:650;color:var(--text)}
+#approvals .ar-kind,#approvals .ar-caption,#approvals .ar-date{font-size:12px;color:var(--muted);line-height:1.45}
+#approvals .ar-doc{display:block;margin-top:2px}
+#approvals .ar-person strong,#approvals .ar-value strong{font-size:14px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums}
+#approvals .ar-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--text)}
+#approvals .ar-state::before{content:"";width:8px;height:8px;border-radius:50%;background:#62748a;flex:none}
+#approvals .ar-state.pending::before{background:#3269ab}#approvals .ar-state.done::before{background:#257655}#approvals .ar-state.rejected::before{background:#b84343}
+#approvals .ar-open{min-height:44px;white-space:nowrap;font-size:13px}
+.ar-empty{padding:34px 18px;text-align:center;color:var(--muted);display:flex;align-items:center;flex-direction:column;gap:8px}
+.ar-empty svg{color:var(--muted)}.ar-empty h3{font-size:18px;color:var(--text);margin:0;font-weight:650}.ar-empty p{max-width:390px;line-height:1.5;font-size:14px;margin:0}.ar-empty button{margin-top:8px}
+.ar-pagination{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin:16px 0 0}.ar-pagination span{color:var(--muted);font-size:12px;margin-right:auto}
+#approvalDetailModal .tr-review-head small{display:none}
+#approvalDetailModal .tr-review-body,#transferDetailModal .tr-review-body,#purchaseDetailModal .tr-review-body{min-width:0;overflow-wrap:anywhere}
+#approvalDetailModal .ar-author-line{display:grid;gap:4px;padding:10px 0;border-bottom:1px solid var(--line)}
+#approvalDetailModal .ar-author-line:last-child{border:0}
+#approvalDetailModal .ar-author-line strong{color:var(--text);font-size:14px}
+#approvalDetailModal .ar-author-line span{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+#approvalDetailModal .tr-step small,#transferDetailModal .tr-step small{font-size:12px}
+#approvalDetailModal .tr-step-name,#transferDetailModal .tr-step-name{overflow-wrap:anywhere}
+#approvalDetailModal .tr-review-foot .button{min-height:44px}
+html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifPanel) :is(button,input,select):focus-visible{outline:2px solid #3269ab!important;outline-offset:3px}
+@media(max-width:1050px){
+ #approvals .ar-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}
+ #approvals .ar-record{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px}
+ #approvals .ar-open{justify-self:start;align-self:end}
+}
+@media(max-width:640px){
+ html[data-id-brand-surface="workspace"] #workspaceUtility{position:sticky;top:0;z-index:32;min-height:58px;padding:6px 0;margin:0 0 14px;justify-content:flex-start}
+ #workspaceUtility .wu-home{display:flex;flex:none;min-height:44px;align-items:center;font-size:19px}
+ #workspaceUtility .wu-name{margin-left:auto;font-size:12px;text-align:right;max-width:40%;flex:1}
+ html[data-id-brand-surface="workspace"] #notifPanel{top:64px;left:10px;right:10px;bottom:auto;width:auto;max-height:calc(100dvh - 150px - env(safe-area-inset-bottom,0px));border-radius:10px}
+ #notifPanel .button{min-height:44px}#notifPanel .notif-panel-head{padding:12px}
+ #approvals .approvals-hero{flex-direction:column;align-items:stretch;gap:10px}
+ #approvals .dash-hero-actions{ display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between}
+ #approvals .dash-hero-actions .button{min-height:44px}
+ #approvals .approval-overview{gap:6px;margin-bottom:16px}
+ #approvals .ar-metric{padding:10px 8px;gap:7px;min-height:96px}
+ #approvals .ar-metric>span:first-child{font-size:12px;line-height:1.3}
+ #approvals .ar-metric strong{font-size:26px}
+ #approvals .ar-metric-arrow{font-size:15px}
+ #approvals .ar-register{padding:12px}
+ #approvals #approvalsTabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px;margin-bottom:14px}
+ #approvals #approvalsTabs button{justify-content:space-between;padding:8px 3px;font-size:13px;white-space:normal;min-height:44px}
+ #approvals .ar-toolbar{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #approvals .ar-toolbar .ar-search-field{grid-column:1/-1}
+ #approvals .ar-toolbar .ar-refresh{grid-column:1/-1;justify-self:stretch;min-height:44px}
+ #approvals .ar-toolbar :is(input,select){font-size:16px}
+ #approvals .ar-record{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:14px 0}
+ #approvals .ar-main{grid-column:1/-1}
+ #approvals .ar-open{grid-column:1/-1;justify-self:stretch}
+ .ar-pagination{flex-wrap:wrap;justify-content:space-between}
+ html[data-id-brand-surface="workspace"] .more-sheet{max-height:calc(100dvh - 28px);overflow:auto;overscroll-behavior:contain;padding-bottom:calc(18px + env(safe-area-inset-bottom,0px))}
+ html[data-id-brand-surface="workspace"] .more-sheet-grid :is(button,a){min-height:56px;padding:10px 12px;overflow-wrap:anywhere}
+ html[data-id-brand-surface="workspace"] .bottom-nav button{min-height:54px;line-height:1.2;white-space:normal}
+ html[data-id-brand-surface="workspace"] .modalback .modal{max-height:calc(100dvh - env(safe-area-inset-top,0px) - 8px)!important;max-width:100vw!important;min-width:0;overflow-y:auto;overscroll-behavior:contain}
+ html[data-id-brand-surface="workspace"] :is(.modalback,.view.active,.more-sheet) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select){font-size:16px}
+ html[data-id-brand-surface="workspace"] :is(.modalback,.view.active) .searchable-select-toggle{min-height:44px}
+ html[data-id-brand-surface="workspace"] :is(.modalback,.view.active) .searchable-select-wrap{min-width:0;max-width:100%}
+ html[data-id-brand-surface="workspace"] :is(.tr-layout,.access-layout,.access-fields,.form-layout)>*{min-width:0}
+ #approvalDetailModal .tr-steps,#transferDetailModal .tr-steps{display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-start}
+ #approvalDetailModal .tr-step,#transferDetailModal .tr-step{min-width:90px;max-width:none;flex:1 1 100px}
+ #approvalDetailModal .tr-review-foot,#transferDetailModal .tr-review-foot{flex-wrap:wrap;gap:8px}
+ #approvalDetailModal .tr-review-foot .button,#transferDetailModal .tr-review-foot .button{flex:1 1 125px;min-height:44px}
+ #approvalDetailModal .tr-tabs,#transferDetailModal .tr-tabs{overflow-x:auto;white-space:nowrap}
+ #approvalDetailModal .tr-tabs button,#transferDetailModal .tr-tabs button{min-height:44px;flex:none}
+ #transferDetailModal .tr-table{width:100%;table-layout:fixed;overflow-wrap:anywhere}
+ #admin .access-editor,#admin .access-roster{min-width:0;max-width:100%;overflow-x:auto}
+ html.id-keyboard-open .bottom-nav{display:none!important}
+ html.id-keyboard-open .editor-sticky-bar{position:static!important;margin:12px 0!important}
+ html.id-keyboard-open #workspaceUtility{position:static!important}
+}
+@media(prefers-reduced-motion:reduce){#workspaceUtility *,#notifPanel *,#approvals *{transition:none!important;animation:none!important}}
+@media print{#workspaceUtility,#notifPanel{display:none!important}}
+
+</style>
 </head>
 <body>
 <div class="app">
@@ -5536,26 +5656,29 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     <!-- Member-safe Approvals workspace (no Books access required) -->
     <section class="view" id="approvals">
       <div class="dash-hero approvals-hero">
-        <div class="dash-hero-text">
-          <div class="dash-greeting">Approvals</div>
-          <h1 class="dash-title">Authorization centre</h1>
-          <p class="dash-sub">Review business requests, monitor authorization status and inspect supporting evidence.</p>
-        </div>
-        <div class="dash-hero-actions">
-          <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
-          <button class="button primary" type="button" id="approvalsNewRequestBtn" data-role-gate="expenses.request">+ Expense request</button>
-        </div>
+        <div class="dash-hero-text"><h1 class="dash-title">Approvals</h1><p class="dash-sub">Review requests, track decisions and inspect the supporting evidence.</p></div>
+        <div class="dash-hero-actions"><button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button><button class="button" type="button" data-role-gate="approvals.settings" onclick="openTransferApprovalSettings()">Policy settings</button><button class="button primary" type="button" id="approvalsNewRequestBtn" data-role-gate="expenses.request">+ Expense request</button></div>
       </div>
-      <div class="enterprise-links"><button class="button" onclick="switchTo('books');setBooksPage('ap')">Supplier bills &amp; expenses</button><button class="button" onclick="switchTo('fleet')">Fleet</button><button class="button" onclick="openTransferApprovalSettings()">Policy settings</button></div><div class="field" style="max-width:280px;margin:12px 0"><label for="stage8dModule">Workstream</label><select id="stage8dModule" onchange="stage8dModuleFilter=this.value;renderApprovalsWorkspace()"><option value="all">All requests</option><option value="cash">Cash expenses</option><option value="bill">Supplier bills</option><option value="fleet">Fleet expenditure</option><option value="purchase">Purchase orders</option><option value="transfer">Stock transfers</option></select></div><div id="approvalOverview" class="approval-overview"></div><div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approvals">
-        <button type="button" class="inv-tab primary" data-appr-tab="mine" aria-selected="true">My requests</button>
-        <button type="button" class="inv-tab" data-appr-tab="action" aria-selected="false">Needs action <span class="nav-badge" id="approvalsActionBadge" hidden></span></button>
-        <button type="button" class="inv-tab" data-appr-tab="all" aria-selected="false">In progress</button>
-        <button type="button" class="inv-tab" data-appr-tab="history" aria-selected="false">History</button>
+      <div id="approvalOverview" class="approval-overview"></div>
+      <div class="ar-register">
+      <div class="inv-tabs" id="approvalsTabs" role="tablist" aria-label="Approval requests">
+        <button type="button" class="inv-tab primary" role="tab" data-appr-tab="action" aria-controls="approvalsPanelAction" aria-selected="true">Needs action <span data-appr-count="action">0</span><span id="approvalsActionBadge" hidden></span></button>
+        <button type="button" class="inv-tab" role="tab" data-appr-tab="mine" aria-controls="approvalsPanelMine" aria-selected="false">My requests <span data-appr-count="mine">0</span></button>
+        <button type="button" class="inv-tab" role="tab" data-appr-tab="all" aria-controls="approvalsPanelAll" aria-selected="false">In progress <span data-appr-count="all">0</span></button>
+        <button type="button" class="inv-tab" role="tab" data-appr-tab="history" aria-controls="approvalsPanelHistory" aria-selected="false">History <span data-appr-count="history">0</span></button>
       </div>
-      <div id="approvalsPanelMine" class="appr-panel"></div>
-      <div id="approvalsPanelAction" class="appr-panel" hidden></div>
-      <div id="approvalsPanelAll" class="appr-panel" hidden></div>
-      <div id="approvalsPanelHistory" class="appr-panel" hidden></div>
+      <div class="ar-toolbar">
+        <div class="field ar-search-field"><label for="approvalSearch">Search requests</label><input id="approvalSearch" type="search" placeholder="Name, request or reference" autocomplete="off"></div>
+        <div class="field"><label for="stage8dModule">Request type</label><select id="stage8dModule"><option value="all">All requests</option><option value="cash">Cash expenses</option><option value="bill">Supplier bills</option><option value="fleet">Fleet expenditure</option><option value="purchase">Purchase orders</option><option value="transfer">Stock transfers</option></select></div>
+        <div class="field"><label for="approvalStatus">Status</label><select id="approvalStatus"><option value="all">All statuses</option><option value="pending">Pending</option><option value="decided">Completed</option><option value="rejected">Rejected</option></select></div>
+        <button class="button ar-refresh" type="button" id="approvalRefresh">Refresh</button>
+      </div>
+      <div class="ar-summary"><span id="approvalResultSummary" aria-live="polite"></span><span id="approvalRefreshStatus" role="status">Workspace records</span></div>
+      <div id="approvalsPanelAction" class="appr-panel" role="tabpanel"></div>
+      <div id="approvalsPanelMine" class="appr-panel" role="tabpanel" hidden></div>
+      <div id="approvalsPanelAll" class="appr-panel" role="tabpanel" hidden></div>
+      <div id="approvalsPanelHistory" class="appr-panel" role="tabpanel" hidden></div>
+      </div>
     </section>
 
     <section class="view" id="pulse">
@@ -17685,7 +17808,7 @@ function listApprovalHistoryItems() {
       });
     });
   } catch (_) {}
-  return out.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, orgWide ? 120 : 40);
+  return out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }
 
 function apprStatusBadge(st) {
@@ -17763,7 +17886,7 @@ function openApprovalDetail(kind, id) {
     m.id = 'approvalDetailModal';
     m.innerHTML = '<div class="modal tr-review" role="dialog" aria-modal="true" aria-labelledby="approvalDetailTitle">' +
       '<div class="tr-review-head">' +
-      '<div><small>APPROVAL WORKSPACE</small><h2 id="approvalDetailTitle">Request</h2></div>' +
+      '<div><h2 id="approvalDetailTitle">Request</h2></div>' +
       '<button type="button" class="button small" id="approvalDetailClose">Close</button></div>' +
       '<div id="approvalDetailBody" class="tr-review-body"></div>' +
       '<div class="tr-review-foot" style="justify-content:flex-end" id="approvalDetailActions"></div></div>';
@@ -17826,9 +17949,10 @@ function openApprovalDetail(kind, id) {
   m.style.display = 'grid';
 }
 
-let _apprTab = 'mine';
+let _apprTab = 'action';
 function setApprovalsTab(tab) {
-  _apprTab = tab || 'mine';
+  const next = ['mine','action','all','history'].includes(tab)?tab:'action';
+  if(next!==_apprTab)approvalRegisterPage=0;_apprTab=next;
   document.querySelectorAll('#approvalsTabs [data-appr-tab]').forEach(btn => {
     const on = btn.getAttribute('data-appr-tab') === _apprTab;
     btn.classList.toggle('primary', on);
@@ -17872,141 +17996,94 @@ function stage8dApprovalModule(item) {
  const e=item.entity || (db.bills||[]).find(b=>b.id===item.id);
  return item.kind==='bill' && /^\[Fleet vehicle:/.test(e?.note||'') ? 'fleet' : item.kind;
 }
-function renderApprovalsWorkspace() {
-  const mineEl = document.getElementById('approvalsPanelMine');
-  const actionEl = document.getElementById('approvalsPanelAction');
-  const allEl = document.getElementById('approvalsPanelAll');
-  const items = (typeof listPendingApprovalItems === 'function' ? listPendingApprovalItems() : []).filter(i=>stage8dModuleFilter==='all'||stage8dApprovalModule(i)===stage8dModuleFilter);
-  const actionItems = items.filter(i => i.canAct);
-  const waitingItems = items.filter(i => !i.canAct);
-  const overview = document.getElementById('approvalOverview');
-  if (overview) overview.innerHTML = [['Awaiting your review',actionItems.length],['Other pending requests',waitingItems.length],['Stock transfer policy',approvalsEnabledTransfers()?'Required':'Direct movement']].map(([label,value])=>`<div><small>${label}</small><strong>${value}</strong></div>`).join('') + '<button class="button" type="button" onclick="openTransferApprovalSettings()">Approval policies</button>';
-  const mine = (typeof listMyExpenseRequests === 'function' ? listMyExpenseRequests() : []).filter(i=>stage8dModuleFilter==='all'||stage8dApprovalModule(i)===stage8dModuleFilter);
-
-  const badge = document.getElementById('approvalsActionBadge');
-  if (badge) {
-    if (actionItems.length) {
-      badge.hidden = false;
-      badge.textContent = actionItems.length > 99 ? '99+' : String(actionItems.length);
-    } else {
-      badge.hidden = true;
-      badge.textContent = '';
-    }
-  }
-
-  if (mineEl) {
-    if (!mine.length) {
-      mineEl.innerHTML = '<div class="empty" style="padding:24px">' +
-        '<h3 style="margin:0 0 6px">No requests yet</h3>' +
-        '<p class="section-sub">Submit an expense with a receipt. You can track status here without opening Books.</p>' +
-        '<button type="button" class="button primary" id="approvalsEmptyRequest" data-role-gate="expenses.request">+ Expense request</button></div>';
-    } else {
-      mineEl.innerHTML = mine.map(r => {
-        return '<div class="appr-card">' +
-          '<div class="appr-card-head"><div><div class="appr-card-title">' + String(r.title).replace(/</g, '') + '</div>' +
-          '<div class="appr-card-meta">' + String(r.kind).toUpperCase() + (r.entity ? ' · '+fleetEsc(approvalRequester(r.entity)) : '') + ' · ' +
-          (r.kind === 'transfer' ? 'Inventory movement' : (typeof money === 'function' ? money(r.amount, r.currency) : r.amount)) +
-          (apprEntityDocs(r.entity).length ? (' · 📎 ' + apprEntityDocs(r.entity).length) : '') +
-          '</div></div>' + apprStatusBadge(r.status) + '</div>' +
-          expenseChainProgressHtml(r.entity) +
-          '<div class="appr-actions">' +
-          '<button type="button" class="button small" data-appr-open="' + r.kind + ':' + r.id + '">View details</button>' +
-          '</div></div>';
-      }).join('');
-    }
-  }
-
-  if (actionEl) {
-    if (!actionItems.length) {
-      actionEl.innerHTML = '<div class="empty" style="padding:24px"><h3 style="margin:0 0 6px">Nothing waiting on you</h3>' +
-        '<p class="section-sub">When someone submits a request at your approval level, it appears here.</p></div>';
-    } else {
-      actionEl.innerHTML = actionItems.map(it => {
-        const title = it.title || it.kind;
-        return '<div class="appr-card">' +
-          '<div class="appr-card-head"><div><div class="appr-card-title">' + String(title).replace(/</g, '') + '</div>' +
-          '<div class="appr-card-meta">' + String(it.kind).toUpperCase() + (it.entity ? ' · '+fleetEsc(approvalRequester(it.entity)) : '') +
-          (it.amount != null ? (' · ' + (typeof money === 'function' ? money(it.amount, it.currency) : it.amount)) : '') +
-          '</div></div>' + apprStatusBadge(it.status || 'pending_approval') + '</div>' +
-          (it.entity ? expenseChainProgressHtml(it.entity) : '') +
-          '<div class="appr-actions" data-inbox-bind="1">' +
-          '<button type="button" class="button small" data-appr-open="' + it.kind + ':' + it.id + '">View details</button>' +
-          (inboxItemHtml(it).match(/<button[^>]*data-inbox-[\s\S]*?<\/button>/g) || []).join('') +
-          '</div></div>';
-      }).join('');
-      actionEl.querySelectorAll('[data-inbox-bind]').forEach(el => bindApprovalsInboxActions(el));
-    }
-  }
-
-  if (allEl) {
-    if (!waitingItems.length && !actionItems.length) {
-      allEl.innerHTML = '<div class="empty" style="padding:24px"><h3 style="margin:0 0 6px">No requests in progress</h3>' +
-        '<p class="section-sub">Pending matrix items across the organisation show here.</p></div>';
-    } else {
-      const all = actionItems.concat(waitingItems);
-      allEl.innerHTML = all.map(it => {
-        return '<div class="appr-card">' +
-          '<div class="appr-card-head"><div><div class="appr-card-title">' + String(it.title || it.kind).replace(/</g, '') + '</div>' +
-          '<div class="appr-card-meta">' + String(it.kind).toUpperCase() + (it.entity ? ' · '+fleetEsc(approvalRequester(it.entity)) : '') +
-          (it.levelLabel ? (' · waiting on ' + String(it.levelLabel).replace(/</g, '')) : '') +
-          (it.isMine ? ' · you submitted' : '') +
-          '</div></div>' + apprStatusBadge(it.status || 'pending_approval') + '</div>' +
-          (it.entity ? expenseChainProgressHtml(it.entity) : '') +
-          '<div class="appr-actions">' +
-          '<button type="button" class="button small" data-appr-open="' + it.kind + ':' + it.id + '">View details</button>' +
-          '</div></div>';
-      }).join('');
-    }
-  }
-
-  const histEl = document.getElementById('approvalsPanelHistory');
-  if (histEl) {
-    const hist = (typeof listApprovalHistoryItems === 'function' ? listApprovalHistoryItems() : []).filter(i=>stage8dModuleFilter==='all'||stage8dApprovalModule(i)===stage8dModuleFilter);
-    if (!hist.length) {
-      histEl.innerHTML = '<div class="empty" style="padding:24px">' +
-        '<h3 style="margin:0 0 6px">No approval history yet</h3>' +
-        '<p class="section-sub">Approved, posted, paid, and rejected requests appear here for audit.</p></div>';
-    } else {
-      const orgWide = typeof canSeeOrgApprovalHistory === 'function' && canSeeOrgApprovalHistory();
-      histEl.innerHTML =
-        '<p class="section-sub" style="margin:0 0 12px">' +
-        (orgWide
-          ? 'Organisation history — all approved, posted, paid, and rejected requests.'
-          : 'Your history — requests you submitted or acted on as approver.') +
-        '</p>' +
-        hist.map(it => {
-          const when = it.at ? String(it.at).slice(0, 16).replace('T', ' ') : '';
-          return '<div class="appr-card">' +
-            '<div class="appr-card-head"><div><div class="appr-card-title">' + String(it.title || it.kind).replace(/</g, '') + '</div>' +
-            '<div class="appr-card-meta">' + String(it.kind).toUpperCase() + (it.entity ? ' · '+fleetEsc(approvalRequester(it.entity)) : '') +
-            (it.amount != null ? (' · ' + (typeof money === 'function' ? money(it.amount, it.currency) : it.amount)) : '') +
-            (when ? (' · ' + when) : '') +
-            (it.isMine ? ' · you' : '') +
-            (apprEntityDocs(it.entity).length ? (' · 📎 ' + apprEntityDocs(it.entity).length) : '') +
-            '</div></div>' + apprStatusBadge(it.status) + '</div>' +
-            (it.entity ? expenseChainProgressHtml(it.entity) : '') +
-            '<div class="appr-actions">' +
-            '<button type="button" class="button small" data-appr-open="' + it.kind + ':' + it.id + '">View details</button>' +
-            '</div></div>';
-        }).join('');
-    }
-  }
-
-  document.querySelectorAll('#approvals [data-appr-open]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const raw = btn.getAttribute('data-appr-open') || '';
-      const idx = raw.indexOf(':');
-      if (idx < 0) return;
-      openApprovalDetail(raw.slice(0, idx), raw.slice(idx + 1));
-    });
-  });
-  document.getElementById('approvalsEmptyRequest')?.addEventListener('click', () => {
-    try { openBillModal(); } catch (e) { toast(e.message || 'Could not open request'); }
-  });
+// InvoiceDey pre-migration: action-first approvals, no writes from register.
+let approvalRegisterScope='', approvalRegisterQuery='', approvalRegisterStatus='all', approvalRegisterPage=0;
+const approvalRegisterPageSize=20;
+const approvalKindNames={bill:'Supplier bill',cash:'Cash expense',fleet:'Fleet expense',purchase:'Purchase order',transfer:'Stock transfer'};
+function approvalRegisterEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function approvalRegisterDate(v){if(!v)return 'Date not recorded';const d=new Date(v);return Number.isNaN(d.getTime())?String(v).slice(0,10):d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}
+function approvalRegisterPending(e){return ['pending_approval','pending_review'].includes(e?.status);}
+function approvalRegisterRequest(e){return !!(e&&(e.requested_by||e.requested_by_email||e.requested_at||e.submitted_by||e.submitted_at||e.approved_at||e.rejected_at||e.status==='rejected'||approvalRegisterPending(e)||(Array.isArray(e.approval_chain)&&e.approval_chain.length)));}
+function approvalRegisterOwn(kind,e){if(!e)return false;const id=['transfer','purchase'].includes(kind)?e.submitted_by||e.requested_by||e.created_by:e.requested_by||e.requested_by_user_id;return id?String(id)===String(cloud?.user?.id||''):['transfer','purchase'].includes(kind)?isInventoryRequester(e):isSelfExpenseRequest(e);}
+function approvalRegisterLabel(r){return approvalKindNames[stage8dApprovalModule(r)]||approvalKindNames[r.kind]||'Request';}
+function approvalRegisterTitle(kind,e){return kind==='bill'?e.supplier||'Supplier bill':kind==='cash'?e.note||'Cash expense':kind==='purchase'?e.purchase_number||'Purchase order':e.transfer_number||'Stock transfer';}
+function approvalRegisterAllOwn(){
+ const rows=[];
+ for(const [kind,list] of [['bill',db.bills],['cash',db.cashEntries],['purchase',db.purchases],['transfer',db.stockTransfers]]) for(const e of list||[]){
+  if(kind==='cash'&&e.type!=='out'||!approvalRegisterOwn(kind,e)||!approvalRegisterRequest(e))continue;
+  rows.push({kind,id:e.id,entity:e,status:e.status,title:approvalRegisterTitle(kind,e),amount:kind==='purchase'?e.total:kind==='transfer'?null:e.amount,currency:e.currency,at:e.updated_at||e.requested_at||e.submitted_at||e.created_at||e.date||e.order_date||''});
+ }
+ return rows.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+}
+function approvalRegisterStatusName(s,kind){
+ return ({pending_review:'Awaiting review',pending_approval:'Awaiting approval',approved:'Approved',posted:'Posted',open:'Approved / open',paid:'Paid',rejected:'Rejected',ordered:'Ordered',received:'Received',in_transit:'In transit',cancelled:'Cancelled',draft:'Draft'})[s]||String(s||'Not recorded').replace(/_/g,' ');
+}
+function approvalRegisterCurrent(e,r){
+ if(!approvalRegisterPending(e))return '';
+ if(['transfer','purchase'].includes(r.kind))return e.assigned_approver_id?approvalPerson(e.assigned_approver_id,null,null,null,'Assigned approver'):'Routing needs attention';
+ const lvl=(e.approval_chain||[])[Math.max(0,Number(e.approval_level_index)||0)];
+ return lvl?(approvalLevelPerson(lvl)||levelApproverSummary(lvl)||lvl.label||'Approval'):(r.levelLabel||'Approval');
+}
+function approvalRegisterRecordHtml(r,action){
+ const e=r.entity||{},st=r.status||e.status||'pending_approval', kind=r.kind, k=approvalRegisterLabel(r);
+ const esc=approvalRegisterEsc, who=approvalRequester(e), docs=apprEntityDocs(e).length, when=e.requested_at||e.submitted_at||e.created_at||e.date||e.order_date||r.at;
+ const amt=r.amount??(kind==='purchase'?e.total:kind==='transfer'?null:e.amount);
+ const amount=amt==null?'—':money(amt,r.currency||e.currency);
+ const state=approvalRegisterPending({status:st})?'pending':st==='rejected'?'rejected':['approved','open','posted','paid','received'].includes(st)?'done':'neutral';
+ const assignee=approvalRegisterCurrent(e,r);
+ const chain=Array.isArray(e.approval_chain)?e.approval_chain:[], approved=chain.filter(l=>l.status==='approved').length;
+ return '<article class="ar-record"><div class="ar-main"><span class="ar-kind">'+esc(k)+'</span><h3>'+esc(r.title||approvalRegisterTitle(kind,e))+'</h3><span class="ar-date">'+esc(approvalRegisterDate(when))+(docs?' <span class="ar-doc">'+docs+' attachment'+(docs!==1?'s':'')+'</span>':'')+'</span></div>'+
+ '<div class="ar-person"><span class="ar-caption">Requested by</span><strong>'+esc(who.replace(/ · /g,' — '))+'</strong>'+(assignee?'<span class="ar-caption">With '+esc(assignee.replace(/ · /g,' — '))+'</span>':'')+'</div>'+
+ '<div class="ar-value"><span class="ar-caption">Amount</span><strong>'+esc(amount)+'</strong><span class="ar-state '+state+'">'+esc(approvalRegisterStatusName(st,kind))+'</span>'+(chain.length?'<span class="ar-caption">'+approved+' of '+chain.length+' levels approved</span>':'')+'</div>'+
+ '<button type="button" class="button '+(action?'primary':'')+' ar-open" data-appr-open="'+esc(kind+':'+r.id)+'">'+(action?'Review request':'View details')+'<span aria-hidden="true"> →</span></button></article>';
+}
+function approvalRegisterReset(){
+ const scope=approvalDirectoryScope();
+ if(scope===approvalRegisterScope)return;
+ approvalRegisterScope=scope;approvalRegisterQuery='';approvalRegisterStatus='all';approvalRegisterPage=0;stage8dModuleFilter='all';_apprTab='action';
+ const q=document.getElementById('approvalSearch'),st=document.getElementById('approvalStatus'),mod=document.getElementById('stage8dModule');
+ if(q)q.value='';if(st)st.value='all';if(mod)mod.value='all';document.querySelectorAll('#approvals .appr-panel').forEach(p=>p.replaceChildren());setApprovalsTab('action');
+}
+function renderApprovalsWorkspace(){
+ approvalRegisterReset();const root=document.getElementById('approvals');if(!root)return;
+ // Never display previous workspace rows during restore or role transition.
+ if(cloud?.user&&(!workspaceCacheCurrent()||!cloud.hydrated)){for(const p of root.querySelectorAll('.appr-panel'))p.textContent='Loading verified workspace requests…';root.querySelector('#approvalOverview')?.replaceChildren();root.querySelectorAll('[data-appr-count]').forEach(x=>x.textContent='—');return;}
+ const items=listPendingApprovalItems().filter(i=>i.entity&&workspaceRowBelongs(i.entity,cloud.organizationId));
+ const own=approvalRegisterAllOwn(),history=listApprovalHistoryItems().filter(i=>approvalRegisterRequest(i.entity));
+ // Preserve original access controls. Never expose the organisation-wide pending queue to an unrelated ordinary member.
+ const visible=items.filter(i=>canSeeOrgApprovalHistory()||i.canAct||approvalRegisterOwn(i.kind,i.entity)||isApprovalHistoryRelatedToMe(i.entity));
+ const action=visible.filter(i=>i.canAct);
+ const sorted=a=>a.slice().sort((a,b)=>String(a.entity?.requested_at||a.entity?.submitted_at||a.entity?.date||a.entity?.created_at||'').localeCompare(String(b.entity?.requested_at||b.entity?.submitted_at||b.entity?.date||b.entity?.created_at||'')));
+ const tabs={action:sorted(action),mine:own,all:sorted(visible),history};
+ for(const [tab,rows] of Object.entries(tabs)){const el=root.querySelector('[data-appr-count="'+tab+'"]');if(el)el.textContent=rows.length;}
+ const overview=document.getElementById('approvalOverview');
+ if(overview)overview.innerHTML=[['Awaiting your review',action.length,'action'],['Your pending requests',own.filter(i=>approvalRegisterPending(i.entity)).length,'mine'],['Requests in progress',visible.length,'all']].map(([label,n,t])=>'<button type="button" class="ar-metric" data-ar-metric="'+t+'"><span>'+label+'</span><strong>'+n+'</strong><span class="ar-metric-arrow" aria-hidden="true">→</span></button>').join('');
+ overview?.querySelectorAll('[data-ar-metric]').forEach(b=>b.onclick=()=>{setApprovalsTab(b.dataset.arMetric);renderApprovalsWorkspace();});
+ const badge=document.getElementById('approvalsActionBadge');if(badge){badge.hidden=!action.length;badge.textContent=action.length?String(action.length):'';}
+ const q=approvalRegisterQuery.trim().toLocaleLowerCase();
+ const matches=r=>{
+  const e=r.entity||{},status=r.status||e.status||'pending_approval';if(stage8dModuleFilter!=='all'&&stage8dApprovalModule(r)!==stage8dModuleFilter)return false;
+  if(approvalRegisterStatus==='pending'&&!approvalRegisterPending({status})||approvalRegisterStatus==='decided'&&!['approved','open','posted','paid','ordered','received','in_transit'].includes(status)||approvalRegisterStatus==='rejected'&&status!=='rejected')return false;
+  return !q||[r.title,r.id,approvalRegisterLabel(r),approvalRequester(e),approvalRegisterCurrent(e,r),e.note,e.purchase_number,e.transfer_number,approvalRegisterStatusName(status,r.kind)].filter(Boolean).join(' ').toLocaleLowerCase().includes(q);
+ };
+ const rows=(tabs[_apprTab]||action).filter(matches),pages=Math.max(1,Math.ceil(rows.length/approvalRegisterPageSize));approvalRegisterPage=Math.max(0,Math.min(approvalRegisterPage,pages-1));
+ const panel=document.getElementById('approvalsPanel'+_apprTab[0].toUpperCase()+_apprTab.slice(1));
+ if(!panel)return;
+ const empty={action:['You’re up to date','New requests assigned to you will appear here.'],mine:['No requests yet','Requests you submit will appear here.'],all:['No requests in progress','Pending requests you can access will appear here.'],history:['No approval history','Completed decisions will appear here.']}[_apprTab];
+ const filterActive=!!q||stage8dModuleFilter!=='all'||approvalRegisterStatus!=='all';
+ const heading=document.getElementById('approvalResultSummary');if(heading)heading.textContent=rows.length+' request'+(rows.length!==1?'s':'')+(filterActive?' matching filters':'');
+ const shown=rows.slice(approvalRegisterPage*approvalRegisterPageSize,(approvalRegisterPage+1)*approvalRegisterPageSize);
+ panel.innerHTML=shown.length?'<div class="ar-records">'+shown.map(r=>approvalRegisterRecordHtml(r,_apprTab==='action')).join('')+'</div>':'<div class="ar-empty"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-5"/></svg><h3>'+approvalRegisterEsc(filterActive?'No matching requests':empty[0])+'</h3><p>'+approvalRegisterEsc(filterActive?'Try a different search or clear your filters.':empty[1])+'</p>'+(filterActive?'<button class="button" type="button" data-ar-clear>Clear filters</button>':'')+'</div>';
+ if(pages>1)panel.insertAdjacentHTML('beforeend','<div class="ar-pagination"><span>Page '+(approvalRegisterPage+1)+' of '+pages+'</span><button class="button" data-ar-prev '+(!approvalRegisterPage?'disabled':'')+'>Previous</button><button class="button" data-ar-next '+(approvalRegisterPage===pages-1?'disabled':'')+'>Next</button></div>');
+ panel.querySelectorAll('[data-appr-open]').forEach(b=>b.onclick=()=>{const [kind,...parts]=b.dataset.apprOpen.split(':');openApprovalDetail(kind,parts.join(':'));});
+ panel.querySelector('[data-ar-prev]')?.addEventListener('click',()=>{approvalRegisterPage--;renderApprovalsWorkspace();});
+ panel.querySelector('[data-ar-next]')?.addEventListener('click',()=>{approvalRegisterPage++;renderApprovalsWorkspace();});
+ panel.querySelector('[data-ar-clear]')?.addEventListener('click',()=>{approvalRegisterQuery='';approvalRegisterStatus='all';stage8dModuleFilter='all';approvalRegisterPage=0;document.getElementById('approvalSearch').value='';document.getElementById('approvalStatus').value='all';document.getElementById('stage8dModule').value='all';renderApprovalsWorkspace();});
 }
 
 function approvalsView() {
-  setApprovalsTab(_apprTab || 'mine');
+  approvalRegisterReset();
+  setApprovalsTab(_apprTab || 'action');
   renderApprovalsWorkspace();
   refreshApprovalDirectory().then(changed=>{if(changed&&document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();});
   try { applyRoleGates(); } catch (_) {}
@@ -18312,367 +18389,203 @@ function logStockAudit(action, entityType, entityId, summary, meta) {
     });
   } catch (_) {}
 }
-function pendingApprovalsCount() {
-  ensurePosDb();
-  const t = (db.stockTransfers || []).filter(x => x.status === 'pending_approval' && canActOnStockTransfer(x)).length;
-  const p = (db.purchases || []).filter(x => x.status === 'pending_approval' && canActOnPurchase(x)).length;
-  const exp = (db.bills || []).filter(x => x.status === 'pending_review' || x.status === 'pending_approval').length
-    + (db.cashEntries || []).filter(x => x.status === 'pending_review' || x.status === 'pending_approval').length;
-  return t + p + exp;
+function pendingApprovalsCount(){
+ if(cloud?.user&&(!workspaceCacheCurrent()||!cloud.hydrated))return 0;
+ return listPendingApprovalItems().filter(x=>x.canAct).length;
 }
 
-/* ---------- Approvals notification centre ---------- */
-function ensureNotificationsDb() {
-  if (!db.notifications) db.notifications = [];
-  return db.notifications;
+// Verified, per-workspace notifications. Browser alerts are generic and only for new confirmed activity.
+let arAlertFlight=null, arAlertLastAt=0, arAlertLastScope='', arAlertMemory={}, arAlertPending=new Set(), arAlertResultScope='', arAlertError='', arAlertLastSuccess=0;
+const arAlertWindow=7*86400000, arAlertMax=80;
+const arAlertTables=[['bill','books_bills','requested_by'],['cash','books_cash_entries','requested_by'],['purchase','purchases','submitted_by'],['transfer','stock_transfers','submitted_by']];
+function arAlertScope(){
+ if(!cloud?.user?.id||!cloud.organizationId||!cloud.client||!workspaceCacheCurrent()||!cloud.hydrated||currentOrgRole()==='none')return null;
+ return {uid:cloud.user.id,org:cloud.organizationId,client:cloud.client,db,key:cloud.user.id+':'+cloud.organizationId};
 }
-
-function notifActorKey() {
-  try {
-    const me = typeof expenseActorMeta === 'function' ? expenseActorMeta() : {};
-    return {
-      userId: me.userId || (cloud && cloud.user && cloud.user.id) || null,
-      email: String(me.email || (cloud && cloud.user && cloud.user.email) || '').toLowerCase() || null
-    };
-  } catch (_) {
-    return { userId: null, email: null };
+function arAlertCurrent(s){return !!s&&workspaceCacheCurrent()&&cloud.hydrated&&cloud.user?.id===s.uid&&cloud.organizationId===s.org&&cloud.client===s.client&&db===s.db&&currentOrgRole()!=='none';}
+function arAlertAllowed(app){try{return requireAppInstalled(app,{silent:true})&&appRoleVisible(appRegistryEntry(app))&&can(VIEW_ROLE_REQUIREMENTS[app]);}catch(_){return false;}}
+function arAlertKey(s){return 'invoicedey-alerts-v4:'+s.key;}
+function arAlertRead(s){
+ if(!arAlertCurrent(s))return {enabled:false,seen:{},items:[],seeded:{}};
+ try {const raw=JSON.parse(localStorage.getItem(arAlertKey(s))||'null');if(raw&&raw.scope===s.key&&Array.isArray(raw.items))return raw;}catch(_){}
+ return arAlertMemory[s.key]||{scope:s.key,enabled:false,seen:{},items:[],seeded:{}};
+}
+function arAlertWrite(s,a){if(!arAlertCurrent(s))return false;arAlertMemory[s.key]=a;try{localStorage.setItem(arAlertKey(s),JSON.stringify(a));return true;}catch(_){return false;}}
+function arAlertCanKind(k){
+ if(k==='invoice')return arAlertAllowed('invoices');
+ if(!arAlertAllowed('approvals'))return false;
+ if(k==='bill'||k==='cash')return can('expenses.request')||can('expenses.review')||can('expenses.approve');
+ if(k==='purchase')return can('purchases.create')||can('purchases.approve');
+ return can('transfers.create')||can('transfers.approve');
+}
+function arAlertVisible(n,s){
+ if(!arAlertCurrent(s)||!arAlertCanKind(n.kind))return false;
+ if(n.pending)return arAlertResultScope===s.key&&arAlertPending.has(n.key)&&canApproveApprovals();
+ return n.audience==='self'||n.kind==='invoice';
+}
+function listMyNotifications(){const s=arAlertScope();return s?arAlertRead(s).items.filter(n=>arAlertVisible(n,s)).slice(0,arAlertMax):[];}
+function unreadNotificationCount(){return listMyNotifications().filter(n=>!n.read).length;}
+// Legacy hooks cannot forward local activity to another user's browser; only confirmed cloud reads create alerts.
+function pushApprovalNotification(){return null;}
+function notifyApproversOfRequest(){try{arAlertSchedule();}catch(_){}}
+function notifyRequesterOfStatus(){try{arAlertSchedule();}catch(_){}}
+function syncPendingApprovalNotifs(){try{arAlertSchedule();}catch(_){}}
+function arAlertSchedule(){if(arAlertScope())arAlertScan(false).catch(()=>{});}
+function markNotificationRead(id){const s=arAlertScope();if(!s)return;const a=arAlertRead(s);const n=a.items.find(n=>n.id===id&&arAlertVisible(n,s));if(n){n.read=true;arAlertWrite(s,a);}refreshNotificationUi();}
+function markAllNotificationsRead(){const s=arAlertScope();if(!s)return;const a=arAlertRead(s);a.items.filter(n=>arAlertVisible(n,s)).forEach(n=>n.read=true);arAlertWrite(s,a);refreshNotificationUi();}
+function arAlertEvent(kind,row,s){
+ if(row.organization_id!==s.org||!row.id||!arAlertCanKind(kind))return null;
+ if(kind==='invoice'){if(row.status!=='paid')return null;return {key:'invoice:'+row.id+':paid',kind,entity_id:row.local_invoice_id||row.id,title:'Invoice payment confirmed',body:row.invoice_number||'Invoice paid',audience:'workspace',pending:false};}
+ const meta=row.approval_meta||{}, entity={...row,id:row.local_id||row.id,approval_chain:meta.approval_chain||row.approval_chain||[],approval_level_index:meta.approval_level_index??row.approval_level_index??0,type:row.entry_type};
+ if(kind==='cash'&&row.entry_type!=='out')return null;
+ const own=approvalRegisterOwn(kind,entity), pending=approvalRegisterPending(entity);
+ let action=false;try{action=pending&&!own&&(kind==='purchase'?canActOnPurchase(entity):kind==='transfer'?canActOnStockTransfer(entity):entity.approval_chain.length>0&&canActOnExpenseLevel(entity));}catch(_){}
+ const key=kind+':'+row.id+':'+(action?'review:'+entity.approval_level_index:'self:'+row.status+':'+entity.approval_level_index);
+ if(!action&&(!own||pending&&Number(entity.approval_level_index)===0||!pending&&!['open','posted','paid','approved','rejected','ordered','in_transit','received','cancelled'].includes(row.status)))return null;
+ return {key,kind,entity_id:entity.id,title:action?'Needs your approval':pending?'Approval level completed':kind==='transfer'&&row.status==='received'?'Stock transfer received':kind==='transfer'&&row.status==='in_transit'?'Stock transfer dispatched':approvalRegisterStatusName(row.status,kind)+' — request update',body:approvalRegisterTitle(kind,entity),audience:action?'assigned':'self',pending:action};
+}
+async function arAlertRows(s,kind,table,owner){
+ // Scoped cloud reads: pending queue + recently changed personal requests, not the general ledger.
+ const cutoff=new Date(Date.now()-arAlertWindow).toISOString(), rows=new Map();
+ async function read(make){
+  const size=200;for(let start=0;start<2000;start+=size){
+   if(!arAlertCurrent(s))throw Error('Workspace changed');const {data,error}=await make().order('id').range(start,start+size-1);
+   if(!arAlertCurrent(s))throw Error('Workspace changed');if(error)throw error;
+   for(const r of data||[]){if(r.organization_id!==s.org||!r.id)throw Error('Unexpected workspace row');rows.set(r.id,r);}
+   if(!data||data.length<size)return;
   }
+  throw Error('Activity window exceeds safe read limit');
+ }
+ const base=()=>s.client.from(table).select(kind==='invoice'?'id,organization_id,local_invoice_id,invoice_number,status,updated_at':kind==='bill'?'id,organization_id,local_id,status,requested_by,requested_by_email,supplier,amount,currency,approval_meta,updated_at':kind==='cash'?'id,organization_id,local_id,status,requested_by,requested_by_email,note,entry_type,amount,currency,approval_meta,updated_at':kind==='purchase'?'id,organization_id,local_id,status,submitted_by,assigned_approver_id,purchase_number,updated_at':'id,organization_id,local_id,status,submitted_by,assigned_approver_id,transfer_number,updated_at').eq('organization_id',s.org);
+ if(kind==='invoice'){await read(()=>base().eq('status','paid').gte('updated_at',cutoff));}
+ else{
+  const approve=kind==='bill'||kind==='cash'?can('expenses.approve')||can('expenses.review'):kind==='purchase'?can('purchases.approve'):can('transfers.approve');
+  if(approve)await read(()=>{let q=base().in('status',kind==='bill'||kind==='cash'?['pending_approval','pending_review']:['pending_approval']);if(kind==='purchase'||kind==='transfer')q=q.eq('assigned_approver_id',s.uid);return q;});
+  await read(()=>base().eq(owner,s.uid).gte('updated_at',cutoff));
+ }
+ return [...rows.values()];
 }
-
-function notifIsForMe(n) {
-  if (!n) return false;
-  const me = notifActorKey();
-  // Audience: specific user
-  if (n.for_user_id && me.userId && String(n.for_user_id) === String(me.userId)) return true;
-  if (n.for_email && me.email && String(n.for_email).toLowerCase() === me.email) return true;
-  // Audience: anyone who can act on approvals right now
-  if (n.audience === 'approvers') {
-    try {
-      if (typeof canApproveApprovals === 'function' && canApproveApprovals()) return true;
-      if (typeof can === 'function' && (can('expenses.approve') || can('expenses.review') || can('transfers.approve') || can('purchases.approve'))) return true;
-    } catch (_) {}
-  }
-  // Audience: open org broadcast (rare)
-  if (n.audience === 'org') return true;
-  // Fallback: if no targeting, show to current user only when they match requester fields stored on notif
-  if (!n.for_user_id && !n.for_email && n.audience !== 'approvers') {
-    // treat as for-me if created by others and title implies us — skip
-    return false;
-  }
-  return false;
+function arAlertDesktop(s,n){
+ if(!arAlertCurrent(s)||!arAlertRead(s).enabled||!arAlertVisible(n,s)||typeof Notification==='undefined'||Notification.permission!=='granted'||document.visibilityState==='visible')return;
+ try{
+  // Keep names, business names, amounts and descriptions off the OS lock screen.
+  const note=new Notification('InvoiceDey',{body:n.pending?'A new request needs your review.':n.kind==='invoice'?'An invoice payment was confirmed.':'There is an update in your workspace.',tag:'invoicedey:'+s.key+':'+n.key,renotify:false});
+  note.onclick=()=>{note.close();if(!arAlertCurrent(s)||!arAlertVisible(n,s))return;try{window.focus();arAlertOpen(n);}catch(_){}};
+ }catch(_){/* Unsupported OS/browser: in-app centre remains available. */}
 }
-
-function listMyNotifications() {
-  ensureNotificationsDb();
-  return (db.notifications || []).filter(notifIsForMe).slice(0, 40);
-}
-
-function unreadNotificationCount() {
-  return listMyNotifications().filter(n => !n.read).length;
-}
-
-function pushApprovalNotification(opts) {
-  opts = opts || {};
-  ensureNotificationsDb();
-  const n = {
-    id: (typeof uid === 'function' ? uid() : ('n' + Date.now() + Math.random().toString(36).slice(2, 7))),
-    created_at: new Date().toISOString(),
-    read: false,
-    type: opts.type || 'info', // pending | level_approved | approved | rejected | posted
-    title: opts.title || 'Approval update',
-    body: opts.body || '',
-    kind: opts.kind || null,
-    entity_id: opts.entityId || null,
-    for_user_id: opts.forUserId || null,
-    for_email: opts.forEmail ? String(opts.forEmail).toLowerCase() : null,
-    audience: opts.audience || null,
-    deep_link: opts.deepLink || 'approvals'
+async function arAlertScan(force=false){
+ const s=arAlertScope();if(!s){refreshNotificationUi();return false;}
+ if(arAlertFlight)return arAlertFlight.key===s.key?arAlertFlight.promise:false;
+ if(!force&&arAlertLastScope===s.key&&Date.now()-arAlertLastAt<30000)return false;
+ arAlertLastAt=Date.now();arAlertLastScope=s.key;
+ const flight={key:s.key,promise:null};arAlertFlight=flight;
+ flight.promise=(async()=>{
+  const specs=[...arAlertTables,['invoice','invoices',null]].filter(([kind])=>arAlertCanKind(kind));
+  const results=await Promise.allSettled(specs.map(async([kind,table,owner])=>({kind,rows:await arAlertRows(s,kind,table,owner)})));
+  if(!arAlertCurrent(s))return false;
+  if(arAlertResultScope!==s.key){arAlertResultScope=s.key;arAlertPending=new Set();arAlertLastSuccess=0;}
+  const fresh=[], ok=results.filter(x=>x.status==='fulfilled').map(x=>x.value);
+  // On failure, suppress stale pending alerts for that kind rather than pretending they are current.
+  arAlertPending=new Set();
+  for(const {kind,rows} of ok)for(const row of rows){const ev=arAlertEvent(kind,row,s);if(ev?.pending)arAlertPending.add(ev.key);if(ev)fresh.push(ev);}
+  const commit=()=>{
+   if(!arAlertCurrent(s))return;
+   const a=arAlertRead(s);a.seen=a.seen||{};a.seeded=a.seeded||{};const desktop=[];
+   for(const ev of fresh){
+    if(Object.prototype.hasOwnProperty.call(a.seen,ev.key))continue;
+    const seeded=!!a.seeded[ev.kind];a.seen[ev.key]=Date.now();
+    // Old decisions seed silently; current assigned backlog is available in-app without OS replay.
+    if(!seeded&&!ev.pending)continue;
+    const n={...ev,id:ev.key,created_at:new Date().toISOString(),read:false};a.items.unshift(n);if(seeded)desktop.push(n);
+   }
+   for(const {kind} of ok)a.seeded[kind]=true;
+   a.items=a.items.slice(0,arAlertMax);
+   // Retain the current pending keys and recent seen events to avoid repeated notifications.
+   const active=new Set(fresh.map(e=>e.key));for(const [k,t] of Object.entries(a.seen))if(!active.has(k)&&Date.now()-t>30*86400000)delete a.seen[k];
+   const durable=arAlertWrite(s,a);
+   if(durable)desktop.forEach(n=>arAlertDesktop(s,n)); // No duplicate-prone OS delivery if storage unavailable.
   };
-  // Avoid exact duplicates in the last minute (same type + entity)
-  const recent = (db.notifications || []).find(x =>
-    x.type === n.type && x.entity_id === n.entity_id &&
-    x.for_email === n.for_email && x.audience === n.audience &&
-    Math.abs(new Date(x.created_at) - new Date(n.created_at)) < 60000
-  );
-  if (recent) return recent;
-  db.notifications.unshift(n);
-  if (db.notifications.length > 60) db.notifications = db.notifications.slice(0, 60);
-  try {
-    // Prefer a light save path; full save can fail when browser storage is full
-    if (typeof save === 'function') save();
-  } catch (err) {
-    try { console.warn('notif save', err); } catch (_) {}
-  }
-  try { refreshNotificationUi(); } catch (_) {}
-  try { maybeBrowserNotify(n); } catch (_) {}
-  return n;
-}
-
-function notifyApproversOfRequest(entity, kind, title) {
-  if (!entity) return;
-  const amt = entity.amount != null && typeof money === 'function'
-    ? money(entity.amount, entity.currency) : (entity.amount || '');
-  pushApprovalNotification({
-    type: 'pending',
-    title: title || 'Approval needed',
-    body: (entity.supplier || entity.note || kind || 'Request') + (amt ? (' · ' + amt) : ''),
-    kind: kind || 'bill',
-    entityId: entity.id,
-    audience: 'approvers',
-    deepLink: 'approvals'
-  });
-}
-
-function notifyRequesterOfStatus(entity, kind, type, title, body) {
-  if (!entity) return;
-  const email = entity.requested_by_email || null;
-  const userId = entity.requested_by || entity.requested_by_user_id || null;
-  if (!email && !userId) return;
-  pushApprovalNotification({
-    type: type || 'info',
-    title: title || 'Request update',
-    body: body || '',
-    kind: kind || 'bill',
-    entityId: entity.id,
-    forUserId: userId,
-    forEmail: email,
-    deepLink: 'approvals'
-  });
-}
-
-function markNotificationRead(id) {
-  ensureNotificationsDb();
-  const n = (db.notifications || []).find(x => x.id === id);
-  if (n) { n.read = true; try { save(); } catch (_) {} }
+  if(navigator.locks?.request)await navigator.locks.request('invoicedey-alerts:'+s.key,commit);else commit();
+  if(!arAlertCurrent(s))return false;
+  arAlertError=results.some(x=>x.status!=='fulfilled')?'Some activity sources are unavailable. Retry to check again.':'';
+  if(ok.length)arAlertLastSuccess=Date.now();
   refreshNotificationUi();
+  // Keep the active register updated by the existing approval retrieval path on real queue changes.
+  const fingerprint=s.key+'|'+fresh.map(n=>n.key).sort().join('|');
+  if(document.getElementById('approvals')?.classList.contains('active')&&flight.key===s.key&&arAlertRegisterFingerprint!==fingerprint){arAlertRegisterFingerprint=fingerprint;pullApprovalsSliceFromCloud().then(()=>{if(arAlertCurrent(s)&&document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();}).catch(()=>{});}
+  return !arAlertError;
+ })().catch(()=>{if(arAlertCurrent(s)){arAlertError='Could not refresh activity. Try again.';arAlertPending.clear();refreshNotificationUi();}return false;}).finally(()=>{if(arAlertFlight===flight)arAlertFlight=null;});
+ return flight.promise;
 }
-
-function markAllNotificationsRead() {
-  listMyNotifications().forEach(n => { n.read = true; });
-  try { save(); } catch (_) {}
-  refreshNotificationUi();
+let arAlertRegisterFingerprint='';
+function arAlertPermissionLabel(s){
+ if(!s)return 'Available when this workspace is verified.';
+ if(typeof Notification==='undefined'||!window.isSecureContext)return 'Desktop alerts unavailable in this browser; in-app alerts still work.';
+ if(Notification.permission==='denied')return 'Desktop alerts blocked in browser settings.';
+ if(arAlertRead(s).enabled&&Notification.permission==='granted')return 'Desktop alerts on for this workspace while InvoiceDey is open.';
+ return 'Enable desktop alerts for this workspace.';
 }
-
-function maybeBrowserNotify(n) {
-  if (!n || n.read) return;
-  if (typeof document !== 'undefined' && document.visibilityState === 'visible') return;
-  if (typeof Notification === 'undefined') return;
-  if (Notification.permission !== 'granted') return;
-  try {
-    const note = new Notification(n.title || 'Invoicedey', {
-      body: n.body || '',
-      tag: n.entity_id || n.id,
-      silent: false
-    });
-    note.onclick = () => {
-      try { window.focus(); } catch (_) {}
-      try { switchTo('approvals'); } catch (_) {}
-      note.close();
-    };
-  } catch (_) {}
+async function requestBrowserNotifyPermission(){
+ const s=arAlertScope();if(!s)return toast('Verify the workspace first');
+ if(typeof Notification==='undefined'||!window.isSecureContext)return toast('Desktop alerts unavailable here');
+ const a=arAlertRead(s);if(a.enabled&&Notification.permission==='granted'){a.enabled=false;arAlertWrite(s,a);refreshNotificationUi();return;}
+ if(Notification.permission==='denied')return toast('Allow notifications in your browser site settings first');
+ try{const p=Notification.permission==='granted'?'granted':await Notification.requestPermission();if(!arAlertCurrent(s))return;
+  const next=arAlertRead(s);next.enabled=p==='granted';arAlertWrite(s,next);toast(p==='granted'?'Desktop alerts enabled for this workspace':'In-app alerts still work');refreshNotificationUi();
+ }catch(_){toast('Unable to enable desktop alerts');}
 }
-
-function requestBrowserNotifyPermission() {
-  if (typeof Notification === 'undefined') {
-    toast('Browser notifications not supported here');
-    return;
-  }
-  Notification.requestPermission().then(p => {
-    if (p === 'granted') toast('Desktop alerts enabled for approvals');
-    else toast('Permission declined — in-app alerts still work');
-    refreshNotificationUi();
-  }).catch(() => toast('Could not request permission'));
+function closeNotifPanel(){const p=document.getElementById('notifPanel');if(p){p.hidden=true;p.classList.add('is-closed');p.setAttribute('aria-hidden','true');}document.getElementById('notifBell')?.setAttribute('aria-expanded','false');}
+function isNotifPanelOpen(){return !document.getElementById('notifPanel')?.hidden&&!!document.getElementById('notifPanel');}
+function openNotifPanel(){ensureNotifUiShell();if(document.querySelector('.modalback.show'))return;const p=document.getElementById('notifPanel');p.hidden=false;p.classList.remove('is-closed');p.setAttribute('aria-hidden','false');document.getElementById('notifBell').setAttribute('aria-expanded','true');renderNotificationPanel();arAlertSchedule();}
+function ensureNotifUiShell(){
+ const main=document.querySelector('.app>.main');if(!main)return;
+ let bar=document.getElementById('workspaceUtility');
+ if(!bar){bar=document.createElement('div');bar.id='workspaceUtility';bar.className='workspace-utility';
+  bar.innerHTML='<button type="button" class="wu-home" aria-label="InvoiceDey home"><span class="id-wordmark" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span></button><span class="wu-name" id="wuName"></span><button type="button" id="notifBell" aria-label="Notifications" aria-expanded="false" aria-controls="notifPanel" class="notif-bell"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notifBellBadge" class="nav-badge" hidden></span></button>';
+  main.prepend(bar);bar.querySelector('.wu-home').onclick=()=>switchTo('dashboard');
+  bar.querySelector('#notifBell').onclick=e=>{e.stopPropagation();isNotifPanelOpen()?closeNotifPanel():openNotifPanel();};
+ }
+ if(!document.getElementById('notifPanel')){
+  const p=document.createElement('section');p.id='notifPanel';p.className='notif-panel is-closed';p.hidden=true;p.setAttribute('aria-hidden','true');p.setAttribute('aria-label','Notifications');
+  p.innerHTML='<div class="notif-panel-head"><div><h2>Notifications</h2><p id="notifSyncStatus" aria-live="polite"></p></div><button class="button" type="button" id="notifPanelClose" aria-label="Close notifications">Close</button></div><div class="notif-settings"><span id="notifPermissionLabel"></span><button class="button" type="button" id="notifEnableDesktop">Enable desktop alerts</button></div><div class="notif-panel-actions"><button class="button" type="button" id="notifRefresh">Refresh</button><button class="button" type="button" id="notifMarkAll">Mark all read</button></div><div id="notifPanelList" class="notif-panel-list"></div>';
+  document.body.appendChild(p);
+  p.querySelector('#notifPanelClose').onclick=closeNotifPanel;p.querySelector('#notifEnableDesktop').onclick=requestBrowserNotifyPermission;p.querySelector('#notifRefresh').onclick=()=>arAlertScan(true);p.querySelector('#notifMarkAll').onclick=markAllNotificationsRead;
+  document.addEventListener('click',e=>{if(isNotifPanelOpen()&&!p.contains(e.target)&&!bar.querySelector('#notifBell').contains(e.target))closeNotifPanel();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&isNotifPanelOpen()){closeNotifPanel();bar.querySelector('#notifBell').focus();}});
+ }
 }
-
-function closeNotifPanel() {
-  const panel = document.getElementById('notifPanel');
-  if (!panel) return;
-  panel.hidden = true;
-  panel.classList.add('is-closed');
-  panel.setAttribute('aria-hidden', 'true');
+function arAlertOpen(n){
+ const s=arAlertScope();if(!s||!arAlertVisible(n,s))return;
+ closeNotifPanel();markNotificationRead(n.id);
+ if(n.kind==='invoice'){switchTo('invoices');return;}
+ switchTo('approvals');if(!document.getElementById('approvals')?.classList.contains('active'))return;
+ setApprovalsTab(n.pending?'action':'mine');
+ // The existing detail actions and role checks remain authoritative.
+ const find=()=>({bill:db.bills,cash:db.cashEntries,purchase:db.purchases,transfer:db.stockTransfers}[n.kind]||[]).find(e=>String(e.id)===String(n.entity_id));
+ pullApprovalsSliceFromCloud(true).then(()=>{if(!arAlertCurrent(s)||!document.getElementById('approvals')?.classList.contains('active'))return;const e=find();if(e)openApprovalDetail(n.kind,e.id);else toast('Request is not available yet. Refresh the approval register.');}).catch(()=>toast('Could not load the request'));
 }
-
-function openNotifPanel() {
-  ensureNotifUiShell();
-  const panel = document.getElementById('notifPanel');
-  if (!panel) return;
-  // Don't open over an active modal
-  if (document.querySelector('.modalback.show')) return;
-  panel.hidden = false;
-  panel.classList.remove('is-closed');
-  panel.setAttribute('aria-hidden', 'false');
-  renderNotificationPanel();
+function renderNotificationPanel(){
+ ensureNotifUiShell();const list=document.getElementById('notifPanelList');if(!list)return;const s=arAlertScope(),items=listMyNotifications();
+ document.getElementById('notifPermissionLabel').textContent=arAlertPermissionLabel(s);
+ const enable=document.getElementById('notifEnableDesktop');enable.disabled=!s||typeof Notification==='undefined'||!window.isSecureContext||(typeof Notification!=='undefined'&&Notification.permission==='denied');enable.textContent=s&&arAlertRead(s).enabled&&typeof Notification!=='undefined'&&Notification.permission==='granted'?'Turn off desktop alerts':'Enable desktop alerts';
+ document.getElementById('notifSyncStatus').textContent=!s?'Waiting for workspace verification':(arAlertResultScope===s.key?arAlertError:'')|| (arAlertLastSuccess&&arAlertResultScope===s.key?'Checked '+new Date(arAlertLastSuccess).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'Checking workspace activity…');
+ document.getElementById('notifMarkAll').disabled=!items.some(n=>!n.read);
+ list.innerHTML=items.length?items.map(n=>'<button class="notif-item '+(!n.read?'is-unread':'')+'" type="button" data-notif-id="'+approvalRegisterEsc(n.id)+'"><span class="notif-item-title">'+approvalRegisterEsc(n.title)+'</span><span class="notif-item-body">'+approvalRegisterEsc(n.body)+'</span><span class="notif-item-meta">'+approvalRegisterEsc(approvalRegisterDate(n.created_at))+'</span></button>').join(''):'<div class="ar-empty"><h3>No new activity</h3><p>Assigned approvals, request decisions, stock movement updates and confirmed invoice payments appear here.</p></div>';
+ list.querySelectorAll('[data-notif-id]').forEach(b=>b.onclick=()=>{const n=items.find(n=>n.id===b.dataset.notifId);if(n)arAlertOpen(n);});
 }
-
-function isNotifPanelOpen() {
-  const panel = document.getElementById('notifPanel');
-  return !!(panel && !panel.hidden && !panel.classList.contains('is-closed'));
+function refreshNotificationUi(){
+ ensureNotifUiShell();const s=arAlertScope(),name=document.getElementById('wuName'),bell=document.getElementById('notifBell'),badge=document.getElementById('notifBellBadge');
+ if(name)name.textContent=s?db.profile?.name||'Business workspace':'Business workspace';
+ const count=unreadNotificationCount();if(badge){badge.hidden=!count;badge.textContent=count?String(Math.min(count,99))+(count>99?'+':''):'';}
+ if(bell)bell.setAttribute('aria-label',count?'Notifications, '+count+' unread':'Notifications');if(isNotifPanelOpen())renderNotificationPanel();
 }
-
-function ensureNotifUiShell() {
-  const headerActions = document.getElementById('headerActions');
-  let btn = document.getElementById('notifBell');
-  if (btn) {
-    // Re-home a leftover fixed body bell into the header actions row
-    if (headerActions && btn.parentElement !== headerActions) headerActions.appendChild(btn);
-    return;
-  }
-  btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = 'notifBell';
-  btn.className = 'notif-bell';
-  btn.setAttribute('aria-label', 'Notifications');
-  btn.setAttribute('aria-expanded', 'false');
-  btn.innerHTML = '<span class="notif-bell-icon" aria-hidden="true">🔔</span><span class="nav-badge" id="notifBellBadge" hidden></span>';
-  // Prefer header action row so the bell never covers + Create invoice / Share
-  if (headerActions) headerActions.appendChild(btn);
-  else document.body.appendChild(btn);
-
-  const panel = document.createElement('div');
-  panel.id = 'notifPanel';
-  panel.className = 'notif-panel is-closed';
-  panel.hidden = true;
-  panel.setAttribute('aria-hidden', 'true');
-  panel.innerHTML =
-    '<div class="notif-panel-head">' +
-    '<b>Notifications</b>' +
-    '<div class="notif-panel-actions">' +
-    '<button type="button" class="button small" id="notifEnableDesktop">Desktop alerts</button>' +
-    '<button type="button" class="button small" id="notifMarkAll">Mark all read</button>' +
-    '<button type="button" class="button small primary" id="notifPanelClose">Close</button>' +
-    '</div></div>' +
-    '<div id="notifPanelList" class="notif-panel-list"></div>';
-  document.body.appendChild(panel);
-
-  btn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (isNotifPanelOpen()) {
-      closeNotifPanel();
-      btn.setAttribute('aria-expanded', 'false');
-    } else {
-      openNotifPanel();
-      btn.setAttribute('aria-expanded', 'true');
-    }
-  });
-
-  // Event delegation so Close always works even if DOM is re-touched
-  panel.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const closeBtn = e.target.closest('#notifPanelClose');
-    if (closeBtn) {
-      e.preventDefault();
-      closeNotifPanel();
-      btn.setAttribute('aria-expanded', 'false');
-      return;
-    }
-    if (e.target.closest('#notifMarkAll')) {
-      e.preventDefault();
-      markAllNotificationsRead();
-      return;
-    }
-    if (e.target.closest('#notifEnableDesktop')) {
-      e.preventDefault();
-      requestBrowserNotifyPermission();
-    }
-  });
-
-  document.addEventListener('click', (e) => {
-    if (!isNotifPanelOpen()) return;
-    if (panel.contains(e.target) || btn.contains(e.target)) return;
-    closeNotifPanel();
-    btn.setAttribute('aria-expanded', 'false');
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && isNotifPanelOpen()) {
-      closeNotifPanel();
-      btn.setAttribute('aria-expanded', 'false');
-    }
-  });
-}
-
-function renderNotificationPanel() {
-  ensureNotifUiShell();
-  const list = document.getElementById('notifPanelList');
-  if (!list) return;
-  const items = listMyNotifications();
-  if (!items.length) {
-    list.innerHTML = '<div class="section-sub" style="padding:16px">No notifications yet. Approvers get alerts when requests land; requesters get updates on approve / reject.</div>';
-    return;
-  }
-  list.innerHTML = items.map(n => {
-    const unread = !n.read;
-    const when = n.created_at ? String(n.created_at).replace('T', ' ').slice(0, 16) : '';
-    return '<button type="button" class="notif-item' + (unread ? ' is-unread' : '') + '" data-notif-id="' + n.id + '">' +
-      '<div class="notif-item-title">' + String(n.title || '').replace(/</g, '') + '</div>' +
-      '<div class="notif-item-body">' + String(n.body || '').replace(/</g, '') + '</div>' +
-      '<div class="notif-item-meta">' + when + (n.kind ? (' · ' + n.kind) : '') + '</div></button>';
-  }).join('');
-  list.querySelectorAll('[data-notif-id]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-notif-id');
-      const n = (db.notifications || []).find(x => x.id === id);
-      markNotificationRead(id);
-      try {
-        if (n && n.kind && n.entity_id && typeof openApprovalDetail === 'function') {
-          openApprovalDetail(n.kind, n.entity_id);
-        } else {
-          switchTo(n && n.deep_link ? n.deep_link : 'approvals');
-        }
-      } catch (_) {
-        try { switchTo('approvals'); } catch (__) {}
-      }
-      const panel = document.getElementById('notifPanel');
-      if (panel) panel.hidden = true;
-    });
-  });
-}
-
-function refreshNotificationUi() {
-  ensureNotifUiShell();
-  const count = unreadNotificationCount();
-  const badge = document.getElementById('notifBellBadge');
-  if (badge) {
-    if (count > 0) {
-      badge.hidden = false;
-      badge.textContent = count > 99 ? '99+' : String(count);
-    } else {
-      badge.hidden = true;
-      badge.textContent = '';
-    }
-  }
-  // Sync Approvals tile badge via eco re-render when on home
-  try {
-    if (document.getElementById('dashboard')?.classList.contains('active')) {
-      renderEcosystemHome();
-    }
-  } catch (_) {}
-  try {
-    if (document.getElementById('approvals')?.classList.contains('active')) {
-      const ab = document.getElementById('approvalsActionBadge');
-      // leave action badge to approvalsView; only update notif panel if open
-    }
-  } catch (_) {}
-  const panel = document.getElementById('notifPanel');
-  if (panel && !panel.hidden) renderNotificationPanel();
-}
-
-/** Seed notifs from live pending queue (approvers) — idempotent-ish via duplicate guard. */
-function syncPendingApprovalNotifs() {
-  try {
-    if (typeof listPendingApprovalItems !== 'function') return;
-    const items = listPendingApprovalItems().filter(i => i.canAct);
-    items.slice(0, 15).forEach(it => {
-      pushApprovalNotification({
-        type: 'pending',
-        title: 'Needs your approval',
-        body: (it.title || it.kind) + (it.amount != null && typeof money === 'function' ? (' · ' + money(it.amount, it.currency)) : ''),
-        kind: it.kind,
-        entityId: it.id,
-        audience: 'approvers'
-      });
-    });
-  } catch (_) {}
+// One lightweight, bounded observer per tab. No cloud writes or full-ledger polling.
+function startWorkspaceAlerts(){
+ if(startWorkspaceAlerts.started)return;startWorkspaceAlerts.started=true;
+ ensureNotifUiShell();
+ setInterval(()=>{const s=arAlertScope();if(!s){refreshNotificationUi();return;}if(document.visibilityState==='visible'||arAlertRead(s).enabled)arAlertSchedule();},30000);
+ window.addEventListener('focus',arAlertSchedule);window.addEventListener('online',arAlertSchedule);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')arAlertSchedule();});
+ window.addEventListener('storage',e=>{const s=arAlertScope();if(s&&e.key===arAlertKey(s))refreshNotificationUi();});
 }
 
 /* ---------- Stock transfers (Phase B) ---------- */
@@ -19835,7 +19748,7 @@ function openTransferDetailModal(transferId) {
   const activity=audits.map(e=>`<div class="tr-panel"><small>${date(e.at)} · ${esc(typeof actorLabel==='function'?actorLabel(e):e.actorEmail||'Local')}</small><p><b>${esc(e.summary||e.action)}</b></p>${e.meta?.note?`<p>${esc(e.meta.note)}</p>`:''}</div>`).join('')||'<p>No recorded activity.</p>';
   const docs=['driver','receiver'].map(role=>{const sig=t.signatures?.[role];return `<div class="tr-panel"><h3>${role==='driver'?'Driver':'Receiver'} signature</h3>${sig?`<p>${esc(sig.name)} · ${date(sig.at)}</p>${/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(sig.dataUrl||'')?`<img src="${esc(sig.dataUrl)}" alt="Recorded signature" style="max-width:100%;height:72px;object-fit:contain">`:''}`:'<p>Not signed</p>'}${transferSignatureAllowed(t,role)?`<button class="button small" data-sign-transfer="${esc(t.id)}" data-sign-role="${role}">Capture signature</button>`:'<small>Available after stock release.</small>'}</div>`}).join('');
   const body=document.getElementById('transferDetailBody');
-  body.innerHTML=`<div class="tr-route"><div><small>Source location</small><strong>${esc(from?.name||'?')}</strong></div><span aria-hidden="true">→</span><div><small>Destination</small><strong>${esc(to?.name||'?')}</strong></div></div><div class="tr-steps">${timeline}</div><div class="tr-tabs" role="tablist">${['Overview','Activity','Documents'].map((x,i)=>`<button class="button small" role="tab" aria-selected="${i===0}" data-tr-tab="${i}">${x}</button>`).join('')}</div><div data-tr-panel="0"><div class="tr-layout"><div><section class="tr-panel"><h3>Items requested</h3><table class="tr-table"><thead><tr><th>Product</th><th>Requested</th><th>Received</th></tr></thead><tbody>${lines}</tbody></table></section><section class="tr-panel"><h3>Business justification</h3>${esc(t.note||'No justification recorded')}</section></div><aside><section class="tr-panel"><h3>Authorization</h3><p><small>Submitted</small><br>${date(t.submitted_at||t.created_at)}</p><p><small>Requester identity</small><br>${esc(maker[0]||'Not recorded')}</p><p><small>Approval status</small><br>${esc(transferStatusLabel(t.status))}</p>${t.approval_note?`<p>${esc(t.approval_note)}</p>`:''}</section><section class="tr-panel"><h3>Movement control</h3><p>${esc(transferStatusHint(t.status))}</p>${pending?'<small>Approval authorizes movement only; dispatch releases stock.</small>':''}</section></aside></div></div><div data-tr-panel="1" hidden>${activity}</div><div data-tr-panel="2" hidden>${docs}</div><section class="tr-panel tr-decision" hidden><h3></h3><p></p><label for="trDecisionNote">Decision note</label><textarea id="trDecisionNote"></textarea><button class="button" data-tr-cancel>Cancel</button><button class="button primary" data-tr-confirm>Confirm</button></section>`;
+  body.innerHTML=`<div class="tr-route"><div><small>Source location</small><strong>${esc(from?.name||'?')}</strong></div><span aria-hidden="true">→</span><div><small>Destination</small><strong>${esc(to?.name||'?')}</strong></div></div><div class="tr-steps">${timeline}</div><div class="tr-tabs" role="tablist">${['Overview','Activity','Documents'].map((x,i)=>`<button class="button small" role="tab" aria-selected="${i===0}" data-tr-tab="${i}">${x}</button>`).join('')}</div><div data-tr-panel="0"><div class="tr-layout"><div><section class="tr-panel"><h3>Items requested</h3><table class="tr-table"><thead><tr><th>Product</th><th>Requested</th><th>Received</th></tr></thead><tbody>${lines}</tbody></table></section><section class="tr-panel"><h3>Business justification</h3>${esc(t.note||'No justification recorded')}</section></div><aside><section class="tr-panel"><h3>Authorization</h3><p><small>Submitted</small><br>${date(t.submitted_at||t.created_at)}</p><p><small>Requester identity</small><br>${esc(approvalRequester(t).replace(/ · /g,' — '))}</p><p><small>Approval status</small><br>${esc(transferStatusLabel(t.status))}</p>${t.approval_note?`<p>${esc(t.approval_note)}</p>`:''}</section><section class="tr-panel"><h3>Movement control</h3><p>${esc(transferStatusHint(t.status))}</p>${pending?'<small>Approval authorizes movement only; dispatch releases stock.</small>':''}</section></aside></div></div><div data-tr-panel="1" hidden>${activity}</div><div data-tr-panel="2" hidden>${docs}</div><section class="tr-panel tr-decision" hidden><h3></h3><p></p><label for="trDecisionNote">Decision note</label><textarea id="trDecisionNote"></textarea><button class="button" data-tr-cancel>Cancel</button><button class="button primary" data-tr-confirm>Confirm</button></section>`;
   body.querySelectorAll('[data-tr-tab]').forEach(btn=>btn.onclick=()=>{body.querySelectorAll('[data-tr-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===btn)));body.querySelectorAll('[data-tr-panel]').forEach(p=>p.hidden=p.dataset.trPanel!==btn.dataset.trTab);});
   const approve=document.getElementById('transferDetailApprove'), reject=document.getElementById('transferDetailReject'), receive=document.getElementById('transferDetailReceive');
   approve.hidden=reject.hidden=!canAp; receive.hidden=!transit;
@@ -39674,12 +39587,13 @@ function refreshActiveViewAfterSync(reason) {
 
 /** Fast path: bills + cash only — what Approvals / dashboard badges need. */
 async function pullStockTransfersForApproval(org) {
-  const {data:rows,error}=await cloud.client.from('stock_transfers').select('*').eq('organization_id',org).order('created_at',{ascending:false}).limit(500);
+  const originDb=db,originUser=cloud.user?.id,originClient=cloud.client;const current=()=>db===originDb&&cloud.user?.id===originUser&&cloud.client===originClient&&cloud.organizationId===org&&workspaceCacheCurrent();if(!current())return false;
+  const {data:rows,error}=await originClient.from('stock_transfers').select('*').eq('organization_id',org).order('created_at',{ascending:false}).limit(500);
   if(error) throw error;
-  if(!rows?.length) return false;
-  const {data:lines,error:le}=await cloud.client.from('stock_transfer_lines').select('*').eq('organization_id',org).in('transfer_id',rows.map(r=>r.id));
+  if(!rows?.length||!current()) return false;
+  const {data:lines,error:le}=await originClient.from('stock_transfer_lines').select('*').eq('organization_id',org).in('transfer_id',rows.map(r=>r.id));
   if(le) throw le;
-  if(cloud.organizationId!==org) return false;
+  if(!current()) return false;
   ensurePosDb(); let changed=false;
   for(const row of rows) {
     const old=db.stockTransfers.find(t=>t.cloudId===row.id || t.id===(row.local_id||row.id));
@@ -39693,11 +39607,11 @@ async function pullStockTransfersForApproval(org) {
 }
 let approvalPullFlight = null;
 let approvalPullLast = null;
-async function pullApprovalsSliceFromCloud() {
-  if (!cloud?.hydrated || !cloud.organizationId) return false;
+async function pullApprovalsSliceFromCloud(force=false) {
+  if (!arAlertScope() || !arAlertAllowed('approvals')) return false;
   const key = cloud.user?.id + ":" + cloud.organizationId;
   if (approvalPullFlight) return approvalPullFlight.key === key ? approvalPullFlight.promise : false;
-  if (approvalPullLast?.key === key && Date.now()-approvalPullLast.at < 15000) return false;
+  if (!force && approvalPullLast?.key === key && Date.now()-approvalPullLast.at < 15000) return false;
   const flight = {key, promise: null};
   approvalPullFlight = flight;
   flight.promise = pullApprovalsSliceInner().finally(() => {
@@ -39706,105 +39620,77 @@ async function pullApprovalsSliceFromCloud() {
   });
   return flight.promise;
 }
-async function pullApprovalsSliceInner() {
-  if (!cloud?.client || !cloud?.user) return false;
-  ensureBooksDb();
-  const organizationId = cloud.organizationId || (typeof ensureCloudOrganization === 'function' ? await ensureCloudOrganization() : null);
-  if (!organizationId) return false;
-  let changed = false;
-  try { await pullPurchasesFromCloud(); await pullPurchaseReceiptsFromCloud(); changed=true; } catch(e){console.warn('purchase approval sync',e);}
-  try { changed=await pullStockTransfersForApproval(organizationId) || changed; } catch(e) { console.warn('transfer approval sync',e); }
-  try {
-    const { data: bills, error } = await cloud.client.from('books_bills')
-      .select('*').eq('organization_id', organizationId).limit(500);
-    if (!error && bills) {
-      if (!Array.isArray(db.bills)) db.bills = [];
-      bills.forEach(row => {
-        const lid = String(row.local_id || row.id || '');
-        if (!lid) return;
-        const meta = row.approval_meta || {};
-        const existing = db.bills.find(b => b && String(b.id) === lid);
-        if (existing) {
-          if (mergeExpenseApprovalFromCloud(existing, row)) changed = true;
-        } else {
-          db.bills.push({
-            id: lid,
-            supplier: row.supplier,
-            purchase_id: meta.purchase_id || null, supplier_id: meta.supplier_id || null,
-            category: row.category,
-            amount: Number(row.amount) || 0,
-            tax: Number(row.tax) || 0,
-            currency: row.currency,
-            date: row.bill_date,
-            due: row.due_date,
-            note: row.note,
-            status: row.status || 'open',
-            paidAt: row.paid_at,
-            requested_by: row.requested_by || null,
-            requested_by_email: row.requested_by_email || null,
-            requested_by_name: meta.requested_by_name || null,
-            requested_by_title: meta.requested_by_title || null,
-            documents: row.documents || [],
-            approval_chain: meta.approval_chain || null,
-            approval_level_index: meta.approval_level_index || 0,
-            approval_level: meta.approval_level || null,
-            approved_by: meta.approved_by || null,
-            approved_at: meta.approved_at || null,
-            updated_at: row.updated_at || null
-          });
-          changed = true;
-        }
-      });
-    }
-  } catch (e) { console.warn('pullApprovalsSlice bills', e.message || e); }
-  try {
-    const { data: cashRows, error: cashErr } = await recoveryReadAll('books_cash_entries',organizationId);
-    if (!cashErr && cashRows) {
-      if (!Array.isArray(db.cashEntries)) db.cashEntries = [];
-      const cashIndex = new Map();
-      for (const c of db.cashEntries) if (c && !cashIndex.has(String(c.id))) cashIndex.set(String(c.id),c);
-      cashRows.forEach(row => {
-        const lid = String(row.local_id || row.id || '');
-        if (!lid) return;
-        const meta = row.approval_meta || {};
-        const existing = cashIndex.get(lid);
-        if (existing) {
-          if (mergeExpenseApprovalFromCloud(existing, row)) changed = true;
-        } else {
-          const added = {
-            id: lid,
-            type: row.entry_type || 'out',
-            category: row.category,
-            amount: Number(row.amount) || 0,
-            currency: row.currency,
-            date: row.entry_date,
-            note: row.note,
-            bankAccountId: row.bank_account_id,
-            offsetAccountId: row.offset_account_id,
-            status: row.status || 'posted',
-            source: row.source || 'manual',
-            documents: row.documents || [],
-            requested_by: row.requested_by || null,
-            requested_by_email: row.requested_by_email || null,
-            requested_by_name: meta.requested_by_name || null,
-            requested_by_title: meta.requested_by_title || null,
-            approval_chain: meta.approval_chain || null,
-            approval_level_index: meta.approval_level_index || 0,
-            approval_level: meta.approval_level || null,
-            approved_by: row.approved_by || null,
-            approved_at: row.approved_at || null
-          };
-          db.cashEntries.push(added);
-          cashIndex.set(lid,added);
-          changed = true;
-        }
-      });
-    }
-  } catch (e) { console.warn('pullApprovalsSlice cash', e.message || e); }
-  if (changed) {
-    try { persistDb(); } catch (_) {}
+// Narrow approval reads, with user + org + cache + client checks across every await.
+async function pullApprovalsSliceInner(){
+ const s=arAlertScope();if(!s||!arAlertAllowed('approvals'))return false;
+ const ensure=()=>{if(!arAlertCurrent(s))throw Error('Workspace changed during approval refresh');};
+ const cutoff=new Date(Date.now()-7*86400000).toISOString();
+ const specs=arAlertTables.filter(([k])=>arAlertCanKind(k));
+ let changed=false,failures=0;
+ async function readRows(table,kind){
+  const all=new Map(), base=()=>s.client.from(table).select('*').eq('organization_id',s.org);
+  async function read(make){for(let off=0;off<4000;off+=200){ensure();const {data,error}=await make().order('id').range(off,off+199);ensure();if(error)throw error;
+   for(const row of data||[]){if(row.organization_id!==s.org||!row.id)throw Error('Unexpected approval row');all.set(row.id,row);}if(!data||data.length<200)return;}throw Error('Approval queue exceeds safe read limit');}
+  await read(()=>base().in('status',kind==='bill'||kind==='cash'?['pending_approval','pending_review']:['pending_approval']));
+  // Only actual request records; normal journal/cash traffic does not belong in approval history.
+  await read(()=>base().not(kind==='bill'||kind==='cash'?'requested_by':'submitted_by','is',null).gte('updated_at',cutoff));
+  const local={bill:db.bills,cash:db.cashEntries,purchase:db.purchases,transfer:db.stockTransfers}[kind]||[];
+  const known=local.filter(approvalRegisterPending).map(e=>e.id).filter(Boolean);
+  for(let i=0;i<known.length;i+=100)await read(()=>base().in('local_id',known.slice(i,i+100)));
+  return [...all.values()];
+ }
+ const results=await Promise.allSettled(specs.map(async([kind,table])=>({kind,rows:await readRows(table,kind)})));
+ ensure();
+ for(const res of results){
+  if(res.status!=='fulfilled'){failures++;continue;}
+  const {kind,rows}=res.value;
+  const list={bill:db.bills,cash:db.cashEntries,purchase:db.purchases,transfer:db.stockTransfers}[kind];
+  if(!Array.isArray(list)){failures++;continue;}
+  const localById=new Map();for(const e of list)if(e?.id){const id=String(e.id);if(localById.has(id))localById.set(id,null);else localById.set(id,e);}
+  const remoteIds=new Map();for(const row of rows){const id=String(row.local_id||row.id);remoteIds.set(id,(remoteIds.get(id)||0)+1);}
+  const lineMap=new Map();
+  if(kind==='purchase'||kind==='transfer'){
+   // Fetch evidence for changed requests in batches. Never create actionable records without their lines.
+   const needed=rows.filter(row=>{const old=localById.get(String(row.local_id||row.id));return !old||!Array.isArray(old.lines)||!old.lines.length||String(row.updated_at||'')>String(old.updated_at||'')||row.status!==old.status;});
+   try{for(let i=0;i<needed.length;i+=50){ensure();const ids=needed.slice(i,i+50).map(r=>r.id), fk=kind==='purchase'?'purchase_id':'transfer_id';let q=s.client.from(kind==='purchase'?'purchase_lines':'stock_transfer_lines').select('*',{count:'exact'}).in(fk,ids);if(kind==='transfer')q=q.eq('organization_id',s.org);
+     const {data,error,count}=await q;ensure();if(error||!data||!Number.isInteger(count)||count!==data.length)throw Error('Incomplete approval lines');
+     for(const id of ids)lineMap.set(id,[]);
+     for(const line of data){if(!ids.includes(line[fk])||kind==='transfer'&&line.organization_id!==s.org)throw Error('Unexpected approval line');lineMap.get(line[fk]).push(line);}
+    }}catch(e){if(!arAlertCurrent(s))throw e;failures++;continue;}
   }
-  return changed;
+  ensure();
+  for(const row of rows){
+   const id=String(row.local_id||row.id);if(remoteIds.get(id)>1||localById.has(id)&&!localById.get(id)){failures++;continue;}
+   const old=localById.get(id),meta=row.approval_meta||{};
+   if(kind==='bill'||kind==='cash'){
+    if(kind==='cash'&&row.entry_type!=='out')continue;
+    if(old){if(mergeExpenseApprovalFromCloud(old,row))changed=true;continue;}
+    const common={id,organization_id:s.org,amount:Number(row.amount)||0,currency:row.currency,category:row.category,note:row.note,status:row.status,requested_by:row.requested_by||null,requested_by_email:row.requested_by_email||null,requested_by_name:meta.requested_by_name||null,requested_by_title:meta.requested_by_title||null,documents:row.documents||[],approval_chain:meta.approval_chain||null,approval_level_index:Number(meta.approval_level_index)||0,approval_level:meta.approval_level||null,approved_by:meta.approved_by||row.approved_by||null,approved_at:meta.approved_at||row.approved_at||null,updated_at:row.updated_at||null};
+    const e=kind==='bill'?{...common,supplier:row.supplier,purchase_id:meta.purchase_id||null,supplier_id:meta.supplier_id||null,tax:Number(row.tax)||0,date:row.bill_date,due:row.due_date,paidAt:row.paid_at}:{...common,type:row.entry_type,date:row.entry_date,source:row.source,bankAccountId:row.bank_account_id,offsetAccountId:row.offset_account_id};
+    list.push(e);changed=true;continue;
+   }
+   if(old&&String(old.updated_at||'')>String(row.updated_at||''))continue;
+   // A complete receipt / inventory sync remains the responsibility of the original module.
+   const sourceLines=lineMap.get(row.id), lines=sourceLines?sourceLines.map(l=>{
+    const product=(db.products||[]).find(p=>p.cloudId===l.product_id||p.id===l.product_id);
+    return kind==='purchase'?{id:l.id,product_id:product?.id||null,product_name:l.product_name,qty:Number(l.qty)||0,unit_cost:Number(l.unit_cost)||0,line_total:Number(l.line_total)||0,received_qty:Number(l.received_qty)||0}:{product_id:product?.id||l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0};
+   }):old?.lines||[];
+   if(approvalRegisterPending(row)&&!lines.length){failures++;continue;}
+   let next;
+   if(kind==='purchase'){
+    const supplier=(db.suppliers||[]).find(p=>p.cloudId===row.supplier_id||p.id===row.supplier_id);
+    next={...old,id,cloudId:row.id,organization_id:s.org,supplier_id:supplier?.id||old?.supplier_id||null,purchase_number:row.purchase_number,submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,status:row.status,order_date:row.order_date,expected_date:row.expected_date,currency:row.currency,total:Number(row.total)||0,note:row.note,updated_at:row.updated_at,lines};
+   }else{
+    const loc=id=>(db.locations||[]).find(l=>l.cloudId===id||l.id===id)?.id||id;
+    next={...old,...row,id,cloudId:row.id,from_location_id:loc(row.from_location_id),to_location_id:loc(row.to_location_id),lines,_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
+   }
+   if(JSON.stringify(old)!==JSON.stringify(next)){if(old)Object.assign(old,next);else list.push(next);changed=true;}
+  }
+ }
+ ensure();
+ if(changed)persistDb();
+ const info=document.getElementById('approvalRefreshStatus');if(info)info.textContent=failures?'Some sources could not be verified. Refresh again.':'Updated '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+ return changed;
 }
 
 async function refreshFromCloudLive(opts) {
@@ -44323,6 +44209,10 @@ document.getElementById('approvalsTabs')?.addEventListener('click', (e) => {
   setApprovalsTab(btn.getAttribute('data-appr-tab'));
   renderApprovalsWorkspace();
 });
+document.getElementById('approvalSearch')?.addEventListener('input',e=>{approvalRegisterQuery=e.target.value;approvalRegisterPage=0;renderApprovalsWorkspace();});
+document.getElementById('stage8dModule')?.addEventListener('change',e=>{stage8dModuleFilter=e.target.value;approvalRegisterPage=0;renderApprovalsWorkspace();});
+document.getElementById('approvalStatus')?.addEventListener('change',e=>{approvalRegisterStatus=e.target.value;approvalRegisterPage=0;renderApprovalsWorkspace();});
+document.getElementById('approvalRefresh')?.addEventListener('click',async e=>{const b=e.currentTarget,s=arAlertScope();if(!s)return;b.disabled=true;const status=document.getElementById('approvalRefreshStatus');if(status)status.textContent='Checking requests…';try{await Promise.all([pullApprovalsSliceFromCloud(true),refreshApprovalDirectory(true),arAlertScan(true)]);if(arAlertCurrent(s))renderApprovalsWorkspace();}catch(_){if(arAlertCurrent(s)&&status)status.textContent='Could not refresh requests. Try again.';}finally{if(b.isConnected)b.disabled=false;}});
 document.getElementById('approvalsNewRequestBtn')?.addEventListener('click', () => {
   try { openBillModal(); } catch (err) { toast(err.message || 'Could not open request'); }
 });
@@ -49240,6 +49130,12 @@ try {
   } catch (_) {}
 }
 
+
+function invoicedeyPreflightBoot(){
+  startWorkspaceAlerts();
+  try{const vv=window.visualViewport;if(vv){const update=()=>{const el=document.activeElement,typing=!!el?.matches?.('input:not([type=checkbox]):not([type=radio]),textarea,[contenteditable=true]');document.documentElement.classList.toggle('id-keyboard-open',window.innerWidth<=640&&typing&&window.innerHeight-vv.height>140);};vv.addEventListener('resize',update);document.addEventListener('focusin',update);document.addEventListener('focusout',()=>setTimeout(update,100));}}catch(_){}
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',invoicedeyPreflightBoot,{once:true});else invoicedeyPreflightBoot();
 </script>
 <style id="workspace-header-refinement">
 #dashboard #dashHero.dash-hero{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;flex-wrap:wrap;gap:16px!important;background:transparent!important;border:0!important;border-bottom:1px solid var(--line)!important;border-radius:0!important;box-shadow:none!important;padding:12px 0 20px!important;margin:0 0 22px!important;min-height:0!important;}

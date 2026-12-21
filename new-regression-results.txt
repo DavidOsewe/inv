@@ -1,0 +1,21 @@
+PASS verified scope mandatory
+PASS assigned approver receives pending event, other approver does not
+PASS self approval not notified; requester terminal status notified
+PASS unrelated and cross-workspace rows rejected
+PASS first-backlog in app only, later new alert, no repeated alerts
+PASS no desktop permission or foreground sends no OS notification
+PASS read state preserved and stale pending no longer visible
+PASS scope change blocks in-flight remote results
+PASS workspace state never crosses user or organisation
+PASS revoked permissions suppress stored pending alerts
+PASS paid invoices produce workspace activity only with access
+PASS all watcher queries are scoped, no cloud writes
+PASS approval register escapes title and uses review-first action
+PASS status text distinguishes pending, posted and paid
+PASS register includes own purchase and transfer requests
+PASS approval history does not classify unrequested ordinary ledger traffic as an approval
+PASS lightweight slice merges only verified scoped approval rows
+PASS targeted slice scope change cannot mutate active cache
+PASS targeted slice never overwrites ambiguous historic duplicate IDs
+PASS mobile CSS explicitly addresses drawer, safe areas, viewport and keyboard
+20/20 passed

@@ -1,0 +1,46 @@
+/* InvoiceDey V4 mobile-only overlay. No change to transaction logic or printed documents. */
+@media screen and (max-width:860px){
+ html[data-id-brand-surface="pos"] .layout{min-width:0;grid-template-columns:minmax(0,1fr)}
+ html[data-id-brand-surface="pos"] .products-pane{min-width:0;padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+ html[data-id-brand-surface="pos"] .topbar{position:relative;gap:6px;padding:10px 12px;flex-wrap:wrap}
+ html[data-id-brand-surface="pos"] .topbar .id-pos-brand{flex:1 1 100%;min-width:0}
+ html[data-id-brand-surface="pos"] .topbar .meta{max-width:100%;overflow-wrap:anywhere;font-size:12px}
+ html[data-id-brand-surface="pos"] .topbar :is(button,select,label.btn){min-height:44px}
+ html[data-id-brand-surface="pos"] .cart-panel{max-height:min(76dvh,620px);padding-bottom:env(safe-area-inset-bottom,0px);min-width:0}
+ html[data-id-brand-surface="pos"] .cart-body{min-height:0;overflow:auto;overscroll-behavior:contain}
+ html[data-id-brand-surface="pos"] .cart-line{grid-template-columns:minmax(0,1fr) auto auto;overflow-wrap:anywhere}
+ html[data-id-brand-surface="pos"] .cart-footer{flex-shrink:0}
+ html[data-id-brand-surface="pos"] .pay-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html[data-id-brand-surface="pos"] .pay-row button{min-width:0;min-height:48px;padding:8px 6px;white-space:normal}
+ html[data-id-brand-surface="pos"] .modalback{padding:8px}
+ html[data-id-brand-surface="pos"] .modalback .modal{width:100%;max-width:100%;max-height:calc(100dvh - 16px - env(safe-area-inset-bottom,0px))!important;overflow:auto;overscroll-behavior:contain;padding:16px}
+ html[data-id-brand-surface="pos"] :is(input:not([type=checkbox]),textarea,select){font-size:16px}
+ html[data-id-brand-surface="pos"] .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ html[data-id-brand-surface="pos"] #cartHandle{min-height:64px;font-size:15px;cursor:pointer}
+ html[data-id-brand-surface="pos"] #cartHandle:focus-visible{outline:2px solid #3269ab;outline-offset:-4px}
+}
+@media screen and (max-width:700px){
+ html[data-id-brand-surface="practice"] body>aside,html[data-id-brand-surface="practice"] body>main{max-width:100%;min-width:0;margin:0;padding:12px}
+ html[data-id-brand-surface="practice"] body>aside{position:static;width:auto}
+ html[data-id-brand-surface="practice"] #sixnav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ html[data-id-brand-surface="practice"] #sixnav button{min-height:44px;width:100%;white-space:normal;text-align:left;padding:8px;overflow-wrap:anywhere}
+ html[data-id-brand-surface="practice"] #subnav{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px;overscroll-behavior-x:contain}
+ html[data-id-brand-surface="practice"] #subnav button{min-height:44px;flex:none;white-space:nowrap}
+ html[data-id-brand-surface="practice"] .panel{min-width:0;padding:12px;max-width:100%;overflow-x:auto}
+ html[data-id-brand-surface="practice"] :is(.workspace,.area-layout,.metrics,.row,.toolbar,.atb)>*{min-width:0;max-width:100%}
+ html[data-id-brand-surface="practice"] :is(.row,.toolbar){flex-wrap:wrap}
+ html[data-id-brand-surface="practice"] :is(input:not([type=checkbox]):not([type=radio]),select,textarea){max-width:100%;min-height:44px;font-size:16px}
+ html[data-id-brand-surface="practice"] button{min-height:44px}
+ html[data-id-brand-surface="practice"] :is(.paperrow,.area-body,.explorer){overflow-wrap:anywhere}
+}
+@media screen and (max-width:640px){
+ html[data-id-brand-surface="document"] .wrap{padding:12px;min-width:0;max-width:100%}
+ html[data-id-brand-surface="document"] .topbar{flex-wrap:wrap;gap:10px;align-items:flex-start}
+ html[data-id-brand-surface="document"] .topbar .share-actions{display:flex;width:100%;gap:8px;flex-wrap:wrap}
+ html[data-id-brand-surface="document"] .topbar .button{min-height:44px;white-space:normal}
+ html[data-id-brand-surface="document"] .card{padding:16px;min-width:0;max-width:100%;overflow-wrap:anywhere}
+ html[data-id-brand-surface="document"] .table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+ html[data-id-brand-surface="document"] .parties{grid-template-columns:minmax(0,1fr)}
+ html[data-id-brand-surface="document"] :is(input:not([type=checkbox]),select,textarea){font-size:16px;max-width:100%;min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){html[data-id-brand-surface="pos"] .cart-panel{transition:none!important}}

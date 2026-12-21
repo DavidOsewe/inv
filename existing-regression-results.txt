@@ -1,0 +1,166 @@
+=== source/preflight-v4/regression/file_cache_regression.mjs ===
+PASS Independent file read/write succeeds when every IndexedDB open fails
+PASS Multi-workspace and multi-user file isolation
+PASS Alternative cache and attachments use independent names
+PASS Legacy or primary key cannot enter alternate file storage
+PASS A corrupt file is preserved; put refuses overwrite
+PASS Write failure preserves previously acknowledged bytes
+PASS Opt-in leaves original mirror, queue and prior database intact; probe removed
+PASS Already pinned file route maps cache, documents, queue and POS independently
+PASS Inactive membership blocks even the alternative storage probe
+PASS Denied file storage causes no route switch and no navigation
+PASS Failed probe causes no route switch or navigation
+PASS Existing alternate snapshot with foreign workspace fails closed
+PASS Existing valid file snapshot retained during activation
+PASS App and POS embed identical alternative adapter, and full restore awaits durable snapshot
+PASS Failure recovery panel is not an automatic modal
+15/15 passed
+=== source/preflight-v4/regression/filecheck_recovery_atomic_regression.mjs ===
+Actual name and title resolved by immutable user ID | PASS
+Cross-workspace roster not displayed | PASS
+Missing name is not invented from email | PASS
+Successful RPC merges canonical journal and advances once | PASS
+Lost-response retry accepts already-posted canonical record | PASS
+Server configuration_required leaves schedule due with no local posting | PASS
+Server period_locked leaves schedule due with no local posting | PASS
+Server stale_or_paused leaves schedule due with no local posting | PASS
+Server reconciliation_required leaves schedule due with no local posting | PASS
+Server unbalanced leaves schedule due with no local posting | PASS
+Server not_due leaves schedule due with no local posting | PASS
+Server account_review leaves schedule due with no local posting | PASS
+RPC error never falls back to unsafe browser posting | PASS
+Network exception leaves date unchanged | PASS
+Draft schedule blocked before RPC | PASS
+Legacy unacknowledged occurrence held for reconciliation | PASS
+Cross-organization RPC receipt rejected | PASS
+Changed workspace while RPC in flight is not mutated | PASS
+Concurrent local edit preserves edit and flags conflict | PASS
+Preview automatically posts no real overdue occurrences | PASS
+Legacy recurring journal is excluded from ordinary batch | PASS
+Current public marketing domain retained | PASS
+22/22 passed
+=== source/preflight-v4/regression/filecheck_recovery_isolation_regression.mjs ===
+Keys are separate by immutable user AND organization | PASS
+Marker and explicit foreign org validation | PASS
+Unverified membership cannot open even a valid cached snapshot | PASS
+Legacy localStorage and IndexedDB are preserved but never used as active ledger | PASS
+A and B only restore their own journal cache | PASS
+Wrong scoped IndexedDB marker stops restore, preserves record | PASS
+Wrong local mirror preserved even with correct IDB | PASS
+Wrong explicitly tagged row is not written | PASS
+Snapshot writes use captured scoped IDB and localStorage keys | PASS
+Switch verifies B, persists A, then hard-navigates without rebinding old state | PASS
+Membership denial cannot switch or change preference | PASS
+Failed durable save stops switch and restores active scope | PASS
+Books imports only current organization POS bridge; legacy and B bridge not consumed | PASS
+Bridge with mismatched organization row is rejected in full | PASS
+Different authenticated user cannot persist previous workspace state | PASS
+POS and Books keys exactly match | PASS
+POS legacy cache is never loaded | PASS
+POS within same user uses isolated stock and cart snapshots | PASS
+POS refuses incorrect scoped identity rather than assigning records | PASS
+POS queue remains separated by workspace and retains legacy queue | PASS
+POS rejects a queue job tagged to another org | PASS
+Malformed or wrong scoped POS queue is retained for recovery | PASS
+POS bridge writes current workspace marker and refuses foreign-tagged sale | PASS
+POS wrong-marker bridge is preserved, not overwritten | PASS
+POS offline cold boot refuses cached preference as authorization | PASS
+POS membership query is filtered by exact current user and active status | PASS
+No old direct storage key used for active data reads; old IDs are existence checks only | PASS
+Workspace links are explicit, and auth identity change triggers navigation | PASS
+Blocked durable read keeps the workspace locked and preserves all records | PASS
+29/29 passed
+=== source/preflight-v4/regression/filecheck_recovery_recurring_regression.mjs ===
+PASS direct schedule refresh operates before global hydration and without a journal baseline
+PASS signed-in active cache persists received schedules
+PASS unverified workspace or missing permission does not issue a read
+PASS single-flight requests coalesce
+PASS normal refresh throttles but explicit refresh retries
+PASS server failure is visibly distinguishable from a valid empty list
+PASS foreign response and duplicate local ID are rejected before merger
+PASS switching workspace during query rejects old reply
+PASS a stale schedule response cannot rewind a later server version
+PASS dirty edit preserved if cloud version differs
+PASS journal pagination tolerates API cap below requested page without skipping rows
+PASS incomplete page with changing exact count is rejected
+PASS tab, startup, visible polling and manual retry hooks are installed
+PASS bill failure does not trigger a second insert
+14/14 passed
+=== source/preflight-v4/regression/filecheck_recovery_storage_regression.mjs ===
+PASS Fresh profile creates both required stores without any deletion
+PASS Existing later database version opens without a requested lower version
+PASS Missing store upgraded in place, preserves all existing records
+PASS Blocked request rejects and any late successful connection is closed
+PASS Storage policy SecurityError is reported without destructive retry
+PASS Transient open abort retries once and succeeds
+PASS Transaction creation failure closes the connection and rejects
+PASS Transaction abort closes the connection and rejects
+PASS Scoped write and read close connections and preserve a different key
+PASS Version change closes idle opens
+PASS App and POS share the exact storage adapter and no fixed-version open remains
+PASS Explicit recovery database is passed to each open request
+PASS Open failure reports open stage without losing native error code
+PASS Read transaction failure reports read stage
+14/14 passed
+=== source/preflight-v4/regression/filecheck_startup_regression.mjs ===
+PASS verified owner can retrieve cloud schedules without a local cache or hydrated ledger
+PASS permission lookup constrained to signed-in user and selected workspace
+PASS unverified workspace makes no calls
+PASS inactive user denied before reading schedules
+PASS ordinary member without Books access denied
+PASS member with explicit Books read permission allowed
+PASS manager with explicitly restricted profile denied
+PASS manager default role allowed if no custom restriction
+PASS owner cannot read uninstalled Books app
+PASS nonowner app access override and suspension enforced
+PASS organization mismatch denied before schedules query
+PASS foreign row denied instead of displayed
+PASS duplicate local IDs denied
+PASS schedule read failure remains visibly separate from no records
+PASS scope change rejects in-flight result
+PASS concurrent startup and panel schedule reads coalesce
+PASS refresh denial clears previous result
+PASS no financial mutation or cache writes in independent read path
+PASS complete operational gate and quick action guard retained
+PASS startup profile and Books retrieval groups run independent cloud reads together
+20/20 passed
+=== source/preflight-v4/regression/identity_regression.mjs ===
+PASS Owner can save own job title and department; shared approvals display is updated
+PASS Owner can save other active member without changing role
+PASS Blank titles/departments clear the membership fields, not other data
+PASS Non-owner blocked before RPC
+PASS Unverified, unhydrated or wrong-workspace state blocked
+PASS Inactive or unknown target cannot submit
+PASS Over-length input is rejected rather than truncated
+PASS Database permission error is reported without local mutation
+PASS Missing RPC has explicit installation instruction
+PASS Wrong workspace or mismatched values in acknowledgement are never displayed
+PASS Workspace switch while RPC is in flight ignores stale response
+PASS Confirmed durable save followed by directory failure is not labelled unsaved
+PASS Stale directory response cannot overwrite the confirmed identity
+PASS Duplicate/parallel submissions cannot post a second save
+PASS Approval identity falls back to real historical name, not raw email
+SKIP SQL-only check (no database migration in this release)
+15/15 passed
+=== source/preflight-v4/dropdown-regression.mjs ===
+PASS last-row menu flips above and stays within viewport
+PASS normal placement opens below and clips height safely
+PASS offscreen anchor gets no popup
+PASS click after selecting reopens without blurring
+PASS typing filters code and name, selection changes once
+PASS no matches does not cause a selection or change event
+PASS disabled and hidden options are neither selectable nor committed
+PASS disabled controls cannot reopen and do not trigger changes
+PASS programmatic selection refreshes label without dispatching change
+PASS option mutation while open preserves query and updates actual results
+PASS newly populated select automatically gets enhancement
+PASS new async Admin row gets enhanced
+PASS only one popup and removed option cannot commit
+PASS workspace change rejects prior popup choice
+PASS keyboard arrows and Enter choose highlighted option
+PASS Escape capture closes the list before modal Escape handlers
+PASS native short toggles and hidden Books period remain native
+PASS payment register uses clicked row, only compatible choices, and no fabricated cash fallback
+PASS payment choice is scoped and desktop/mobile rows synchronize without dispatching writes
+PASS manual/recurring add-line paths append without replacing drafts
+20/20 passed
