@@ -5185,7 +5185,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
       <div class="dash-hero" id="dashHero">
         <div class="dash-hero-text"><div class="dash-greeting" id="dashGreeting">Welcome</div><h1 class="dash-title" id="dashTitle">Your workspace</h1><p class="dash-sub" id="dashSub">Open your business applications.</p></div>
       </div>
-      <div class="home-org" aria-label="Active organization"><div class="home-org-mark" id="homeOrgMark">—</div><div class="home-org-identity"><div class="home-kicker">Active organization</div><strong id="homeOrgName">Loading workspace…</strong></div><div class="home-org-meta"><div><span>Access role</span><strong id="homeOrgRole">—</strong></div><div><span>Reporting currency</span><strong id="homeOrgCurrency">—</strong></div></div></div>
+      <div class="home-org" aria-label="Active organization"><div class="home-org-mark" id="homeOrgMark">—</div><div class="home-org-identity"><div class="home-kicker">Active organization</div><strong id="homeOrgName">Loading workspace…</strong><button type="button" class="button" id="homeWorkspaceSwitch" hidden style="margin-top:6px">Switch workspace</button><button type="button" class="button" id="homeLegacyCacheReview" hidden style="margin:6px 0 0 4px">Legacy cache review</button></div><div class="home-org-meta"><div><span>Access role</span><strong id="homeOrgRole">—</strong></div><div><span>Reporting currency</span><strong id="homeOrgCurrency">—</strong></div></div></div>
       <div id="bpHome" hidden class="bp-card"><div><strong>Complete your business profile</strong><p id="bpHomeText"></p></div><button class="button" type="button" onclick="switchTo('profile')">Complete profile</button></div>
       <div class="home-quick" id="homeQuick" hidden><div class="home-kicker">Quick actions</div><div class="home-quick-actions">
         <button class="button" type="button" id="homeNewInvoice">+ Create invoice</button>
@@ -8451,7 +8451,8 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 <div class="toast" id="toast" role="status" aria-live="polite" style="z-index:2147483647;filter:none;backdrop-filter:none;max-width:min(480px,calc(100vw - 32px));white-space:normal"></div>
 
 
-<script>
+<script>/* Books launch preview 2: atomic recurring journal RPC, manual due-run mode. */
+
 const $ = s => document.querySelector(s);
 
 // Sidebar preference is remembered on this device.
@@ -8986,10 +8987,40 @@ function setPreferredOrganizationId(organizationId) {
   } catch {}
 }
 
+// Workspace cache V3: never use an unscoped legacy record as accounting data.
+function workspaceToken(uid,org){return uid&&org?encodeURIComponent(String(uid))+':'+encodeURIComponent(String(org)):null;}
+function workspaceMarker(uid,org){return {version:3,userId:String(uid),organizationId:String(org)};}
+function workspaceMatches(value,uid,org){const m=value?._workspace;return !!(uid&&org&&m&&m.version===3&&m.userId===String(uid)&&m.organizationId===String(org));}
+function workspaceLocalKey(prefix,uid,org){const token=workspaceToken(uid,org);return token?prefix+token:null;}
+function workspaceIdbKey(uid,org){return workspaceLocalKey('workspace-v3:',uid,org);}
+function workspaceTagged(value,uid,org){return {...value,_workspace:workspaceMarker(uid,org)};}
+function workspaceRowBelongs(row,org){return !!row&&(!row.organization_id||String(row.organization_id)===String(org))&&(!row.organizationId||String(row.organizationId)===String(org));}
+function workspaceSnapshotSafe(value,uid,org){
+  if(!workspaceMatches(value,uid,org))return false;
+  if(value.profile&&!workspaceRowBelongs(value.profile,org))return false;
+  return Object.values(value).filter(Array.isArray).every(rows=>rows.every(row=>!row||typeof row!=='object'||workspaceRowBelongs(row,org)));
+}
+
+let verifiedWorkspace=null, workspaceCacheReady=false, workspaceTransitioning=false;
+let workspaceMemberships=[],legacyRecoveryDetected=false;
+function workspaceVerified(uid=cloud?.user?.id,org=cloud?.organizationId){
+  return !workspaceTransitioning&&!!uid&&!!org&&verifiedWorkspace?.userId===uid&&verifiedWorkspace?.organizationId===org&&cloud.user?.id===uid&&cloud.organizationId===org;
+}
+function workspaceCacheCurrent(){return workspaceVerified(activeUserId,cloud.organizationId)&&workspaceCacheReady&&workspaceMatches(db,activeUserId,cloud.organizationId);}
+function requestedWorkspace(){try{return new URL(location.href).searchParams.get('workspace');}catch(_){return null;}}
+function workspaceUrl(path,org){const u=new URL(path,location.href);if(org)u.searchParams.set('workspace',org);return u.href;}
+function pinWorkspaceUrl(org){try{history.replaceState(history.state,'',workspaceUrl(location.href,org));}catch(_){}}
+function workspaceLocationKey(kind,uid=activeUserId,org=cloud.organizationId){
+ return workspaceLocalKey('invoicedey-v3-'+kind+'-',uid,org)||('invoicedey-v3-'+kind+'-anon');
+}
+function legacyWorkspaceLocalDataExists(uid){
+ try{return ['invoicedey-v2-user-','invoicedey-pos-bridge-','invoicedey-pos-sync-queue-'].some(p=>localStorage.getItem(p+uid)!==null);}catch(_){return false;}
+}
 let onboardingFlight = null;
 let onboardingInviteFailed = false;
 async function ensureCloudOrganization() {
-  if (cloud.organizationId) return cloud.organizationId;
+  if (workspaceVerified()) return cloud.organizationId;
+  if (workspaceTransitioning) throw new Error('Workspace transition in progress');
   if (!cloud.user) throw new Error('Sign in required');
   const uid = cloud.user.id;
   if (onboardingFlight?.uid === uid) return onboardingFlight.promise;
@@ -9026,7 +9057,11 @@ function showBusinessProfileWall() {
         const id = data && (data.id || data.organization_id || data);
         if (!id || typeof id !== 'string') throw new Error('Workspace creation could not be confirmed. Reload before retrying.');
         if (cloud.user?.id !== uid) throw new Error('Session changed. Sign in again.');
-        cloud.organizationId = id; setPreferredOrganizationId(id); setCurrentOrgRole('owner');
+        cloud.organizationId = id; verifiedWorkspace={userId:uid,organizationId:id};
+        workspaceMemberships=[{organization_id:id,role:'owner'}];
+        if (activeUserId!==uid) activeUserId=uid;
+        loadDefaultDb(); db._workspace=workspaceMarker(uid,id); workspaceCacheReady=true;
+        setPreferredOrganizationId(id); pinWorkspaceUrl(id); setCurrentOrgRole('owner');
         db.profile.name = name; db.profile.reporting = currency; db.profile.settlementCurrency = currency;
         // Creation already succeeded; never retry it if the contact update fails.
         try {
@@ -9045,22 +9080,28 @@ function showBusinessProfileWall() {
 }
 
 async function ensureCloudOrganizationInner() {
-  if (cloud.organizationId) return cloud.organizationId;
-  if (!cloud.client || !cloud.user) throw new Error('Sign in required');
+  if (workspaceVerified()) return cloud.organizationId;
+  if (workspaceTransitioning || !cloud.client || !cloud.user) throw new Error('Sign in required');
+  const uid=cloud.user.id, client=cloud.client;
+
 
   // Always re-query memberships — do not invent a second org after site-data clear.
   const { data: memberships, error } = await cloud.client
     .from('organization_members')
-    .select('organization_id, role').eq('user_id', cloud.user.id).eq('access_status','active');
+    .select('organization_id, role').eq('user_id', uid).eq('access_status','active');
+  if(cloud.user?.id!==uid||cloud.client!==client||workspaceTransitioning)throw new Error('Session changed');
   if (error) {
     // Fail closed: never create a new org when membership lookup fails
     console.warn('organization_members lookup', error.message || error);
     throw error;
   }
 
-  const rows = memberships || [];
+  const rows = (memberships || []).filter(r=>r.organization_id);
+  workspaceMemberships=rows;
+  const explicit=requestedWorkspace();
+  if(explicit&&!rows.some(r=>r.organization_id===explicit))throw new Error('Requested workspace is unavailable. Open app.html without the workspace parameter to choose an authorized workspace.');
   if (rows.length) {
-    const preferred = getPreferredOrganizationId();
+    const preferred = explicit || getPreferredOrganizationId();
     const match = preferred && rows.find(r => r.organization_id === preferred);
     // Prefer explicit choice → owner org → any team membership → first row
     const ownerMembership = rows.find(r => String(r.role || '').toLowerCase() === 'owner');
@@ -9070,6 +9111,8 @@ async function ensureCloudOrganizationInner() {
     });
     const chosen = match || ownerMembership || teamMembership || rows[0];
     cloud.organizationId = chosen.organization_id;
+    verifiedWorkspace={userId:uid,organizationId:chosen.organization_id};
+    pinWorkspaceUrl(chosen.organization_id);
     try {
       const mem = rows.find(r => r.organization_id === chosen.organization_id);
       if (mem && mem.role) setCurrentOrgRole(mem.role);
@@ -9084,31 +9127,95 @@ async function ensureCloudOrganizationInner() {
   return await showBusinessProfileWall();
 }
 
-/** Switch active org, clear local cache, and reload shared invoices/clients. */
+/** Hard navigation, never rebind a populated live db to another organization. */
 async function switchActiveOrganization(organizationId) {
-  if (!organizationId || !cloud?.user) return false;
-  const check = await cloud.client.from('organization_members').select('role').eq('organization_id', organizationId).eq('user_id', cloud.user.id).eq('access_status','active').maybeSingle();
-  if (check.error || !ORG_ROLES.includes(check.data?.role)) { toast('Organization access could not be verified'); return false; }
-  setPreferredOrganizationId(organizationId);
-  cloud.organizationId = organizationId;
-  setCurrentOrgRole(check.data.role);
-  // Team data is org-scoped in the cloud — start from a clean local slate
-  // so we do not mix the member's personal draft data with the shared org.
-  db.clients = [];
-  db.invoices = [];
-  try {
-    const loaded = await hydrateFromCloud();
-    cloud.hydrated = true;
-    persistDb();
-    if (typeof dashboard === 'function') dashboard();
-    if (typeof loadTeamPanel === 'function') {
-      try { await loadTeamPanel(); } catch {}
-    }
-    return !!loaded;
-  } catch (e) {
-    console.warn('switch org', e.message || e);
-    return false;
+  if (!organizationId || !cloud?.user || workspaceTransitioning) return false;
+  const uid=cloud.user.id, client=cloud.client, original=cloud.organizationId;
+  const check = await client.from('organization_members').select('role').eq('organization_id', organizationId).eq('user_id', uid).eq('access_status','active').maybeSingle();
+  if (cloud.user?.id!==uid||cloud.client!==client||cloud.organizationId!==original||workspaceTransitioning) return false;
+  if (check.error || !check.data?.role) {toast('Organization access could not be verified');return false;}
+  if (original===organizationId && workspaceVerified()) return true;
+  if(!activeUserId&&!original){
+    setPreferredOrganizationId(organizationId);pinWorkspaceUrl(organizationId);return true;
   }
+  const ready=workspaceCacheCurrent();
+  if(ready){
+    // Capture a durable copy before switching, and block new UI actions during the write.
+    workspaceTransitioning=true;
+    const wasHydrated=cloud.hydrated; cloud.hydrated=false;
+    clearTimeout(cloud.timer);clearTimeout(cloud.booksTimer);
+    try{
+      document.body.inert=true;
+      const snapshot=workspaceTagged(structuredClone(db),uid,original);
+      if(!workspaceSnapshotSafe(snapshot,uid,original))throw Error('Workspace data includes a foreign organization tag');
+      // This uses a captured key: a delayed IDB write cannot land in the next workspace.
+      await idbPutUserDb(workspaceIdbKey(uid,original),snapshot);
+    }catch(e){
+      workspaceTransitioning=false; cloud.hydrated=wasHydrated; document.body.inert=false;
+      toast('Workspace switch stopped: current records could not be saved safely.');
+      return false;
+    }
+  }else{
+    workspaceTransitioning=true;cloud.hydrated=false;
+    clearTimeout(cloud.timer);clearTimeout(cloud.booksTimer);
+  }
+  setPreferredOrganizationId(organizationId);
+  // The current page's db and org are never mutated to the target workspace.
+  window.location.assign(workspaceUrl(location.href,organizationId));
+  return true;
+}
+
+function legacyCacheReviewCounts(value){
+ if(!value||typeof value!=='object')return null;
+ const counts={};
+ for(const k of ['journals','cashEntries','bills','invoices','clients','products','posSales','posReturns','stockMovements','recurringJournals','practiceEngagements']){
+  if(Array.isArray(value[k]))counts[k]=value[k].length;
+ }
+ if(Array.isArray(value.journals))counts.journalsWithoutLocalAckMarker=value.journals.filter(j=>!j?._booksPushedAt).length;
+ if(Array.isArray(value.invoices))counts.invoicesWithoutCloudId=value.invoices.filter(j=>!j?.cloudId).length;
+ if(Array.isArray(value.posSales))counts.posSalesWithoutCloudId=value.posSales.filter(j=>!j?.cloudId).length;
+ if(Array.isArray(value))counts.queuedJobs=value.length;
+ return counts;
+}
+
+async function showLegacyCacheReview(){
+ if(!workspaceCacheCurrent())return;
+ const uid=activeUserId,org=cloud.organizationId;
+ const report={note:'Separate old storage counts. Duplicates across stores are possible; missing ack markers are not proof of unsynced status. No rows have been migrated or changed.',stores:{}};
+ try{const legacy=await idbGetUserDb(uid);if(legacy)report.stores.legacyIndexedDb=legacyCacheReviewCounts(legacy);}catch(_){report.stores.legacyIndexedDb='Could not inspect';}
+ for(const [name,prefix] of [['legacyLocalMirror','invoicedey-v2-user-'],['legacyPosBridge','invoicedey-pos-bridge-'],['legacyPosQueue','invoicedey-pos-sync-queue-']]){
+  try{const raw=localStorage.getItem(prefix+uid);if(raw!==null)report.stores[name]=legacyCacheReviewCounts(JSON.parse(raw));}catch(_){report.stores[name]='Could not inspect';}
+ }
+ if(!workspaceCacheCurrent()||uid!==activeUserId||org!==cloud.organizationId)return;
+ const dlg=document.createElement('dialog');dlg.style.cssText='max-width:560px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:14px;padding:20px;background:var(--card,white);color:var(--text,#111)';
+ const title=document.createElement('h3');title.textContent='Legacy cache review';dlg.append(title);
+ const description=document.createElement('p');description.textContent='Counts only. These old records may include multiple workspaces. Do not delete or import them in bulk.';dlg.append(description);
+ const out=document.createElement('textarea');out.readOnly=true;out.rows=12;out.style.cssText='width:100%;font:12px monospace';out.value=JSON.stringify(report,null,2);dlg.append(out);
+ const copy=document.createElement('button');copy.className='button';copy.textContent='Copy counts';copy.onclick=async()=>{try{await navigator.clipboard.writeText(out.value);toast('Counts copied');}catch(_){out.focus();out.select();}};
+ const close=document.createElement('button');close.className='button';close.textContent='Close';close.style.marginLeft='8px';close.onclick=()=>dlg.close();dlg.append(copy,close);dlg.onclose=()=>dlg.remove();
+ document.body.append(dlg);dlg.showModal();
+}
+
+async function showWorkspacePicker(){
+  if(!workspaceCacheCurrent()||workspaceTransitioning)return;
+  const uid=cloud.user.id,org=cloud.organizationId,client=cloud.client;
+  const {data:rows,error}=await client.from('organization_members').select('organization_id,role').eq('user_id',uid).eq('access_status','active');
+  if(error||!workspaceCacheCurrent()||cloud.organizationId!==org)return toast('Could not verify available workspaces.');
+  const ids=(rows||[]).map(r=>r.organization_id);
+  if(ids.length<2)return toast('Only one active workspace is available.');
+  const {data:names,error:nameError}=await client.from('organizations').select('id,name').in('id',ids);
+  if(nameError||!workspaceCacheCurrent()||cloud.organizationId!==org)return toast('Could not load workspace names.');
+  const dlg=document.createElement('dialog');
+  dlg.style.cssText='max-width:440px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:14px;padding:20px;background:var(--card);color:var(--text)';
+  const heading=document.createElement('h3');heading.textContent='Switch workspace';dlg.append(heading);
+  const sel=document.createElement('select');sel.setAttribute('aria-label','Workspace');sel.style.cssText='width:100%;margin:12px 0';
+  for(const id of ids){const opt=document.createElement('option');opt.value=id;opt.textContent=names?.find(n=>n.id===id)?.name||'Workspace '+id.slice(0,8);opt.selected=id===org;sel.append(opt);}
+  dlg.append(sel);
+  const open=document.createElement('button');open.className='button primary';open.textContent='Open workspace';
+  const cancel=document.createElement('button');cancel.className='button';cancel.textContent='Cancel';cancel.style.marginLeft='8px';
+  dlg.append(open,cancel);document.body.append(dlg);dlg.showModal();
+  cancel.onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();
+  open.onclick=async()=>{open.disabled=true;const selected=sel.value;const ok=await switchActiveOrganization(selected);if(!ok||selected===org){open.disabled=false;dlg.close();}};
 }
 
 async function syncOrganizationProfile(organizationId) {
@@ -9145,7 +9252,7 @@ payment_details: db.profile.paymentDetails || '',
 }
 
 async function pushCloudState() {
-  if (!cloud.client || !cloud.user || !cloud.hydrated || cloud.syncing) return;
+  if (!workspaceCacheCurrent() || !cloud.client || !cloud.user || !cloud.hydrated || cloud.syncing) return;
   cloud.syncing = true;
   try {
     const organizationId = await ensureCloudOrganization();
@@ -9642,12 +9749,13 @@ async function shareInvoice() {
 }
 
 function queueCloudSync() {
-  if (!cloud.client || !cloud.user || !cloud.hydrated) return;
+  if (!workspaceCacheCurrent() || !cloud.client || !cloud.user || !cloud.hydrated) return;
   clearTimeout(cloud.timer);
   cloud.timer = setTimeout(pushCloudState, 500);
 }
 
 async function hydrateFromCloud() {
+  if(!workspaceCacheCurrent())throw new Error('Workspace cache not ready');
   const organizationId = await ensureCloudOrganization();
   await refreshCloudMemberRole();
   const { data: remoteTaxProfile } = await cloud.client.from('organization_tax_profiles')
@@ -9667,7 +9775,7 @@ async function hydrateFromCloud() {
       .select('*')
       .eq('id', organizationId)
       .maybeSingle();
-    if (orgErr) console.warn('org profile hydrate', orgErr.message || orgErr);
+    if (orgErr||!orgRow||orgRow.id!==organizationId)throw new Error(orgErr?.message||'Organization profile unavailable');
     if (orgRow) {
         try { if (orgRow.policy) orgPolicyApply(orgRow.policy); } catch (_) {}
       // Always take the shared business name when the org has one
@@ -9686,7 +9794,7 @@ async function hydrateFromCloud() {
       } else db.profile.address = '';
     }
   } catch (e) {
-    console.warn('org profile hydrate', e.message || e);
+    console.warn('org profile hydrate', e.message || e); throw e;
   }
   // Load clients directly (not only those attached to invoices)
   try {
@@ -9764,49 +9872,34 @@ async function startCloudSync(client, user) {
   try { return await task; } finally { if (workspaceStartupFlights.get(user.id) === task) workspaceStartupFlights.delete(user.id); }
 }
 async function startCloudSyncInner(client, user) {
-
-  // Stop anything queued for the previous account before switching users.
-  clearTimeout(cloud.timer);
-  cloud.timer = null;
-  clearTimeout(cloud.booksTimer);
-  cloud.hydrated = false;
-  cloud.syncing = false;
-
-  cloud.client = client;
-  cloud.user = user;
-  entitlementPromise = null;
-  entitlements = structuredClone(DEFAULT_ENTITLEMENTS);
-  loadTierCache();
-  await getEntitlements(true);
-  updateGrowthMeter();
-  cloud.organizationId = null;
-  cloud.hydrated = false;
-
-  // Hard account boundary: load ONLY this user's local cache.
-  // Never carry the previous user's db, cloud IDs, clients or invoices.
-  activeUserId = user.id;
+  clearTimeout(cloud.timer); clearTimeout(cloud.booksTimer);
+  cloud.timer=null; cloud.booksTimer=null; cloud.hydrated=false; cloud.syncing=false;
+  cloud.client=client; cloud.user=user;
+  cloud.organizationId=null; verifiedWorkspace=null; workspaceCacheReady=false;legacyRecoveryDetected=false;
+  activeUserId=user.id; loadDefaultDb(); setCurrentOrgRole(null);
+  entitlementPromise=null; entitlements=structuredClone(DEFAULT_ENTITLEMENTS);
   try {
-    await loadUserLocalDbAsync(user.id);
-  } catch (e) {
-    console.warn('local db load', e);
-    loadUserLocalDb(user.id);
-  }
-
-  // Switch the growth meter immediately to this user's allowance.
-  // Never display the previous/anonymous account's counter.
-  updateGrowthMeter();
-  try { switchTo('dashboard'); } catch (_) { try { dashboard(); } catch (__) {} }
-
-  try {
+    // Membership is verified online before opening even a correctly keyed local cache.
+    const org=await ensureCloudOrganization();
+    if(!workspaceVerified(user.id,org))throw new Error('Workspace verification failed');
+    await refreshCloudMemberRole();
+    if(currentOrgRole()==='none')throw new Error('Workspace permissions could not be verified');
+    if(!workspaceCacheReady)await loadUserLocalDbAsync(user.id,org);
+    if(!workspaceCacheCurrent())throw new Error('Workspace cache boundary failed');
+    setCurrentOrgRole(cloud.memberRole);
+    loadTierCache(); await getEntitlements(true); updateGrowthMeter();
+    try { switchTo('dashboard'); } catch (_) { try { dashboard(); } catch (__) {} }
     const loaded = await hydrateFromCloud();
+    refreshApprovalDirectory().catch(()=>{});
     // Finish accounting retrieval before enabling normal synchronization.
     try { await pullRecurringFromCloud(); } catch (e) { console.warn('recurring pull', e.message || e); }
     await pullBooksFromCloud();
     try { await pullProductsFromCloud(); } catch (e) { console.warn('products pull', e.message || e); }
     try { await pullLocationsFromCloud(); } catch (e) { console.warn('locations pull', e.message || e); }
     try { await pullPurchasesBundleFromCloud(); } catch (e) { console.warn('purchases pull', e.message || e); }
-    cloud.hydrated = true;
-    console.info("InvoiceDey restore v2", {organizationId:cloud.organizationId,journals:db.journals?.length,cashEntries:db.cashEntries?.length});
+    if(!workspaceCacheCurrent()||currentOrgRole()==='none')throw new Error('Workspace access changed during restore');
+    cloud.hydrated = true; persistDb();
+    console.info("InvoiceDey restore v3 workspace cache", {organizationId:cloud.organizationId,journals:db.journals?.length,cashEntries:db.cashEntries?.length});
     toast("Cloud loaded: "+(db.journals?.length||0)+" journals, "+(db.cashEntries?.length||0)+" cash entries");
     try { await processDueRecurringSchedules(); } catch (e) { console.warn("recurring process", e); }
     try { processDueRecurringJournals(); } catch (e) { console.warn("recurring journals", e); }
@@ -9821,9 +9914,12 @@ async function startCloudSyncInner(client, user) {
         toast('Signed in · organisation linked. Cloud data may still be syncing.');
       }
     } catch (_) {}
-    dashboard();
+    if(document.getElementById('books')?.classList.contains('active')) booksView();
+    else if(document.getElementById('approvals')?.classList.contains('active')) approvalsView();
+    else dashboard();
   } catch (error) {
     cloud.hydrated = false;
+    if(!workspaceCacheCurrent()||currentOrgRole()==='none'){workspaceCacheReady=false;loadDefaultDb();setCurrentOrgRole(null);try{dashboard();}catch(_){}}
     console.warn('cloud sync setup', error.message || error);
     try {
       toast('Signed in, but cloud restore failed: ' + (error.message || 'unknown') +
@@ -9952,8 +10048,11 @@ function normalizeDbProfile() {
 }
 normalizeDbProfile();
 
-function scopedDbKey(userId) {
-  return 'invoicedey-v2-user-' + userId;
+function scopedDbKey(userId,org=cloud.organizationId) {
+  return workspaceLocalKey('invoicedey-v3-db-',userId,org);
+}
+function posBridgeKey(userId,org=cloud.organizationId){
+  return workspaceLocalKey('invoicedey-v3-pos-bridge-',userId,org);
 }
 
 function loadDefaultDb() {
@@ -9961,12 +10060,16 @@ function loadDefaultDb() {
   normalizeDbProfile();
 }
 
-function loadUserLocalDb(userId) {
-  const key = scopedDbKey(userId);
-  const stored = localStorage.getItem(key);
+function loadUserLocalDb(userId,org=cloud.organizationId) {
+  if(!workspaceVerified(userId,org))throw new Error('Cannot open unverified workspace cache');
+  const key = scopedDbKey(userId,org);
+  let stored=null;
+  try{stored=localStorage.getItem(key);}catch(_){}
+  loadDefaultDb();
   if (stored) {
     try {
-      const parsed = JSON.parse(stored) || structuredClone(defaultDB);
+      const parsed = JSON.parse(stored);
+      if(!workspaceSnapshotSafe(parsed,userId,org))throw new Error('Scoped cache identity conflict; records preserved. Reconcile before opening this workspace.');
       // Slim mirror is not the full books db — start clean and let cloud/IDB fill
       if (parsed && parsed._slim) {
         loadDefaultDb();
@@ -9982,12 +10085,15 @@ function loadUserLocalDb(userId) {
       } else {
         db = parsed;
       }
-    } catch {
-      db = structuredClone(defaultDB);
+    } catch(e) {
+      // Do not overwrite a malformed or mismarked scoped cache with an empty cache.
+      workspaceCacheReady=false;loadDefaultDb();throw e;
     }
   } else {
     loadDefaultDb();
   }
+  db._workspace=workspaceMarker(userId,org);
+  workspaceCacheReady=true;
   normalizeDbProfile();
   try { restoreApprovalSettingsMirror(); } catch (_) {}
   try {
@@ -10117,11 +10223,13 @@ function openInvoicedeyIdb() {
 
 function idbPutAttachment(docId, payload) {
   if (!docId || !payload) return Promise.resolve(false);
+  const key=workspaceCacheCurrent()?workspaceLocalKey('workspace-v3-att:',activeUserId,cloud.organizationId)+':'+String(docId):(!cloud.user&&!activeUserId&&!workspaceTransitioning?'anon-att:'+String(docId):null);
+  if(!key)return Promise.resolve(false);
   return openInvoicedeyIdb().then(idb => new Promise((resolve) => {
     try {
       if (!idb.objectStoreNames.contains('attachments')) { resolve(false); return; }
       const tx = idb.transaction('attachments', 'readwrite');
-      tx.objectStore('attachments').put(payload, String(docId));
+      tx.objectStore('attachments').put(payload, key);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
     } catch (e) { console.warn('idbPutAttachment', e); resolve(false); }
@@ -10130,10 +10238,12 @@ function idbPutAttachment(docId, payload) {
 
 function idbGetAttachment(docId) {
   if (!docId) return Promise.resolve(null);
+  const key=workspaceCacheCurrent()?workspaceLocalKey('workspace-v3-att:',activeUserId,cloud.organizationId)+':'+String(docId):(!cloud.user&&!activeUserId&&!workspaceTransitioning?'anon-att:'+String(docId):null);
+  if(!key)return Promise.resolve(null);
   return openInvoicedeyIdb().then(idb => new Promise((resolve, reject) => {
     try {
       const tx = idb.transaction('attachments', 'readonly');
-      const req = tx.objectStore('attachments').get(String(docId));
+      const req = tx.objectStore('attachments').get(key);
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error || new Error('idb att get failed'));
     } catch (e) { reject(e); }
@@ -10149,7 +10259,7 @@ const SUPPORTING_DOCS_MAX_BYTES = 5 * 1024 * 1024; // 5 MB (bucket limit matches
 
 function getActiveOrgIdForDocs() {
   try {
-    if (typeof cloud !== 'undefined' && cloud && cloud.organizationId) return String(cloud.organizationId);
+    if (workspaceCacheCurrent()) return String(cloud.organizationId);
   } catch (_) {}
   return null;
 }
@@ -10178,7 +10288,7 @@ function dataUrlToUint8Array(dataUrl) {
 async function uploadSupportingDocToCloud(doc, opts) {
   if (!doc || doc.storage_path) return doc;
   const orgId = (opts && opts.organizationId) || getActiveOrgIdForDocs();
-  if (!orgId) return doc;
+  if (!orgId || orgId!==getActiveOrgIdForDocs()) return doc;
   const body = doc.dataUrl || doc.data || null;
   if (!body || String(body).length < 32) return doc;
   try {
@@ -10236,7 +10346,8 @@ async function uploadSupportingDocsBatch(docs) {
 }
 
 async function createSupportingDocSignedUrl(storagePath, expiresSec) {
-  if (!storagePath) return null;
+  const org=getActiveOrgIdForDocs();
+  if (!storagePath || !org || !String(storagePath).startsWith('org/'+org+'/supporting-docs/')) return null;
   try {
     const client = await getSupabase();
     if (!client) return null;
@@ -10300,15 +10411,29 @@ async function hydrateSupportingDoc(doc) {
 }
 
 
-function idbPutUserDb(userId, data) {
-  const key = userId || 'anon';
-  return openInvoicedeyIdb().then(idb => new Promise((resolve, reject) => {
-    try {
-      const tx = idb.transaction('userDb', 'readwrite');
-      tx.objectStore('userDb').put(data, key);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => reject(tx.error || new Error('idb put failed'));
-    } catch (e) { reject(e); }
+const workspaceIdbWrites=new Map();
+function idbPutUserDb(key, data) {
+  key=key||'anon';
+  const previous=workspaceIdbWrites.get(key)||Promise.resolve();
+  const task=previous.catch(()=>{}).then(()=>openInvoicedeyIdb()).then(idb=>new Promise((resolve,reject)=>{
+    try{
+      const tx=idb.transaction('userDb','readwrite');
+      tx.objectStore('userDb').put(data,key);
+      tx.oncomplete=()=>{idb.close();resolve(true);};
+      tx.onerror=()=>{idb.close();reject(tx.error||new Error('idb put failed'));};
+      tx.onabort=()=>{idb.close();reject(tx.error||new Error('idb put aborted'));};
+    }catch(e){idb.close();reject(e);}
+  }));
+  workspaceIdbWrites.set(key,task);
+  task.then(()=>{if(workspaceIdbWrites.get(key)===task)workspaceIdbWrites.delete(key);},()=>{if(workspaceIdbWrites.get(key)===task)workspaceIdbWrites.delete(key);});
+  return task;
+}
+
+function idbHasLegacyUserDb(uid){
+  return openInvoicedeyIdb().then(idb=>new Promise((resolve,reject)=>{
+    try{const tx=idb.transaction('userDb','readonly'),r=tx.objectStore('userDb').count(uid);
+      r.onsuccess=()=>resolve(r.result>0);r.onerror=()=>reject(r.error);tx.oncomplete=()=>idb.close();
+    }catch(e){idb.close();reject(e);}
   }));
 }
 
@@ -10363,6 +10488,12 @@ function buildSlimLocalMirror() {
  * Users should never need to clear site data for normal growth.
  */
 function persistDb() {
+  if(workspaceTransitioning)return false;
+  const signed=!!(cloud?.user||activeUserId);
+  if(signed&&(!workspaceCacheCurrent()||!workspaceSnapshotSafe(db,activeUserId,cloud.organizationId)))return false;
+  const uid=activeUserId||'anon',org=signed?cloud.organizationId:null;
+  const realKey=signed?workspaceIdbKey(uid,org):'anon';
+  const localKey=signed?scopedDbKey(uid,org):ANON_DB_KEY;
   // Stash attachment bodies into IDB attachments store (keeps memory/IDB usable)
   try {
     (db.bills || []).forEach(b => { if (b && b.documents) b.documents = stashSupportingDocsBodies(b.documents); });
@@ -10370,7 +10501,6 @@ function persistDb() {
     (db.journals || []).forEach(j => { if (j && j.documents) j.documents = stashSupportingDocsBodies(j.documents); });
   } catch (_) {}
 
-  const uid = activeUserId || 'anon';
   // 1) IndexedDB userDb snapshot WITH dataUrls still present in memory
   try {
     const snapshot = JSON.parse(JSON.stringify(db));
@@ -10391,7 +10521,7 @@ function persistDb() {
       (snapshot.cashEntries || []).forEach(c => { if (c && c.documents) c.documents = stripSnap(c.documents); });
       (snapshot.journals || []).forEach(j => { if (j && j.documents) j.documents = stripSnap(j.documents); });
     } catch (_) {}
-    idbPutUserDb(uid, snapshot).catch(e => console.warn('idb persist', e && e.message || e));
+    idbPutUserDb(realKey, snapshot).catch(e => console.warn('idb persist', e && e.message || e));
   } catch (e) {
     console.warn('idb snapshot', e);
   }
@@ -10412,16 +10542,16 @@ function persistDb() {
     // Do NOT mutate live db.documents for open-session viewing — only slim mirror
   } catch (_) {}
 
-  const key = activeUserId ? scopedDbKey(activeUserId) : ANON_DB_KEY;
+  const key = localKey;
   try {
-    localStorage.setItem(key, JSON.stringify(buildSlimLocalMirror()));
+    localStorage.setItem(key, JSON.stringify(signed?workspaceTagged(buildSlimLocalMirror(),uid,org):buildSlimLocalMirror()));
   } catch (err) {
     const quota = err && (err.name === 'QuotaExceededError' || /quota|exceeded/i.test(String(err.message || err)));
     if (quota) {
       try {
         // Drop legacy fat blob so the origin recovers
         localStorage.removeItem(key);
-        localStorage.setItem(key, JSON.stringify({ _slim: true, _idb: true, profile: db.profile || {} }));
+        localStorage.setItem(key, JSON.stringify(signed?workspaceTagged({_slim:true,_idb:true,profile:db.profile||{}},uid,org):{_slim:true,_idb:true,profile:db.profile||{}}));
       } catch (_) {
         try { localStorage.removeItem(key); } catch (__) {}
       }
@@ -10438,44 +10568,30 @@ function persistDb() {
   return true;
 }
 
-/** Async load: IndexedDB first, then migrate legacy localStorage full blob once. */
-async function loadUserLocalDbAsync(userId) {
-  activeUserId = userId || activeUserId;
-  let fromIdb = null;
-  try {
-    fromIdb = await idbGetUserDb(userId);
-  } catch (e) {
-    console.warn('idb load', e && e.message || e);
-  }
-  if (fromIdb && typeof fromIdb === 'object' && !fromIdb._slim) {
-    db = fromIdb;
-    normalizeDbProfile();
-    try { restoreApprovalSettingsMirror(); } catch (_) {}
-    return 'idb';
-  }
-  // Legacy path
-  loadUserLocalDb(userId);
-  // If we loaded a fat localStorage blob, migrate to IDB and slim LS
-  try {
-    const key = scopedDbKey(userId);
-    const raw = localStorage.getItem(key);
-    if (raw && raw.length > 200000) {
-      await idbPutUserDb(userId, JSON.parse(JSON.stringify(db)));
-      try {
-        localStorage.setItem(key, JSON.stringify(buildSlimLocalMirror()));
-      } catch (_) {
-        try { localStorage.removeItem(key); } catch (__) {}
-      }
-      return 'migrated';
-    }
-  } catch (e) {
-    console.warn('ls→idb migrate', e);
-  }
-  // Seed IDB from whatever we have so next boot is fast
-  try {
-    await idbPutUserDb(userId, JSON.parse(JSON.stringify(db)));
-  } catch (_) {}
-  return fromIdb ? 'idb-slim' : 'local';
+/** Only read V3 data after verifying organization membership. No silent migration. */
+async function loadUserLocalDbAsync(userId,org){
+  if(activeUserId!==userId||!workspaceVerified(userId,org))throw new Error('Unverified workspace');
+  let value=null,legacy=false;
+  try{value=await idbGetUserDb(workspaceIdbKey(userId,org));}catch(e){throw Error('Could not read durable workspace cache. Retry without clearing browser data.');}
+  if(!workspaceVerified(userId,org)||activeUserId!==userId)throw new Error('Session changed');
+  if(value&&!workspaceSnapshotSafe(value,userId,org))throw Error('Scoped IndexedDB identity conflict; records preserved. Reconcile before opening.');
+  // A mismarked local mirror is a recovery case even if the durable snapshot is valid.
+  const mirror=localStorage.getItem(scopedDbKey(userId,org));
+  if(mirror&&!workspaceSnapshotSafe(JSON.parse(mirror),userId,org))throw Error('Scoped local mirror identity conflict; records preserved.');
+  if(workspaceMatches(value,userId,org)&&!value._slim){
+    // Default shape also supports a partial, marker-verified POS snapshot.
+    db=Object.assign(structuredClone(defaultDB),value);
+    db.profile=Object.assign({},defaultDB.profile,value.profile||{});
+    workspaceCacheReady=true;normalizeDbProfile();
+    try{restoreApprovalSettingsMirror();}catch(_){}
+  }else loadUserLocalDb(userId,org);
+  // Legacy unscoped bytes are never copied, deleted, or interpreted as belonging to this org.
+  // Only determine whether a recovery review may be needed; never render old rows.
+  try{legacy=legacyWorkspaceLocalDataExists(userId)||await idbHasLegacyUserDb(userId);}catch(_){}
+  if(!workspaceCacheCurrent())throw new Error('Workspace changed before cache restore');
+  legacyRecoveryDetected=legacy;
+  if(legacy){try{toast('Legacy browser records preserved separately. Reconcile any offline-only records before launch.',{ms:8500});}catch(_){}}
+  return 'workspace-v3';
 }
 
 /* ---------- Growth + tiering foundation ---------- */
@@ -11012,6 +11128,7 @@ function requireAppInstalled(viewOrAppId, opts) {
 
 /** Block navigation to views the role cannot open. */
 function guardViewAccess(view) {
+  if(cloud?.user&&(!workspaceCacheCurrent()||!cloud.hydrated)&&view!=='dashboard'){toast('Verifying workspace…');return false;}
   try {
     const _appId = (typeof VIEW_TO_APP !== 'undefined' && VIEW_TO_APP[view]) || view;
     const _ov = orgAppAccessAllows(_appId);
@@ -11258,6 +11375,7 @@ document.addEventListener('click', (e) => {
     const sch = (db.recurringJournals || []).find(s => s.id === id);
     if (sch) {
       sch.active = sch.active === false ? true : false;
+      sch._booksRecurringDirty = true;
       save();
       try { queueBooksCloudSync(); } catch (_) {}
       try { renderBooksRecurringJ(); } catch (_) { booksView(); }
@@ -12197,7 +12315,7 @@ function switchTo(v) {
   updateGrowthMeter();
   if (v === 'dashboard') { dashboard(); try { chatRefreshUnread(); } catch (_) {} }
   if (v === 'pulse') { pulseView(); try { chatRefreshUnread(); } catch (_) {} }
-  if (v === 'books') booksView();
+  if (v === 'books') { booksView(); refreshBooksJournalSlice(true).catch(()=>{}); }
   if (v === 'inventory') inventoryView(_invTab || 'today');
   if (v === 'chat') chatView();
   if (v === 'approvals') approvalsView();
@@ -12414,7 +12532,7 @@ function shareMoneyPlain(amount, currency) {
 
 function publicInvoiceUrl(invoice) {
   if (!invoice || !invoice.publicShareToken || invoice.publicShareEnabled === false) return '';
-  const origin = (window.location && window.location.origin) ? window.location.origin : 'https://invoicedey.com';
+  const origin = (window.location && window.location.origin) ? window.location.origin : 'https://useinvoicedey.com';
   return origin.replace(/\/$/, '') + '/invoice.html?token=' + encodeURIComponent(invoice.publicShareToken);
 }
 
@@ -12982,7 +13100,7 @@ function openEcoApp(tile) {
     return;
   }
   if (tile.href) {
-    window.location.href = tile.href;
+    window.location.href = tile.href==='/pos.html'?workspaceUrl(tile.href,cloud.organizationId):tile.href;
     return;
   }
   if (tile.view === 'books' && tile.booksTab) {
@@ -13072,6 +13190,13 @@ function renderHomeIdentity() {
   put('homeOrgName',org); put('homeOrgMark',ready?org.split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase():'—');
   put('homeOrgRole',ready?(u?role[0].toUpperCase()+role.slice(1):'Local workspace'):'—');
   put('homeOrgCurrency',ready?(db.profile?.reporting || '—'):'—');
+  const switcher=document.getElementById('homeWorkspaceSwitch');
+  if(switcher){switcher.hidden=!workspaceCacheCurrent()||!cloud.hydrated||workspaceMemberships.length<2;switcher.onclick=showWorkspacePicker;}
+  const legacyButton=document.getElementById('homeLegacyCacheReview');
+  if(legacyButton){legacyButton.hidden=!workspaceCacheCurrent()||!cloud.hydrated||!legacyRecoveryDetected;legacyButton.onclick=showLegacyCacheReview;}
+  if(workspaceCacheCurrent()){
+    document.querySelectorAll('a[href="/pos.html"],a[data-workspace-pos]').forEach(a=>{a.dataset.workspacePos='1';a.href=workspaceUrl('/pos.html',cloud.organizationId);});
+  }
   const allowed=(id,perm)=>ready && isAppInstalled(id) && appRoleVisible(appRegistryEntry(id)) && (!perm || can(perm));
   const actions=[['homeNewInvoice',allowed('invoices','invoices.write'),()=>newInvoice()],['homeNewSale',allowed('pos','pos.sell'),()=>switchTo('pos')],['homeExpenseRequestBtn',allowed('approvals','expenses.request') && canRequestExpense(),()=>openBillModal()],['homePurchase',allowed('suppliers','purchases.create'),()=>openPurchaseModal()]];
   for(const [id,ok,fn] of actions){const el=document.getElementById(id);if(el){el.hidden=!ok;el.style.display=ok?'':'none';el.onclick=()=>{if(!ok)return;fn();};}}
@@ -15149,7 +15274,7 @@ async function refreshCloudMemberRoleOnce() {
     let m=await query('role,access_status');
     if(missing(m.error)) m=await query('role');
     if(stamp!==orgRoleStamp())return currentOrgRole();
-    if(m.error||!m.data?.role||(m.data.access_status && m.data.access_status!=='active')) { cloud.databaseAccessStamp=null; setCurrentOrgRole(null); }
+    if(m.error||!m.data?.role||(m.data.access_status && m.data.access_status!=='active')) { cloud.databaseAccessStamp=null; setCurrentOrgRole(null); if(!m.error){cloud.hydrated=false;workspaceCacheReady=false;} }
     else if(m.data.role==='owner') { setCurrentOrgRole('owner'); }
     else {
       const [policy,profile]=await Promise.all([cloud.client.from('organizations').select('policy').eq('id',org).maybeSingle(),cloud.client.from('invoice_access_profiles').select('permissions').eq('organization_id',org).eq('user_id',uid).maybeSingle()]);
@@ -15235,38 +15360,76 @@ function expenseLevelsForAmount(amount, currency) {
 }
 
 /** Cached org members for named-approver pickers (filled by loadTeamPanel). */
+let approvalDirectoryFlight = null;
+let approvalDirectoryState = null;
+function approvalDirectoryScope() {
+  return cloud?.user?.id && cloud.organizationId ? cloud.user.id + ':' + cloud.organizationId : '';
+}
+function cacheApprovalDirectory(members, org, uid) {
+  if (!org || !uid || cloud.organizationId !== org || cloud.user?.id !== uid) return false;
+  const prev = db.teamMembersCacheStamp === approvalDirectoryScope() ? (db.teamMembersCache || []) : [];
+  const rt = (db.profile && db.profile.memberReportsTo) || {};
+  const rows = (members || []).map(m => ({
+    user_id: m.user_id, email: m.email || '', role: String(m.role || 'member').toLowerCase(),
+    name: String(m.full_name || m.name || '').trim(),
+    job_title: String(m.job_title || '').trim(), department: String(m.department || '').trim(),
+    access_status: m.access_status || 'active',
+    reports_to: Object.prototype.hasOwnProperty.call(m,'reports_to') ? m.reports_to : (rt[m.user_id] || null)
+  }));
+  db.teamMembersCache = rows;
+  db.teamMembersCacheStamp = approvalDirectoryScope();
+  approvalDirectoryState = {scope: approvalDirectoryScope(), at: Date.now()};
+  return JSON.stringify(prev) !== JSON.stringify(rows);
+}
+async function refreshApprovalDirectory(force=false) {
+  const org=cloud?.organizationId, uid=cloud?.user?.id, client=cloud?.client, scope=approvalDirectoryScope();
+  if (!scope || !client) return false;
+  if (!force && approvalDirectoryState?.scope===scope && Date.now()-approvalDirectoryState.at<60000) return false;
+  if (approvalDirectoryFlight?.scope===scope) return approvalDirectoryFlight.promise;
+  const flight={scope,promise:null}; approvalDirectoryFlight=flight;
+  flight.promise=(async()=>{
+    const {data,error}=await client.rpc('list_organization_team',{p_organization_id:org});
+    if(error) throw error;
+    if(client!==cloud.client || scope!==approvalDirectoryScope()) return false;
+    const payload=typeof data==='string'?JSON.parse(data):data;
+    if(!Array.isArray(payload?.members)) return false;
+    return cacheApprovalDirectory(payload.members,org,uid);
+  })().catch(e=>{console.warn('approval directory',e.message||e);return false;}).finally(()=>{if(approvalDirectoryFlight===flight)approvalDirectoryFlight=null;});
+  return flight.promise;
+}
 function getTeamMembersForApprovals() {
   const cached = db.teamMembersCache;
-  if (Array.isArray(cached) && cached.length) return cached;
-  // Minimal fallback: current user only
-  try {
-    const me = expenseActorMeta();
-    if (me.userId || me.email) {
-      return [{
-        user_id: me.userId || '',
-        email: me.email || '',
-        role: currentOrgRole(),
-        name: me.email || 'You'
-      }];
-    }
-  } catch (_) {}
-  return [];
+  if (approvalDirectoryScope() && db.teamMembersCacheStamp===approvalDirectoryScope() && Array.isArray(cached) && cached.length) return cached;
+  const u=cloud?.user, meta=u?.user_metadata||{};
+  return u?.id ? [{user_id:u.id,email:u.email||'',role:currentOrgRole(),name:meta.full_name||meta.name||meta.display_name||'',job_title:''}] : [];
 }
-
+function approvalPerson(id, email, historicalName, historicalTitle, fallback='Name not set') {
+  const team=getTeamMembersForApprovals();
+  const m=id ? team.find(t=>String(t.user_id)===String(id)) : (email ? team.find(t=>String(t.email||'').toLowerCase()===String(email).toLowerCase()) : null);
+  const validName=x=>{const v=String(x||'').trim();return v && !v.includes('@') ? v : '';};
+  const name=validName(m?.name)||validName(historicalName)||fallback;
+  const title=String(m?.job_title||historicalTitle||'').trim();
+  return title ? name+' · '+title : name;
+}
+function approvalRequester(entity) {
+  if(!entity)return 'Name not set';
+  return approvalPerson(entity.requested_by||entity.requested_by_user_id||entity.submitted_by||entity.created_by,entity.requested_by_email,entity.requested_by_name,entity.requested_by_title);
+}
+function approvalLevelPerson(l) {
+  if (!l) return '';
+  if(l.acted_by||l.by||l.acted_by_name||l.by_name||l.acted_by_email||l.by_email)
+    return approvalPerson(l.acted_by||l.by,l.acted_by_email||l.by_email,l.acted_by_name||l.by_name,l.acted_by_title||l.by_title,'Approver name not set');
+  return levelApproverSummary(l);
+}
 function levelApproverSummary(l) {
   if (!l) return '';
-  if (l.approver_type === 'line_manager') {
-    return l.waiting_on || 'Requester’s line manager (Reports to)';
+  if(l.approver_type==='user') {
+    const ids=l.approver_user_ids||[], emails=l.approver_emails||[];
+    if(ids.length)return ids.map(id=>approvalPerson(id,null,null,null,'Named approver')).join(', ');
+    if(emails.length)return emails.map(email=>approvalPerson(null,email,null,null,'Named approver')).join(', ');
+    return 'Named approver';
   }
-  if (l.approver_type === 'user' && (l.approver_user_ids || []).length) {
-    const team = getTeamMembersForApprovals();
-    const names = (l.approver_user_ids || []).map(id => {
-      const m = team.find(t => String(t.user_id) === String(id));
-      return (m && (m.name || m.email)) || String(id).slice(0, 8);
-    });
-    if (!names.length && (l.approver_emails || []).length) return l.approver_emails.join(', ');
-    return names.join(', ') || 'Named approver';
-  }
+  if(l.approver_type==='line_manager') return l.waiting_on?.startsWith('No Reports-to') ? l.waiting_on : 'Requester’s line manager (Reports to)';
   if (l.role === 'owner') return 'Owner only';
   if (l.role === 'manager') return 'Any manager + owner (not dept-specific)';
   return 'Member + above';
@@ -15284,8 +15447,8 @@ function renderExpenseMatrixEditor() {
       ? team.map(m => {
           const id = String(m.user_id || '');
           const checked = (l.approver_user_ids || []).some(x => String(x) === id);
-          const label = String(m.name || m.email || id).replace(/</g, '');
-          const roleBit = m.role ? (' · ' + m.role) : '';
+          const label = fleetEsc(approvalPerson(id,m.email,m.name,m.job_title));
+          const roleBit = '';
           return '<label class="tick-row" style="max-width:100%;padding:8px 10px;font-size:12px">' +
             '<input type="checkbox" data-mx-user="' + id + '" data-mx-email="' +
             String(m.email || '').replace(/"/g, '') + '"' + (checked ? ' checked' : '') + '>' +
@@ -15987,7 +16150,7 @@ function pyramidLineManagerEnabled() {
 function getMemberReportsToMap() {
   const map = Object.assign({}, (db.profile && db.profile.memberReportsTo) || {});
   try {
-    (db.teamMembersCache || []).forEach(m => {
+    getTeamMembersForApprovals().forEach(m => {
       if (m.user_id && m.reports_to && map[m.user_id] === undefined) {
         map[m.user_id] = m.reports_to;
       }
@@ -16013,7 +16176,7 @@ function resolveLineManagerForUser(userId, email) {
   return {
     user_id: String(mgrId),
     email: (mgr && mgr.email) || '',
-    name: (mgr && (mgr.name || mgr.email)) || String(mgrId).slice(0, 8)
+    name: approvalPerson(mgrId,mgr?.email,null,null,'Line manager')
   };
 }
 
@@ -16180,6 +16343,7 @@ function expenseActorMeta() {
       userId: a.userId || (cloud && cloud.user && cloud.user.id) || null,
       email: a.email || (cloud && cloud.user && cloud.user.email) || null,
       name: a.name || null,
+      title: a.title || null,
       role: currentOrgRole() || null,
       at: new Date().toISOString()
     };
@@ -16199,6 +16363,8 @@ function stampApprovalLevel(level, actor) {
   level.acted_by = actor.userId;
   level.acted_by_email = actor.email;
   level.acted_by_name = actor.name || null;
+  level.acted_by_title = actor.title || null;
+  level.by_title = actor.title || null;
   level.acted_at = actor.at;
   level.approver_label = actor.name
     ? (actor.name + (actor.email ? ' · ' + actor.email : ''))
@@ -16315,6 +16481,8 @@ function mergeExpenseApprovalFromCloud(existing, row) {
   if (row.requested_by && !existing.requested_by) { existing.requested_by = row.requested_by; changed = true; }
   if (row.requested_by_email && !existing.requested_by_email) { existing.requested_by_email = row.requested_by_email; changed = true; }
   if (row.paid_at) existing.paidAt = row.paid_at;
+  if(meta.requested_by_name && !existing.requested_by_name){existing.requested_by_name=meta.requested_by_name;changed=true;}
+  if(meta.requested_by_title && !existing.requested_by_title){existing.requested_by_title=meta.requested_by_title;changed=true;}
   if (Array.isArray(row.documents) && row.documents.length && !(existing.documents || []).length) {
     existing.documents = row.documents; changed = true;
   }
@@ -16343,7 +16511,7 @@ function listPendingApprovalItems() {
       if (t.status === 'pending_approval') {
         items.push({
           kind: 'transfer',
-          id: t.id,
+          id: t.id, entity: t,
           isMine: isInventoryRequester(t),
           canAct: canActOnStockTransfer(t),
           title: t.transfer_number || 'Stock transfer', levelLabel: 'Inventory approver',
@@ -16358,7 +16526,7 @@ function listPendingApprovalItems() {
       if (p.status === 'pending_approval') {
         items.push({
           kind: 'purchase',
-          id: p.id,
+          id: p.id, entity: p,
           isMine: isSelfExpenseRequest(p), canAct:canActOnPurchase(p), title:p.purchase_number, amount:p.total,currency:p.currency,
           label: (p.purchase_number || 'PO') + ' · waiting for approval',
           go: () => { try { _invTab = 'buy'; switchTo('inventory'); } catch (_) { switchTo('inventory'); } }
@@ -16376,12 +16544,13 @@ function listPendingApprovalItems() {
         const idx = Math.max(0, Number(b.approval_level_index) || 0);
         const cur = chain[idx];
         const levelLabel = cur
-          ? ((cur.waiting_on || levelApproverSummary(cur) || cur.label || ('Level ' + cur.level)))
+          ? ((levelApproverSummary(cur) || cur.label || ('Level ' + cur.level)))
           : 'Approval';
         const mine = isSelfExpenseRequest(b);
         items.push({
           kind: 'bill',
           id: b.id,
+          entity: b, title: b.supplier || 'Expense bill',
           status: b.status,
           amount: b.amount,
           currency: b.currency,
@@ -16406,12 +16575,13 @@ function listPendingApprovalItems() {
         const idx = Math.max(0, Number(c.approval_level_index) || 0);
         const cur = chain[idx];
         const levelLabel = cur
-          ? ((cur.waiting_on || levelApproverSummary(cur) || cur.label || ('Level ' + cur.level)))
+          ? ((levelApproverSummary(cur) || cur.label || ('Level ' + cur.level)))
           : 'Approval';
         const mine = isSelfExpenseRequest(c);
         items.push({
           kind: 'cash',
           id: c.id,
+          entity: c, title: c.note || 'Cash expense',
           status: c.status,
           amount: c.amount,
           currency: c.currency,
@@ -16603,11 +16773,9 @@ function apprChainDetailHtml(entity) {
   if ((!chain || !chain.length) && (entity.status === 'pending_approval' || entity.status === 'pending_review')) {
     try { attachExpenseApprovalChain(entity, entity.amount); chain = entity.approval_chain; } catch (_) {}
   }
-  const requester = entity.requested_by_name
-    ? (entity.requested_by_name + (entity.requested_by_email ? ' · ' + entity.requested_by_email : ''))
-    : (entity.requested_by_email || entity.requested_by || 'Requester');
+  const requester = approvalRequester(entity);
   let html = '<div style="font-size:12px;margin:8px 0 4px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)">' +
-    '<b>Requester</b> · ' + String(requester).replace(/</g, '') +
+    '<b>Requester</b> · ' + fleetEsc(requester) +
     (entity.requested_at ? (' · ' + String(entity.requested_at).replace('T', ' ').slice(0, 16)) : '') +
     '</div>';
   if (!chain || !chain.length) {
@@ -16617,15 +16785,7 @@ function apprChainDetailHtml(entity) {
   html += '<div style="margin-top:8px;font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase">Approval chain</div>';
   html += '<div style="margin-top:4px">' + chain.map((l, i) => {
     const st = l.status || (i < (entity.approval_level_index || 0) ? 'approved' : (i === (entity.approval_level_index || 0) ? 'current' : 'waiting'));
-    const who =
-      l.acted_by_name
-        ? (l.acted_by_name + (l.acted_by_email ? ' · ' + l.acted_by_email : ''))
-        : (l.by_name
-          ? (l.by_name + (l.by_email || l.acted_by_email ? ' · ' + (l.by_email || l.acted_by_email) : ''))
-          : (l.approver_label || l.acted_by_email || l.by_email || l.acted_by || l.by ||
-            (l.approver_type === 'user'
-              ? ((l.approver_emails || [])[0] || 'Named approver')
-              : (l.role || l.label || 'Approver'))));
+    const who = approvalLevelPerson(l);
     const when = (l.acted_at || l.at) ? String(l.acted_at || l.at).replace('T', ' ').slice(0, 16) : '';
     let mark = '○ waiting';
     let color = 'var(--muted)';
@@ -16637,7 +16797,7 @@ function apprChainDetailHtml(entity) {
     }
     return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px">' +
       '<span><b>' + String(l.label || ('Level ' + (l.level || i + 1))).replace(/</g, '') + '</b>' +
-      '<span style="color:var(--muted)"> · ' + String(who).replace(/</g, '') + '</span></span>' +
+      '<span style="color:var(--muted)"> · ' + fleetEsc(who) + '</span></span>' +
       '<span style="color:' + color + ';font-weight:700;white-space:nowrap">' + mark +
       (when ? (' · ' + when) : '') + '</span></div>';
   }).join('') + '</div>';
@@ -16806,7 +16966,7 @@ function renderApprovalsWorkspace() {
       mineEl.innerHTML = mine.map(r => {
         return '<div class="appr-card">' +
           '<div class="appr-card-head"><div><div class="appr-card-title">' + String(r.title).replace(/</g, '') + '</div>' +
-          '<div class="appr-card-meta">' + String(r.kind).toUpperCase() + ' · ' +
+          '<div class="appr-card-meta">' + String(r.kind).toUpperCase() + (r.entity ? ' · '+fleetEsc(approvalRequester(r.entity)) : '') + ' · ' +
           (r.kind === 'transfer' ? 'Inventory movement' : (typeof money === 'function' ? money(r.amount, r.currency) : r.amount)) +
           (apprEntityDocs(r.entity).length ? (' · 📎 ' + apprEntityDocs(r.entity).length) : '') +
           '</div></div>' + apprStatusBadge(r.status) + '</div>' +
@@ -16827,7 +16987,7 @@ function renderApprovalsWorkspace() {
         const title = it.title || it.kind;
         return '<div class="appr-card">' +
           '<div class="appr-card-head"><div><div class="appr-card-title">' + String(title).replace(/</g, '') + '</div>' +
-          '<div class="appr-card-meta">' + String(it.kind).toUpperCase() +
+          '<div class="appr-card-meta">' + String(it.kind).toUpperCase() + (it.entity ? ' · '+fleetEsc(approvalRequester(it.entity)) : '') +
           (it.amount != null ? (' · ' + (typeof money === 'function' ? money(it.amount, it.currency) : it.amount)) : '') +
           '</div></div>' + apprStatusBadge(it.status || 'pending_approval') + '</div>' +
           (it.entity ? expenseChainProgressHtml(it.entity) : '') +
@@ -16849,7 +17009,7 @@ function renderApprovalsWorkspace() {
       allEl.innerHTML = all.map(it => {
         return '<div class="appr-card">' +
           '<div class="appr-card-head"><div><div class="appr-card-title">' + String(it.title || it.kind).replace(/</g, '') + '</div>' +
-          '<div class="appr-card-meta">' + String(it.kind).toUpperCase() +
+          '<div class="appr-card-meta">' + String(it.kind).toUpperCase() + (it.entity ? ' · '+fleetEsc(approvalRequester(it.entity)) : '') +
           (it.levelLabel ? (' · waiting on ' + String(it.levelLabel).replace(/</g, '')) : '') +
           (it.isMine ? ' · you submitted' : '') +
           '</div></div>' + apprStatusBadge(it.status || 'pending_approval') + '</div>' +
@@ -16880,7 +17040,7 @@ function renderApprovalsWorkspace() {
           const when = it.at ? String(it.at).slice(0, 16).replace('T', ' ') : '';
           return '<div class="appr-card">' +
             '<div class="appr-card-head"><div><div class="appr-card-title">' + String(it.title || it.kind).replace(/</g, '') + '</div>' +
-            '<div class="appr-card-meta">' + String(it.kind).toUpperCase() +
+            '<div class="appr-card-meta">' + String(it.kind).toUpperCase() + (it.entity ? ' · '+fleetEsc(approvalRequester(it.entity)) : '') +
             (it.amount != null ? (' · ' + (typeof money === 'function' ? money(it.amount, it.currency) : it.amount)) : '') +
             (when ? (' · ' + when) : '') +
             (it.isMine ? ' · you' : '') +
@@ -16910,6 +17070,7 @@ function renderApprovalsWorkspace() {
 function approvalsView() {
   setApprovalsTab(_apprTab || 'mine');
   renderApprovalsWorkspace();
+  refreshApprovalDirectory().then(changed=>{if(changed&&document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();});
   try { applyRoleGates(); } catch (_) {}
   try { refreshNotificationUi(); } catch (_) {}
   // Background: only bills/cash — do not wait on full books pull
@@ -20328,13 +20489,13 @@ function setActiveLocation(locationId, opts) {
     }
   }
   db.activeLocationId = locationId;
-  try { localStorage.setItem('invoicedey-active-location-' + (activeUserId || 'anon'), locationId); } catch {}
+  try { localStorage.setItem(workspaceLocationKey('active-location'), locationId); } catch {}
   persistDb();
 }
 
 /** Preferred POS location for current user (team + multi-outlet). */
 function memberLocationStorageKey() {
-  return 'invoicedey-member-location-' + (activeUserId || cloud?.user?.id || 'anon');
+  return workspaceLocationKey('member-location');
 }
 
 function getMyDefaultLocationId() {
@@ -22157,7 +22318,8 @@ function mergePosCreditArtifactsFromStorage() {
     const uid = (typeof activeUserId !== 'undefined' && activeUserId)
       || (typeof cloud !== 'undefined' && cloud && cloud.user && cloud.user.id)
       || null;
-    if (!uid) return 0;
+    if (!uid||!workspaceCacheCurrent()) return 0;
+    const org=cloud.organizationId;
     let n = 0;
     if (!Array.isArray(db.posSales)) db.posSales = [];
     if (!Array.isArray(db.invoices)) db.invoices = [];
@@ -22167,16 +22329,16 @@ function mergePosCreditArtifactsFromStorage() {
     const jKeys = new Set(db.journals.map(j => j && (j.sourceKey || j.id)).filter(Boolean));
 
     const absorb = (parsed) => {
-      if (!parsed || typeof parsed !== 'object') return;
+      if (!workspaceSnapshotSafe(parsed,uid,org)) return;
       (parsed.posSales || []).forEach(s => {
-        if (s && s.id && !saleIds.has(s.id)) {
+        if (workspaceRowBelongs(s,org) && s.id && !saleIds.has(s.id)) {
           db.posSales.push(s);
           saleIds.add(s.id);
           n++;
         }
       });
       (parsed.invoices || []).forEach(inv => {
-        if (inv && inv.id) {
+        if (workspaceRowBelongs(inv,org) && inv.id && (inv.source==='pos_sale'||inv.pos_sale_id)) {
           const linkedSale = (parsed.posSales || []).find(s => s.invoice_id === inv.id && s.organization_id === cloud.organizationId);
           if (linkedSale && !inv.pos_sale_id) { inv.pos_sale_id = linkedSale.id; inv.source = 'pos_sale'; }
           if (inv.source === 'pos_sale' && !inv.pos_sale_id) { console.warn('POS invoice missing source identity', inv.id); return; }
@@ -22198,7 +22360,7 @@ function mergePosCreditArtifactsFromStorage() {
         }
       });
       (parsed.journals || []).forEach(j => {
-        if (!j) return;
+        if (!workspaceRowBelongs(j,org)) return;
         const k = j.sourceKey || j.id;
         if (k && !jKeys.has(k)) {
           db.journals.push(j);
@@ -22208,24 +22370,10 @@ function mergePosCreditArtifactsFromStorage() {
       });
     };
 
-    // 1) Dedicated POS bridge (survives main-app slim localStorage overwrites)
-    try {
-      const bridgeRaw = localStorage.getItem('invoicedey-pos-bridge-' + uid);
-      if (bridgeRaw) absorb(JSON.parse(bridgeRaw));
-    } catch (_) {}
-
-    // 2) Legacy full/partial user key (POS may still write posSales/journals here)
-    try {
-      const raw = localStorage.getItem('invoicedey-v2-user-' + uid);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && !parsed._slim) absorb(parsed);
-        else if (parsed) {
-          // slim may still carry a few invoices; take those
-          absorb({ invoices: parsed.invoices || [], posSales: parsed.posSales || [], journals: parsed.journals || [] });
-        }
-      }
-    } catch (_) {}
+    // Only marker-verified V3 bridge and mirror for this exact workspace.
+    for(const key of [posBridgeKey(uid,org),scopedDbKey(uid,org)]){
+      try{const raw=localStorage.getItem(key);if(raw)absorb(JSON.parse(raw));}catch(_){}
+    }
 
     if (n) {
       try { if (typeof backfillArApPartyTags === 'function') backfillArApPartyTags(); } catch (_) {}
@@ -27349,21 +27497,12 @@ function toRep(amount, currency) {
 /** Post a balanced journal. lines: [{accountId, debit, credit}] in reporting currency amounts. */
 function booksActor() {
   try {
-    const u = (typeof cloud !== 'undefined' && cloud.user) ? cloud.user : null;
-    const meta = (u && u.user_metadata) || {};
-    const name =
-      meta.full_name || meta.name || meta.display_name ||
-      (db && db.profile && (db.profile.ownerName || db.profile.contactName || db.profile.name)) ||
-      (u && u.email ? String(u.email).split('@')[0] : null) ||
-      null;
-    return {
-      userId: (u && u.id) || (typeof activeUserId !== 'undefined' ? activeUserId : null) || null,
-      email: (u && (u.email || meta.email)) || null,
-      name: name ? String(name).trim().slice(0, 80) : null
-    };
-  } catch {
-    return { userId: null, email: null, name: null };
-  }
+    const u=cloud?.user, meta=u?.user_metadata||{};
+    const m=getTeamMembersForApprovals().find(t=>String(t.user_id)===String(u?.id));
+    return {userId:u?.id||activeUserId||null,email:u?.email||meta.email||null,
+      name:String(m?.name||meta.full_name||meta.name||meta.display_name||'').trim()||null,
+      title:m?.job_title||null};
+  }catch(_){return {userId:null,email:null,name:null,title:null};}
 }
 
 /** Display label for audit / approval UI: Name · email */
@@ -32700,7 +32839,7 @@ function renderBooksPayables() {
         html += row(
           String(b.supplier || 'Bill').replace(/</g, ''),
           'Bill · ' + fmt(b.amount, b.currency) + ' · ' + String((cur && cur.label) || 'Approval').replace(/</g, '') +
-            (b.requested_by_email ? ' · by ' + String(b.requested_by_email).replace(/</g, '') : ''),
+            (b.requested_by || b.requested_by_email ? ' · by ' + fleetEsc(approvalRequester(b)) : ''),
           canAct, 'data-approve-bill="' + b.id + '"', 'data-reject-bill="' + b.id + '"', isLast
         );
       });
@@ -33719,11 +33858,14 @@ async function adminLoadTeam() {
   const request = { members: [], invites: [], loaded: false, error: '', orgId: '', accessChecked:false }; _adminTeam = request; const tab = _adminTab;
   if (!(cloud && cloud.client && cloud.user)) { request.error = 'Team management needs a signed-in workspace.'; request.loaded = true; return; }
   try {
-    const orgId = await ensureCloudOrganization();
-    const { data, error } = await cloud.client.rpc('list_organization_team', { p_organization_id: orgId });
+    const orgId = await ensureCloudOrganization(), uid=cloud.user?.id, client=cloud.client;
+    const { data, error } = await client.rpc('list_organization_team', { p_organization_id: orgId });
+    if(cloud.organizationId!==orgId||cloud.user?.id!==uid||cloud.client!==client)throw Error('Workspace changed');
     if (error) throw error;
     const payload = typeof data === 'string' ? JSON.parse(data) : data;
     request.members = (payload && payload.members) || []; request.invites = (payload && payload.invites) || []; request.orgId = orgId;
+    if(orgId!==cloud.organizationId)throw Error('Workspace changed');
+    cacheApprovalDirectory(request.members,orgId,cloud.user?.id);
     db.teamMembersCount = request.members.length; db.teamInvitesPending = request.invites.length;
     if (tab==='permissions') { const r=await cloud.client.from('invoice_access_profiles').select('user_id,permissions,location_ids').eq('organization_id',orgId); const l=await cloud.client.from('locations').select('id,name').eq('organization_id',orgId); if(orgId!==cloud.organizationId)throw Error('Workspace changed'); request.accessChecked=true; const ready=await cloud.client.rpc('invoice_admin_access_ready',{p_org:orgId}); request.accessError=r.error?.message||l.error?.message||ready.error?.message||(ready.data!==true?'Access enforcement is not installed or verified.':''); request.profiles=r.data||[]; request.locations=l.data||[]; }
   } catch (e) { request.error = (e && e.message) || 'Could not load the team'; }
@@ -33831,6 +33973,21 @@ async function adminSaveMemberAccess(id) {
  try { const ready=await cloud.client.rpc('invoice_admin_access_ready',{p_org:org}); if(ready.error||ready.data!==true||org!==cloud.organizationId)throw Error('Access enforcement unavailable'); const {error}=await cloud.client.rpc('invoice_admin_save_access',payload); if(error)throw error; if(org!==cloud.organizationId)return; await adminLoadTeam(); if(_adminTeam.error||_adminTeam.accessError||_adminTeam.orgId!==org)throw Error('Write returned but reload failed'); const saved=(_adminTeam.profiles||[]).find(x=>x.user_id===id), member=_adminTeam.members.find(x=>x.user_id===id); if(!saved||!equalSet(saved.permissions,payload.p_permissions)||!equalSet(saved.location_ids,payload.p_locations)||member?.access_status!==payload.p_status)throw Error('Saved access differs from requested configuration'); toast('Access saved and verified'); adminRender(); } catch(e){toast('Access not confirmed: '+e.message);} finally {if(button.isConnected)button.disabled=!!_adminTeam.accessError||org!==cloud.organizationId;}
 
 }
+async function adminSaveMemberIdentity(id, button) {
+  const T=_adminTeam, client=cloud?.client, org=cloud?.organizationId, uid=cloud?.user?.id;
+  if(!client||!org||!uid||T.orgId!==org||currentOrgRole()!=='owner'||!can('team.manage'))return toast('Owner and current workspace required');
+  const row=button.closest('tr');if(!row||button.disabled||!T.members.some(m=>m.user_id===id))return;
+  const job_title=row.querySelector('[data-job-title]').value.trim().slice(0,120)||null;
+  const department=row.querySelector('[data-department]').value.trim().slice(0,120)||null;
+  button.disabled=true;
+  try{
+    const {data,error}=await client.from('organization_members').update({job_title,department}).eq('organization_id',org).eq('user_id',id).select('user_id,job_title,department').single();
+    if(error)throw error;
+    if(client!==cloud.client||org!==cloud.organizationId||uid!==cloud.user?.id)return;
+    if(data?.user_id!==id||data.job_title!==job_title||data.department!==department)throw Error('Identity change not confirmed');
+    await adminLoadTeam();adminRender();toast('Job title and department saved');
+  }catch(e){toast('Identity not saved: '+(e.message||e));}finally{if(button.isConnected)button.disabled=false;}
+}
 function adminRender() {
   const body = document.getElementById('adminBody'); if (!body) return;
   document.querySelectorAll('#adminTabs [data-admin-tab]').forEach(b => { const on = b.getAttribute('data-admin-tab') === _adminTab; b.classList.toggle('primary', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
@@ -33844,7 +34001,7 @@ function adminRender() {
       const owners = T.members.filter(m => String(m.role).toLowerCase() === 'owner').length, cap = orgLimit('maxMembers');
       h += '<div class="insight" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-end"><div><h3 style="margin:0">People</h3><p class="section-sub" style="margin:4px 0 0">' + T.members.length + ' member(s)' + (T.invites.length ? ' · ' + T.invites.length + ' pending invite(s)' : '') + (cap ? ' · limit ' + cap : '') + '. Owners manage team, billing and apps; managers approve and run operations; members submit work.</p></div></div>' + (cap ? adminUsageBar(T.members.length + T.invites.length, cap) : '') +
         '<div style="overflow-x:auto;max-width:100%;margin-top:10px"><table class="table"><thead><tr><th>Person</th><th>Role</th><th></th></tr></thead><tbody>' +
-        T.members.map(m => { const isMe = m.user_id === myId, role = String(m.role || 'member').toLowerCase(); return '<tr><td><b>' + esc(m.name || m.full_name || m.email || 'Member') + '</b>' + (isMe ? ' ' + adminBadge('You', 'none') : '') + '<div style="font-size:12px;color:var(--muted)">' + esc(m.email || '') + '</div></td><td><select data-ad-role="' + esc(m.user_id) + '"' + ((isMe && owners <= 1) ? ' disabled title="The last owner cannot be changed"' : '') + '>' + ['owner', 'manager', 'member'].map(r => '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>' + roleLabel[r] + '</option>').join('') + '</select></td><td>' + (isMe ? '' : '<button type="button" class="button small" data-ad="remove" data-id="' + esc(m.user_id) + '" style="color:#991b1b">Remove</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+        T.members.map(m => { const isMe = m.user_id === myId, role = String(m.role || 'member').toLowerCase(); return '<tr><td><b>' + esc(m.name || m.full_name || m.email || 'Member') + '</b>' + (isMe ? ' ' + adminBadge('You', 'none') : '') + '<div style="font-size:12px;color:var(--muted)">' + esc(m.job_title || 'Job title not set') + (m.department?' · '+esc(m.department):'') + '</div><div style="font-size:11px;color:var(--muted)">' + esc(m.email || '') + '</div>' + (currentOrgRole()==='owner' ? '<details style="margin-top:6px"><summary> edit identity</summary><div class="field" style="margin:6px 0"><label>Job title</label><input data-job-title maxlength="120" value="'+esc(m.job_title||'')+'"></div><div class="field" style="margin:6px 0"><label>Department</label><input data-department maxlength="120" value="'+esc(m.department||'')+'"></div><button type="button" class="button small" data-ad="save-identity" data-id="'+esc(m.user_id)+'">Save identity</button></details>' : '') + '</td><td><select data-ad-role="' + esc(m.user_id) + '"' + ((isMe && owners <= 1) ? ' disabled title="The last owner cannot be changed"' : '') + '>' + ['owner', 'manager', 'member'].map(r => '<option value="' + r + '"' + (r === role ? ' selected' : '') + '>' + roleLabel[r] + '</option>').join('') + '</select></td><td>' + (isMe ? '' : '<button type="button" class="button small" data-ad="remove" data-id="' + esc(m.user_id) + '" style="color:#991b1b">Remove</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
       h += '<div class="insight" style="margin-bottom:12px"><h3 style="margin:0 0 8px">Invite someone</h3><div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end"><div class="field" style="margin:0;flex:1;min-width:200px"><label>Email</label><input id="adminInviteEmail" type="email" placeholder="colleague@company.com"></div><div class="field" style="margin:0"><label>Role</label><select id="adminInviteRole"><option value="member">Member</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div><button type="button" class="button primary" data-ad="invite" style="min-height:40px">Send invite</button></div></div>';
       h += '<div class="insight"><h3 style="margin:0 0 8px">Pending invites</h3>' + (T.invites.length ? '<div style="overflow-x:auto"><table class="table"><thead><tr><th>Email</th><th>Role</th><th></th></tr></thead><tbody>' + T.invites.map(i => '<tr><td>' + esc(i.email) + '</td><td>' + esc(roleLabel[String(i.role || 'member').toLowerCase()] || i.role || 'Member') + '</td><td>' + (i.token ? '<button type="button" class="button small" data-ad="copyinvite" data-id="' + esc(i.token) + '">Copy link</button> ' : '') + '<button type="button" class="button small" data-ad="revoke" data-id="' + esc(i.id) + '" style="color:#991b1b">Revoke</button></td></tr>').join('') + '</tbody></table></div>' : '<p class="section-sub" style="margin:0">No pending invites.</p>') + '</div>';
     }
@@ -33879,7 +34036,7 @@ async function adminView() {
       const b = e.target.closest('[data-ad]'); if (!b) return;
       const a = b.getAttribute('data-ad'), id = b.getAttribute('data-id') || '';
       if (!can('team.manage')) { toast(roleGateMessage('team.manage')); return; }
-      if(a==='select-access'){adminSelectedAccess=id;adminRender();return;} else if(a==='cancel-access'){adminRender();return;} else if (a === 'retry-policy') { await orgPolicyPush(); adminRender(); } else if (a === 'retry-access') { await adminLoadTeam(); adminRender(); } else if (a === 'save-access') { await adminSaveMemberAccess(id); }
+      if(a==='select-access'){adminSelectedAccess=id;adminRender();return;} else if(a==='cancel-access'){adminRender();return;} else if (a === 'retry-policy') { await orgPolicyPush(); adminRender(); } else if (a === 'retry-access') { await adminLoadTeam(); adminRender(); } else if (a === 'save-access') { await adminSaveMemberAccess(id); } else if(a==='save-identity'){await adminSaveMemberIdentity(id,b);}
       else if (a === 'invite') { const em = document.getElementById('adminInviteEmail'), rl = document.getElementById('adminInviteRole'); await adminInvite((em && em.value || '').trim(), (rl && rl.value) || 'member'); }
       else if (a === 'revoke') await adminRevoke(id);
       else if (a === 'copyinvite') { try { await navigator.clipboard.writeText(window.location.origin + '/?invite=' + encodeURIComponent(id)); } catch (_) {} toast('Invite link copied'); }
@@ -38143,67 +38300,133 @@ function advanceRecurringNextDate(sch) {
   return d.toISOString().slice(0, 10);
 }
 
-function runRecurringJournalOnce(id) {
-  ensureBooksDb();
-  const sch = (db.recurringJournals || []).find(s => s.id === id);
-  if (!sch) { toast('Schedule not found'); return; }
-  if (sch.active === false) { toast('Resume the schedule before running'); return; }
-  const runDate = String(sch.nextRunDate || (typeof today === 'string' ? today : new Date().toISOString().slice(0, 10))).slice(0, 10);
-  const key = 'j:rj:' + sch.id + ':' + runDate;
-  if ((db.journals || []).some(j => j.sourceKey === key)) {
-    toast('Already posted for ' + runDate);
-    sch.nextRunDate = advanceRecurringNextDate(sch);
-    save();
-    renderBooksRecurringJ();
-    return;
+let recurringJournalRunFlight = null;
+function recurringJournalScope(){return {client:cloud?.client,org:cloud?.organizationId,uid:cloud?.user?.id,db};}
+function recurringJournalScopeCurrent(s){return s.client===cloud.client&&s.org===cloud.organizationId&&s.uid===cloud.user?.id&&s.db===db;}
+// Stage-only: explicit Run now for signed-in workspaces until atomic RPC tests pass.
+// Never run real overdue schedules on a preview login simply because the engine was installed.
+const BOOKS_ATOMIC_RECURRING_AUTO_RUN=false;
+function recurringReview(sch,message){sch._booksRecurringError=String(message||'Posting not confirmed');return false;}
+async function commitRecurringJournalOccurrence(sch,runDate,scope) {
+  if(!recurringJournalScopeCurrent(scope)||sch.active===false||sch._booksRecurringConflict)return false;
+  if(scope.uid&&(!cloud.hydrated||!can('books.write')))return false;
+  const key='j:rj:'+sch.id+':'+runDate;
+  if(scope.uid){
+    if(!scope.org||!scope.client||!sch._booksRecurringCloudId||!sch._booksRecurringCloudAt||sch._booksRecurringDirty)
+      return recurringReview(sch,'Sync the schedule before posting.');
+    const prior=(db.journals||[]).find(j=>j.sourceKey===key);
+    // Never silently upload or overwrite old browser-only occurrences.
+    if(prior&&prior._booksJournalSignature!==booksJournalSignature(prior))
+      return recurringReview(sch,'A local occurrence needs reconciliation. No new journal was posted.');
+    const version=sch._booksRecurringCloudAt;
+    let result;
+    try{
+      result=await scope.client.rpc('books_run_recurring_journal_v1',{
+        p_org:scope.org,p_schedule_id:sch._booksRecurringCloudId,
+        p_run_date:runDate,p_expected_updated_at:version
+      });
+    }catch(e){return recurringJournalScopeCurrent(scope)?recurringReview(sch,'Posting confirmation unavailable. Refresh before retrying.'):false;}
+    if(!recurringJournalScopeCurrent(scope))return false;
+    if(result.error){
+      console.warn('Atomic recurring journal',result.error.message||result.error);
+      return recurringReview(sch,'Server posting not confirmed. Refresh and review the schedule; no browser fallback.');
+    }
+    const data=result.data||{};
+    if(!['posted','already_posted'].includes(data.status))
+      return recurringReview(sch,data.message||'Posting not confirmed; due date unchanged.');
+    const row=data.journal, remote=data.schedule;
+    if(!row||!remote||row.organization_id!==scope.org||remote.organization_id!==scope.org
+       ||row.source_key!==key||row.entry_date!==runDate||row.source!=='recurring_journal'
+       ||remote.id!==sch._booksRecurringCloudId||remote.local_id!==sch.id
+       ||!remote.next_run_date||remote.next_run_date<=runDate||!remote.updated_at)
+      return recurringReview(sch,'Unexpected posting receipt. Refresh and reconcile before retrying.');
+    mergeBooksJournalRows([row]);
+    const posted=(db.journals||[]).find(j=>j.sourceKey===key);
+    const canonicalId=row.local_id||row.id;
+    if(!posted||posted.id!==canonicalId||posted._booksJournalSignature!==booksJournalSignature(posted)
+       ||booksCanonical(posted.lines)!==booksCanonical(row.lines)){
+      sch._booksRecurringConflict=true;
+      persistDb();
+      return recurringReview(sch,'Server has a journal that differs from the local cache. Reconcile before retrying.');
+    }
+    // Retain concurrent unsaved edits. The server's committed journal remains authoritative.
+    if(sch._booksRecurringDirty||sch._booksRecurringCloudAt!==version&&sch._booksRecurringCloudAt!==remote.updated_at
+       ||!(db.recurringJournals||[]).includes(sch)){
+      sch._booksRecurringConflict=true;
+      persistDb();
+      return recurringReview(sch,'Journal confirmed; schedule changed locally. Refresh and reconcile.');
+    }
+    mergeBooksRecurringRows([remote]);
+    sch.lastRunDate=runDate;
+    delete sch._booksRecurringError;
+    persistDb(); // No bulk upload or second schedule advance for a server-owned occurrence.
+    return true;
   }
-  const entry = postJournal({
-    date: runDate,
-    memo: (sch.memo || 'Recurring') + ' · ' + runDate,
-    source: 'recurring_journal',
-    sourceKey: key,
-    lines: (sch.lines || []).map(l => ({
-      accountId: l.accountId,
-      debit: Number(l.debit) || 0,
-      credit: Number(l.credit) || 0
-    }))
-  });
-  if (!entry) { toast('Could not post — check lines balance'); return; }
-  sch.lastRunDate = runDate;
-  sch.nextRunDate = advanceRecurringNextDate(sch);
+  // Preserve the existing standalone anonymous/local behavior only.
+  let entry=(db.journals||[]).find(j=>j.sourceKey===key);
+  if(!entry) {
+    entry=postJournal({date:runDate,memo:(sch.memo||'Recurring')+' · '+runDate,source:'recurring_journal',sourceKey:key,
+      lines:(sch.lines||[]).map(l=>({accountId:l.accountId,debit:Number(l.debit)||0,credit:Number(l.credit)||0}))});
+    if(!entry)return false;
+  }
+  if(sch.nextRunDate!==runDate||sch.active===false)return false;
+  sch.lastRunDate=runDate;
+  sch.lastPostedAt=new Date().toISOString();
+  sch.nextRunDate=nextRunAfter(runDate,sch.interval||'monthly');
   save();
-  try { queueBooksCloudSync(); } catch (_) {}
-  try { renderBooksRecurringJ(); } catch (_) { booksView(); }
-  toast('Posted · next ' + sch.nextRunDate);
+  return true;
+}
+async function runRecurringJournalOnce(id) {
+  if(recurringJournalRunFlight)return toast('A recurring journal run is already in progress');
+  if(cloud?.user&&(!cloud.hydrated||!can('books.write')))return toast('Books synchronization and posting permission required');
+  ensureBooksDb();
+  const sch=(db.recurringJournals||[]).find(s=>s.id===id);
+  if(!sch)return toast('Schedule not found');
+  if(sch.active===false||sch._booksRecurringConflict)return toast('Resume or resolve the schedule before posting');
+  const scope=recurringJournalScope(),runDate=String(sch.nextRunDate||today).slice(0,10),flight={scope};
+  recurringJournalRunFlight=flight;
+  try{
+    const ok=await commitRecurringJournalOccurrence(sch,runDate,scope);
+    if(recurringJournalScopeCurrent(scope)){renderBooksRecurringJ();toast(ok?'Posted · next '+sch.nextRunDate:(sch._booksRecurringError||'Posting not confirmed; refresh and review'));}
+  }catch(e){console.warn('Recurring post',e);toast('Posting not confirmed; next run unchanged');}
+  finally{if(recurringJournalRunFlight===flight){recurringJournalRunFlight=null;if(recurringJournalScopeCurrent(scope)&&sch._booksRecurringDirty)queueBooksCloudSync();}}
+}
+async function processDueRecurringJournals() {
+  if(cloud?.user&&!BOOKS_ATOMIC_RECURRING_AUTO_RUN)return 0;
+  if(recurringJournalRunFlight||(cloud?.user&&(!cloud.hydrated||!can('books.write'))))return 0;
+  ensureBooksDb();
+  const scope=recurringJournalScope(),flight={scope};recurringJournalRunFlight=flight;
+  let n=0;
+  try{
+    for(const sch of (db.recurringJournals||[])){
+      for(let guard=0;guard<24 && sch.active!==false && !sch._booksRecurringConflict && sch.nextRunDate && sch.nextRunDate<=today;guard++){
+        if(!recurringJournalScopeCurrent(scope)||!await commitRecurringJournalOccurrence(sch,sch.nextRunDate,scope))break;
+        n++;
+      }
+    }
+    if(n&&recurringJournalScopeCurrent(scope)&&document.getElementById('books')?.classList.contains('active')&&booksTab==='recurringj')renderBooksRecurringJ();
+    return n;
+  }catch(e){console.warn('Recurring journal processing',e);return n;}
+  finally{if(recurringJournalRunFlight===flight){recurringJournalRunFlight=null;if(n&&recurringJournalScopeCurrent(scope))queueBooksCloudSync();}}
+}
+function mergeBooksRecurringRows(rows) {
+  let changed=false;
+  for(const row of rows) {
+    const id=row.local_id||row.id;
+    const mapped={id,memo:row.memo,interval:row.interval_unit||'monthly',nextRunDate:row.next_run_date,
+      active:row.active!==false,lines:row.lines||[],lastPostedAt:row.last_posted_at,
+      _booksRecurringCloudAt:row.updated_at,_booksRecurringCloudId:row.id};
+    const old=(db.recurringJournals||[]).find(x=>x.id===id);
+    if(!old){db.recurringJournals.push(mapped);changed=true;continue;}
+    if(old._booksRecurringDirty){
+      if(old._booksRecurringCloudAt && row.updated_at!==old._booksRecurringCloudAt){old._booksRecurringConflict=true;changed=true;}
+      continue;
+    }
+    if(JSON.stringify({...old,...mapped})!==JSON.stringify(old)){Object.assign(old,mapped);changed=true;}
+  }
+  return changed;
 }
 
-function processDueRecurringJournals() {
-  ensureBooksDb();
-  let n = 0;
-  (db.recurringJournals || []).forEach(sch => {
-    if (sch.active === false) return; // paused
-    let guard = 0;
-    while (sch.nextRunDate && sch.nextRunDate <= today && guard < 24) {
-      const key = 'j:rj:' + sch.id + ':' + sch.nextRunDate;
-      postJournal({
-        date: sch.nextRunDate,
-        memo: (sch.memo || 'Recurring') + ' · ' + sch.nextRunDate,
-        source: 'recurring_journal',
-        sourceKey: key,
-        lines: (sch.lines || []).map(l => ({ accountId: l.accountId, debit: l.debit, credit: l.credit }))
-      });
-      sch.lastPostedAt = new Date().toISOString();
-      sch.nextRunDate = nextRunAfter(sch.nextRunDate, sch.interval || 'monthly');
-      n++;
-      guard++;
-    }
-  });
-  if (n) {
-    save();
-    queueBooksCloudSync();
-  }
-  return n;
-}
 function renderBooksRecurringJ() {
   const el = document.getElementById('booksRecurringJList');
   const stats = document.getElementById('booksRecurringJStats');
@@ -38217,9 +38440,10 @@ function renderBooksRecurringJ() {
   });
   const activeN = list.filter(s => s.active !== false).length;
   const pausedN = list.length - activeN;
+  const localReviewCount=(db.journals||[]).filter(j=>j.source==='recurring_journal'&&j._booksJournalSignature!==booksJournalSignature(j)).length;
   if (stats) {
     stats.textContent = list.length
-      ? (list.length + ' schedule' + (list.length === 1 ? '' : 's') + ' · ' + activeN + ' active' + (pausedN ? (' · ' + pausedN + ' paused') : ''))
+      ? (list.length + ' schedule' + (list.length === 1 ? '' : 's') + ' · ' + activeN + ' active' + (pausedN ? (' · ' + pausedN + ' paused') : '') + (cloud?.user&&!BOOKS_ATOMIC_RECURRING_AUTO_RUN?' · Preview: run due schedules manually':'')+(cloud?.user&&localReviewCount?' · '+localReviewCount+' local occurrence(s) need reconciliation':''))
       : '';
   }
   if (!list.length) {
@@ -38240,7 +38464,11 @@ function renderBooksRecurringJ() {
       return '<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;background:var(--panel-2,var(--panel));border-radius:6px;font-size:11px">' +
         String(nm).replace(/</g, '') + ' · ' + side + '</span>';
     }).join('');
-    const badge = paused
+    const badge = sch._booksRecurringConflict
+      ? '<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#fee2e2;color:#991b1b">Sync conflict — review required</span>'
+      : sch._booksRecurringDirty
+      ? '<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e">Awaiting sync</span>'
+      : paused
       ? '<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e">Paused</span>'
       : (due
         ? '<span style="font-size:11px;padding:2px 8px;border-radius:999px;background:#dcfce7;color:#166534">Due</span>'
@@ -38253,7 +38481,9 @@ function renderBooksRecurringJ() {
       '<div style="font-size:12px;color:var(--muted);margin-top:4px">' +
       String(sch.interval || 'monthly') + ' · next <b>' + (sch.nextRunDate || '—') + '</b>' +
       (sch.lastRunDate ? (' · last ' + sch.lastRunDate) : '') + '</div>' +
-      '<div style="margin-top:8px">' + lines + '</div></div>' +
+      '<div style="margin-top:8px">' + lines + '</div>' +
+      (sch._booksRecurringError?'<div style="font-size:12px;color:#b45309;margin-top:6px">'+fleetEsc(sch._booksRecurringError)+'</div>':'')+'</div>' +
+
       '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
       '<button type="button" class="button small" data-rj-edit="' + sch.id + '">Edit</button>' +
       '<button type="button" class="button small" data-rj-toggle="' + sch.id + '">' + (paused ? 'Resume' : 'Pause') + '</button>' +
@@ -38264,7 +38494,7 @@ function renderBooksRecurringJ() {
 }
 
 function queueBooksCloudSync() {
-  if (!cloud?.client || !cloud?.user || !cloud.hydrated) return;
+  if (!workspaceCacheCurrent()||!cloud?.client || !cloud?.user || !cloud.hydrated) return;
   clearTimeout(cloud.booksTimer);
   // Debounce bulk sync; POS sales also call pushJournalToCloudImmediate for zero lag
   cloud.booksTimer = setTimeout(() => {
@@ -38394,6 +38624,8 @@ async function pullApprovalsSliceInner() {
             paidAt: row.paid_at,
             requested_by: row.requested_by || null,
             requested_by_email: row.requested_by_email || null,
+            requested_by_name: meta.requested_by_name || null,
+            requested_by_title: meta.requested_by_title || null,
             documents: row.documents || [],
             approval_chain: meta.approval_chain || null,
             approval_level_index: meta.approval_level_index || 0,
@@ -38436,6 +38668,8 @@ async function pullApprovalsSliceInner() {
             documents: row.documents || [],
             requested_by: row.requested_by || null,
             requested_by_email: row.requested_by_email || null,
+            requested_by_name: meta.requested_by_name || null,
+            requested_by_title: meta.requested_by_title || null,
             approval_chain: meta.approval_chain || null,
             approval_level_index: meta.approval_level_index || 0,
             approval_level: meta.approval_level || null,
@@ -38457,7 +38691,7 @@ async function pullApprovalsSliceInner() {
 
 async function refreshFromCloudLive(opts) {
   opts = opts || {};
-  if (!cloud?.client || !cloud?.user) return false;
+  if (!workspaceCacheCurrent()||!cloud?.client || !cloud?.user) return false;
   if (!cloud.hydrated && !opts.force) return false;
   if (LIVE_SYNC.inFlight) return false;
   const now = Date.now();
@@ -38518,8 +38752,8 @@ function startLiveSyncWatchers() {
     if (!e || !e.key) return;
     const uid = activeUserId || cloud?.user?.id;
     if (!uid) return;
-    const myKey = typeof scopedDbKey === 'function' ? scopedDbKey(uid) : ('invoicedey-v2-user-' + uid);
-    const bridgeKey = 'invoicedey-pos-bridge-' + uid;
+    if(!workspaceCacheCurrent())return;
+    const bridgeKey = posBridgeKey(uid,cloud.organizationId);
     if (e.key !== bridgeKey) return; // snapshots are not POS bridge events; avoid cross-tab echo loops
     // Never loadUserLocalDb here — slim mirror would wipe in-memory journals/posSales.
     // Merge POS bridge artifacts into the live (IDB-backed) session instead.
@@ -38536,6 +38770,7 @@ function startLiveSyncWatchers() {
     } catch (_) {}
   });
   clearInterval(LIVE_SYNC.pollTimer);
+  setInterval(()=>{if(document.visibilityState==='visible'&&document.getElementById('books')?.classList.contains('active'))refreshBooksJournalSlice().catch(()=>{});},15000);
   LIVE_SYNC.pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
     refreshFromCloudLive({ reason: 'poll' }).catch(() => {});
@@ -38576,6 +38811,8 @@ async function pushBillApprovalToCloud(bill) {
       requested_by_email: bill.requested_by_email || null,
       documents: bill.documents || [],
       approval_meta: {
+        requested_by_name: bill.requested_by_name || null,
+        requested_by_title: bill.requested_by_title || null,
         purchase_id: bill.purchase_id || null,
         supplier_id: bill.supplier_id || null,
         approval_chain: bill.approval_chain || null,
@@ -38628,6 +38865,8 @@ async function pushCashApprovalToCloud(entry) {
       approved_by: entry.approved_by || null,
       approved_at: entry.approved_at || null,
       approval_meta: {
+        requested_by_name: entry.requested_by_name || null,
+        requested_by_title: entry.requested_by_title || null,
         approval_chain: entry.approval_chain || null,
         approval_level_index: Number(entry.approval_level_index) || 0,
         approval_level: entry.approval_level || null
@@ -38676,12 +38915,17 @@ async function pushBooksApprovalsImmediate() {
 }
 
 /** Push a single journal now (POS / invoice) — avoids waiting for full books sync. */
+function booksCanonical(value){return JSON.stringify(value,(_k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);}
+function booksJournalSignature(j){return booksCanonical([j.id,j.date,j.memo||null,j.source||null,j.sourceKey||('local:'+j.id),j.currency||db.profile.reporting||'NGN',j.lines||[]]);}
 async function pushJournalToCloudImmediate(j) {
-  if (!j || !cloud?.client || !cloud?.user) return false;
+  if (!j||!workspaceCacheCurrent()||!workspaceRowBelongs(j,cloud.organizationId)||!cloud?.client || !cloud?.user) return false;
+  const originDb=db, originUser=cloud.user.id, originClient=cloud.client;
   try {
     ensureBooksDb();
     const organizationId = cloud.organizationId || await ensureCloudOrganization();
-    if (!organizationId) return false;
+    const current=()=>db===originDb&&originUser===cloud.user?.id&&originClient===cloud.client&&organizationId===cloud.organizationId;
+    if (!organizationId||!current()) return false;
+    const submittedSignature=booksJournalSignature(j);
     const payload = {
       organization_id: organizationId,
       local_id: j.id,
@@ -38693,23 +38937,32 @@ async function pushJournalToCloudImmediate(j) {
       lines: j.lines || [],
       updated_at: new Date().toISOString()
     };
-    const { error } = await cloud.client.from('books_journals').upsert(payload, {
+    if(j.source==='recurring_journal'){
+      console.warn('Recurring journal requires atomic server posting or historical reconciliation');
+      return j._booksJournalSignature===submittedSignature;
+    }
+    const { error } = await originClient.from('books_journals').upsert(payload, {
       onConflict: 'organization_id,source_key'
     });
+    if(!current())return false;
     if (error) {
-      const { data: existing } = await cloud.client.from('books_journals')
+      const { data: existing } = await originClient.from('books_journals')
         .select('id').eq('organization_id', organizationId).eq('source_key', payload.source_key).maybeSingle();
+      if(!current())return false;
       if (existing?.id) {
-        await cloud.client.from('books_journals').update(payload).eq('id', existing.id);
+        const updated = await originClient.from('books_journals').update(payload).eq('organization_id',organizationId).eq('id', existing.id).select('id').maybeSingle();
+        if(updated.error||!updated.data){console.warn('Journal update not confirmed',updated.error?.message);return false;}
       } else {
-        const ins = await cloud.client.from('books_journals').insert(payload);
+        const ins = await originClient.from('books_journals').insert(payload);
         if (ins.error) {
           console.warn('books_journals immediate', ins.error.message);
           return false;
         }
       }
     }
+    if(!current())return false;
     j._booksPushedAt = new Date().toISOString();
+    j._booksJournalSignature=submittedSignature;
     return true;
   } catch (e) {
     console.warn('pushJournalToCloudImmediate', e.message || e);
@@ -38860,7 +39113,23 @@ async function pullCoaSettingsFromCloud(organizationId) {
   }
 }
 
-async function pushBooksToCloud() {
+let booksBulkFlight=null;
+async function pushBooksToCloud(){
+  const scope=booksReadScope(), localDb=db, client=cloud?.client;
+  if(!workspaceCacheCurrent()||!scope||!cloud?.hydrated||!client)return;
+  if(booksBulkFlight){
+    if(booksBulkFlight.scope===scope&&booksBulkFlight.db===localDb&&booksBulkFlight.client===client){booksBulkFlight.pending=true;return booksBulkFlight.promise;}
+    // Do not start another organization's bulk sync until the previous pass ends.
+    return;
+  }
+  const flight={scope,db:localDb,client,pending:false,promise:null};
+  booksBulkFlight=flight;
+  flight.promise=pushBooksToCloudInner().finally(()=>{
+    if(booksBulkFlight===flight){booksBulkFlight=null;if(flight.pending&&scope===booksReadScope()&&localDb===db&&client===cloud.client)queueBooksCloudSync();}
+  });
+  return flight.promise;
+}
+async function pushBooksToCloudInner() {
   if (!cloud.client || !cloud.user || !cloud.hydrated) return;
   ensureBooksDb();
   const organizationId = await ensureCloudOrganization();
@@ -38873,36 +39142,34 @@ async function pushBooksToCloud() {
     return String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || ''));
   });
   // Cap bulk pass — full history still catches up over successive syncs
-  const batch = all.slice(0, 40);
-  for (const j of batch) {
-    const payload = {
-      organization_id: organizationId,
-      local_id: j.id,
-      entry_date: j.date || today,
-      memo: j.memo || null,
-      source: j.source || null,
-      source_key: j.sourceKey || ('local:' + j.id),
-      currency: j.currency || (db.profile && db.profile.reporting) || 'NGN',
-      lines: j.lines || [],
-      updated_at: new Date().toISOString()
-    };
-    const { error } = await cloud.client.from('books_journals').upsert(payload, {
-      onConflict: 'organization_id,source_key'
-    });
-    if (error) {
-      const { data: existing } = await cloud.client.from('books_journals')
-        .select('id').eq('organization_id', organizationId).eq('source_key', payload.source_key).maybeSingle();
-      if (existing?.id) {
-        await cloud.client.from('books_journals').update(payload).eq('id', existing.id);
-        j._booksPushedAt = new Date().toISOString();
-      } else {
-        const ins = await cloud.client.from('books_journals').insert(payload);
-        if (ins.error) console.warn('books_journals', ins.error.message);
-        else j._booksPushedAt = new Date().toISOString();
-      }
+  const originDb=db, originUser=cloud.user?.id, originClient=cloud.client;
+  const current=()=>db===originDb&&originUser===cloud.user?.id&&originClient===cloud.client&&organizationId===cloud.organizationId;
+  const batch = all.filter(j=>j.source!=='recurring_journal'&&j._booksJournalSignature!==booksJournalSignature(j)).slice(0,40);
+  for(let i=0;i<batch.length;i+=6){
+    if(!current())return;
+    await Promise.all(batch.slice(i,i+6).map(j=>pushJournalToCloudImmediate(j)));
+  }
+  if(!current())return;
+  // Recurring schedule updates use the cloud version and only send explicit local edits.
+  for(const sch of (db.recurringJournals||[])) {
+    if(!sch._booksRecurringDirty||sch._booksRecurringConflict||recurringJournalRunFlight)continue;
+    const snapshot=JSON.stringify([sch.memo,sch.interval,sch.nextRunDate,sch.active,sch.lines,sch.lastPostedAt]);
+    const payload={organization_id:organizationId,local_id:sch.id,memo:sch.memo||null,
+      interval_unit:sch.interval||'monthly',next_run_date:sch.nextRunDate||today,active:sch.active!==false,
+      lines:sch.lines||[],last_posted_at:sch.lastPostedAt||null,updated_at:new Date().toISOString()};
+    let result;
+    if(sch._booksRecurringCloudId&&sch._booksRecurringCloudAt) {
+      result=await cloud.client.from('books_recurring_journals').update(payload)
+        .eq('organization_id',organizationId).eq('id',sch._booksRecurringCloudId).eq('updated_at',sch._booksRecurringCloudAt)
+        .select('id,updated_at').maybeSingle();
     } else {
-      j._booksPushedAt = new Date().toISOString();
+      // New schedules insert only, never overwrite a remote schedule after a stale-cache collision.
+      result=await cloud.client.from('books_recurring_journals').insert(payload).select('id,updated_at').single();
     }
+    if(result.error||!result.data){if(!result.error||result.error.code==='23505')sch._booksRecurringConflict=true;console.warn('Recurring schedule not confirmed',result.error?.message||'version changed');continue;}
+    sch._booksRecurringCloudId=result.data.id;sch._booksRecurringCloudAt=result.data.updated_at;
+    if(snapshot===JSON.stringify([sch.memo,sch.interval,sch.nextRunDate,sch.active,sch.lines,sch.lastPostedAt]))sch._booksRecurringDirty=false;
+    if(current())persistDb();
   }
   // Bills (include approval matrix so other members see the queue)
   for (const b of db.bills || []) {
@@ -38923,6 +39190,8 @@ async function pushBooksToCloud() {
       requested_by_email: b.requested_by_email || null,
       documents: b.documents || [],
       approval_meta: {
+        requested_by_name: b.requested_by_name || null,
+        requested_by_title: b.requested_by_title || null,
         purchase_id: b.purchase_id || null,
         supplier_id: b.supplier_id || null,
         approval_chain: b.approval_chain || null,
@@ -38976,6 +39245,8 @@ async function pushBooksToCloud() {
       approved_by: c.approved_by || null,
       approved_at: c.approved_at || null,
       approval_meta: {
+        requested_by_name: c.requested_by_name || null,
+        requested_by_title: c.requested_by_title || null,
         approval_chain: c.approval_chain || null,
         approval_level_index: c.approval_level_index || 0,
         approval_level: c.approval_level || null
@@ -39015,27 +39286,6 @@ async function pushBooksToCloud() {
   } catch (e) {
     if (!/does not exist|schema cache/i.test(String(e.message || e))) {
       console.warn('coa settings push', e.message || e);
-    }
-  }
-  // Recurring journals
-  for (const sch of db.recurringJournals || []) {
-    const payload = {
-      organization_id: organizationId,
-      local_id: sch.id,
-      memo: sch.memo || null,
-      interval_unit: sch.interval || 'monthly',
-      next_run_date: sch.nextRunDate || today,
-      active: sch.active !== false,
-      lines: sch.lines || [],
-      last_posted_at: sch.lastPostedAt || null,
-      updated_at: new Date().toISOString()
-    };
-    const { data: existing } = await cloud.client.from('books_recurring_journals')
-      .select('id').eq('organization_id', organizationId).eq('local_id', sch.id).maybeSingle();
-    if (existing?.id) await cloud.client.from('books_recurring_journals').update(payload).eq('id', existing.id);
-    else {
-      const ins = await cloud.client.from('books_recurring_journals').insert(payload);
-      if (ins.error) console.warn('books_recurring', ins.error.message);
     }
   }
   // Audit events (append-only)
@@ -39134,35 +39384,77 @@ async function recoveryReadAll(table, org, columns='*', key='id') {
   return {data:rows,error:null};
 }
 
+function mergeBooksJournalRows(journals) {
+  const byKey=new Map((db.journals||[]).filter(j=>j.sourceKey).map(j=>[j.sourceKey,j]));
+  const byId=new Map((db.journals||[]).map(j=>[j.id,j]));
+  let changed=false;
+  for(const row of journals||[]){
+    const mapped={id:row.local_id||row.id,date:row.entry_date,memo:row.memo||'',source:row.source||'cloud',
+      sourceKey:row.source_key||('cloud:'+row.id),currency:row.currency||db.profile.reporting||'USD',lines:row.lines||[],createdAt:row.created_at};
+    const old=byKey.get(mapped.sourceKey)||byId.get(mapped.id);
+    if(old){
+      if(booksJournalSignature(old)===booksJournalSignature(mapped)){
+        old._booksJournalSignature=booksJournalSignature(old);old._booksPushedAt=row.updated_at||row.created_at||new Date().toISOString();
+      }
+      continue;
+    }
+    mapped._booksJournalSignature=booksJournalSignature(mapped);mapped._booksPushedAt=row.updated_at||row.created_at||new Date().toISOString();
+    db.journals.push(mapped);byId.set(mapped.id,mapped);byKey.set(mapped.sourceKey,mapped);changed=true;
+  }
+  return changed;
+}
+let booksFastReadBaseline=null, booksFastReadFlight=null, booksFastReadLast=0;
+function booksReadScope(){return cloud?.user?.id&&cloud.organizationId?cloud.user.id+':'+cloud.organizationId:'';}
+async function refreshBooksJournalSlice(force=false){
+  const base=booksFastReadBaseline, scope=booksReadScope(), client=cloud?.client, org=cloud?.organizationId;
+  if(!cloud?.hydrated||!scope||!client||!can('books.view')||!base||base.scope!==scope||base.db!==db||base.client!==client)return false;
+  if(booksFastReadFlight||LIVE_SYNC.inFlight||(!force&&Date.now()-booksFastReadLast<12000))return false;
+  const flight={scope,db,client};booksFastReadFlight=flight;
+  const check=()=>scope===booksReadScope()&&db===flight.db&&client===cloud.client&&cloud.hydrated&&can('books.view');
+  const started=Date.now(), since=new Date(base.from-300000).toISOString(), rows=[];
+  try{
+    for(let offset=0;offset<2000;offset+=200){
+      const {data,error}=await client.from('books_journals').select('*').eq('organization_id',org).gte('updated_at',since).order('updated_at').order('id').range(offset,offset+199);
+      if(error)throw error;if(!check())return false;
+      if((data||[]).some(r=>r.organization_id!==org))throw Error('Unexpected journal workspace');
+      rows.push(...(data||[]));
+      if((data||[]).length<200)break;
+      if(offset===1800){console.warn('Journal delta too large; next full refresh will reconcile');return false;}
+    }
+    if(!check())return false;
+    const changed=mergeBooksJournalRows(rows);
+    const rj=await client.from('books_recurring_journals').select('*').eq('organization_id',org);
+    if(!check())return false;
+    const scheduleChanged=!rj.error&&!(rj.data||[]).some(r=>r.organization_id!==org)&&mergeBooksRecurringRows(rj.data||[]);
+    if(booksFastReadBaseline===base)base.from=started;
+    if(changed||scheduleChanged) {
+      persistDb();
+      if(document.getElementById('books')?.classList.contains('active')){
+        if(booksTab==='journal')renderBooksJournal();
+        else if(booksTab==='recurringj')renderBooksRecurringJ();
+        else if(!document.querySelector('.modalback.show'))booksView();
+      }
+    }
+    if(check()&&document.getElementById('books')?.classList.contains('active'))processDueRecurringJournals().catch(()=>{});
+    return !!(changed||scheduleChanged);
+  }catch(e){console.warn('Books journal delta',e.message||e);return false;}
+  finally{if(booksFastReadFlight===flight){booksFastReadFlight=null;booksFastReadLast=Date.now();}}
+}
+
 async function pullBooksFromCloud() {
-  if (!cloud.client || !cloud.user) return;
+  if (!workspaceCacheCurrent()||!cloud.client || !cloud.user) return;
   ensureBooksDb();
   const organizationId = await ensureCloudOrganization();
+  const journalReadStarted=Date.now(), journalDb=db, journalScope=booksReadScope();
   const { data: journals, error: jErr } = await recoveryReadAll('books_journals',organizationId);
+  if(journalDb!==db||journalScope!==booksReadScope())throw Error('Workspace changed during Books retrieval');
   if (jErr) {
     // table may not exist yet
     if (!/does not exist|schema cache/i.test(jErr.message || '')) console.warn('pull journals', jErr.message);
     return;
   }
-  const journalKeys = new Set(db.journals.map(j => j.sourceKey));
-  const journalIds = new Set(db.journals.map(j => j.id));
-  (journals || []).forEach(row => {
-    const sourceKey = row.source_key || null;
-    if (sourceKey && journalKeys.has(sourceKey)) return;
-    if (row.local_id && journalIds.has(row.local_id)) return;
-    journalKeys.add(sourceKey || ('cloud:' + row.id));
-    journalIds.add(row.local_id || row.id);
-    db.journals.push({
-      id: row.local_id || row.id,
-      date: row.entry_date,
-      memo: row.memo || '',
-      source: row.source || 'cloud',
-      sourceKey: sourceKey || ('cloud:' + row.id),
-      currency: row.currency || db.profile.reporting || 'USD',
-      lines: row.lines || [],
-      createdAt: row.created_at
-    });
-  });
+  mergeBooksJournalRows(journals);
+  booksFastReadBaseline = {scope:booksReadScope(),db,client:cloud.client,from:journalReadStarted};
   const { data: bills } = await cloud.client.from('books_bills').select('*').eq('organization_id', organizationId);
   (bills || []).forEach(row => {
     const lid = row.local_id || row.id;
@@ -39187,6 +39479,8 @@ async function pullBooksFromCloud() {
       paidAt: row.paid_at,
       requested_by: row.requested_by || null,
       requested_by_email: row.requested_by_email || null,
+            requested_by_name: meta.requested_by_name || null,
+            requested_by_title: meta.requested_by_title || null,
       documents: row.documents || [],
       approval_chain: meta.approval_chain || null,
       approval_level_index: meta.approval_level_index || 0,
@@ -39224,6 +39518,8 @@ async function pullBooksFromCloud() {
           documents: row.documents || [],
           requested_by: row.requested_by || null,
           requested_by_email: row.requested_by_email || null,
+            requested_by_name: meta.requested_by_name || null,
+            requested_by_title: meta.requested_by_title || null,
           approval_chain: meta.approval_chain || null,
           approval_level_index: meta.approval_level_index || 0,
           approval_level: meta.approval_level || null,
@@ -39258,19 +39554,8 @@ async function pullBooksFromCloud() {
       db.coaExtra.push({ id: row.code, name: row.name, type: row.account_type || 'asset' });
     });
   } catch (_) {}
-  const { data: rjs } = await cloud.client.from('books_recurring_journals').select('*').eq('organization_id', organizationId);
-  (rjs || []).forEach(row => {
-    if (row.local_id && db.recurringJournals.some(s => s.id === row.local_id)) return;
-    db.recurringJournals.push({
-      id: row.local_id || row.id,
-      memo: row.memo,
-      interval: row.interval_unit || 'monthly',
-      nextRunDate: row.next_run_date,
-      active: row.active !== false,
-      lines: row.lines || [],
-      lastPostedAt: row.last_posted_at
-    });
-  });
+  const { data: rjs, error: rjError } = await cloud.client.from('books_recurring_journals').select('*').eq('organization_id', organizationId);
+  if(!rjError) mergeBooksRecurringRows(rjs || []);
   // Audit events (append-only merge)
   try {
     const { data: audits, error: aErr } = await cloud.client.from('books_audit_events')
@@ -43042,6 +43327,7 @@ document.getElementById('rjSave')?.addEventListener('click', () => {
       sch.interval = interval;
       sch.nextRunDate = nextRunDate;
       sch.lines = lines;
+      sch._booksRecurringDirty = true;
       // keep active / lastRunDate
       toast('Schedule updated');
       try { track('recurring_journal_updated', {}); } catch (_) {}
@@ -43057,6 +43343,7 @@ document.getElementById('rjSave')?.addEventListener('click', () => {
       nextRunDate,
       active: true,
       lastRunDate: null,
+      _booksRecurringDirty:true,
       lines
     });
     toast('Recurring journal saved');
@@ -43280,6 +43567,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
     requested_by: actor.userId || null,
     requested_by_email: actor.email || null,
     requested_by_name: actor.name || null,
+    requested_by_title: actor.title || null,
     requested_at: actor.at || new Date().toISOString()
   };
   if (status === 'pending_approval' || status === 'pending_review') {
@@ -43518,6 +43806,7 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
     requested_by: actor.userId || null,
     requested_by_email: actor.email || null,
     requested_by_name: actor.name || null,
+    requested_by_title: actor.title || null,
     requested_at: actor.at || null
   };
   if (needsAppr && (status === 'pending_approval' || status === 'pending_review')) {
@@ -44182,7 +44471,7 @@ document.getElementById('locationsList')?.addEventListener('click', (e) => {
     toast('Default location updated');
   }
 });
-document.getElementById('btnOpenPosFromProducts')?.addEventListener('click', () => { location.href = '/pos.html'; });
+document.getElementById('btnOpenPosFromProducts')?.addEventListener('click', () => { location.href = workspaceUrl('/pos.html',cloud.organizationId); });
 document.getElementById('btnPosToProducts')?.addEventListener('click', () => { _invTab = 'catalog'; switchTo('inventory'); });
 document.getElementById('btnPosClearCart')?.addEventListener('click', () => {
   ensurePosDb();
@@ -44830,6 +45119,10 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
   });
 
   async function render(session) {
+    if(activeUserId&&session?.user?.id!==activeUserId){
+      workspaceTransitioning=true;cloud.hydrated=false;clearTimeout(cloud.timer);clearTimeout(cloud.booksTimer);
+      document.body.inert=true;window.location.replace(session?.user?'/app.html':'/signup.html');return;
+    }
     paintAccount(session);
     if (session?.user) {
       // Make the authenticated user available to profile/referral UI immediately.
@@ -44908,6 +45201,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
 
   await render(session);
   client.auth.onAuthStateChange((event, session) => {
+    if(activeUserId&&session?.user?.id!==activeUserId){workspaceTransitioning=true;cloud.hydrated=false;clearTimeout(cloud.timer);clearTimeout(cloud.booksTimer);document.body.inert=true;window.location.replace(session?.user?'/app.html':'/signup.html');return;}
     // Supabase emits SIGNED_IN again on tab focus and token refresh across tabs.
     // Do not restart an already hydrated workspace for the same identity.
     if (session?.user && cloud.hydrated && activeUserId === session.user.id && cloud.user?.id === session.user.id && !readPendingInvite() && !/[?&](?:reference|trxref)=/.test(location.search)) {
@@ -44939,6 +45233,7 @@ async function doLogout(opts) {
   opts = opts || {};
   let client = opts.client || null;
   const prevUserId = (cloud && cloud.user && cloud.user.id) || activeUserId || null;
+  workspaceTransitioning=true;workspaceCacheReady=false;verifiedWorkspace=null;clearTimeout(cloud.booksTimer);
 
   try {
     if (cloud && cloud.timer) { clearTimeout(cloud.timer); cloud.timer = null; }
@@ -44955,36 +45250,11 @@ async function doLogout(opts) {
   } catch (_) {}
   activeUserId = null;
 
-  // Wipe local app data for this device session
-  try {
-    const keysToRemove = [
-      ANON_DB_KEY,
-      LEGACY_DB_KEY,
-      'invoicedey-v2',
-      'invoicedey-anonymous-v1',
-      'invoicedey-my-referral-code',
-      'invoicedey-pending-invite',
-      'invoicedey-session'
-    ];
-    if (prevUserId) {
-      keysToRemove.push('invoicedey-v2-user-' + prevUserId);
-      keysToRemove.push('invoicedey-tier-' + prevUserId);
-      keysToRemove.push('invoicedey-signup-completed-' + prevUserId);
-    }
-    // Sweep any remaining invoicedey / supabase auth keys
-    try {
-      const sweep = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k) continue;
-        if (/^invoicedey/i.test(k) || /^sb-/i.test(k) || /supabase/i.test(k)) sweep.push(k);
-      }
-      sweep.forEach(k => keysToRemove.push(k));
-    } catch (_) {}
-    keysToRemove.forEach(k => {
-      try { localStorage.removeItem(k); } catch (_) {}
-    });
-  } catch (_) {}
+  // Sign out without destroying offline financial records or quarantined legacy data.
+  // The next authenticated session must reverify membership before scoped data is read.
+  try{
+    for(const key of ['invoicedey-my-referral-code','invoicedey-pending-invite','invoicedey-session'])localStorage.removeItem(key);
+  }catch(_){}
 
   try {
     sessionStorage.removeItem('invoicedey-session');
@@ -45163,7 +45433,7 @@ function getPrintCSS() {
 
 function openPrintDocument(title, bodyHtml) {
   const footerMeta = '<div class="footer-grid"><span>Generated with invoicedey</span><span>Invoice · ' + title + '</span></div>';
-  const viralFooter = '<div class="viral-footer">Need to create an invoice? <a href="https://inv-pukka1.vercel.app/?utm_source=invoice_pdf&utm_medium=pdf&utm_campaign=viral_invoice" target="_blank" rel="noopener noreferrer"><strong>Try invoicedey — free.</strong></a></div>';
+  const viralFooter = '<div class="viral-footer">Need to create an invoice? <a href="https://useinvoicedey.com/?utm_source=invoice_pdf&utm_medium=pdf&utm_campaign=viral_invoice" target="_blank" rel="noopener noreferrer"><strong>Try invoicedey — free.</strong></a></div>';
   const htmlDoc = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     title + '</title><style>' + getPrintCSS() + '</style></head><body>' + bodyHtml + footerMeta + viralFooter + '</body></html>';
   const w = window.open('', '_blank');
@@ -45293,7 +45563,7 @@ function buildReceiptHtml(inv, payment) {
       <div class="grand"><span>${isFull ? 'Amount paid' : 'Balance due'}</span><span>${money(isFull ? totalPaid : bal, inv.currency)}</span></div>
     </div>
     <div class="terms">Thank you for your payment.${inv.number ? ' Reference: ' + inv.number + '.' : ''}</div>
-    <div class="viral-footer" style="margin-top:16px">Need to create an invoice? <a href="https://inv-pukka1.vercel.app/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" target="_blank" rel="noopener noreferrer"><strong>Try invoicedey — free.</strong></a></div>
+    <div class="viral-footer" style="margin-top:16px">Need to create an invoice? <a href="https://useinvoicedey.com/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" target="_blank" rel="noopener noreferrer"><strong>Try invoicedey — free.</strong></a></div>
   `;
 }
 
@@ -45956,7 +46226,7 @@ body {
   ${inv.publicShareToken ? '<div style="margin-top:16px;padding:12px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc"><div style="font-size:10px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#94a3b8;margin-bottom:6px">View invoice online</div><a href="' + (window.location.origin + '/invoice.html?token=' + encodeURIComponent(inv.publicShareToken)) + '" style="color:#2467E3;font-size:13px;word-break:break-all">' + (window.location.origin + '/invoice.html?token=' + encodeURIComponent(inv.publicShareToken)) + '</a></div>' : ''}
   <div style="margin-top:18px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b">
     Generated with invoicedey ·
-    <a href="https://inv-pukka1.vercel.app/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" style="color:#2467E3;font-weight:700;text-decoration:none">Try invoicedey — free</a>
+    <a href="https://useinvoicedey.com/?utm_source=receipt_pdf&utm_medium=pdf&utm_campaign=viral_receipt" style="color:#2467E3;font-weight:700;text-decoration:none">Try invoicedey — free</a>
   </div>
 </div>
 
@@ -46506,27 +46776,18 @@ async function loadTeamPanel() {
       if (lead) lead.textContent = 'Pro lets you invite colleagues to the same business — shared invoices and clients.';
       return;
     }
-    const organizationId = await ensureCloudOrganization();
-    const { data, error } = await cloud.client.rpc('list_organization_team', {
+    const organizationId = await ensureCloudOrganization(), uid=cloud.user?.id, client=cloud.client;
+    const { data, error } = await client.rpc('list_organization_team', {
       p_organization_id: organizationId
     });
     if (error) throw error;
+    if(cloud.organizationId!==organizationId||cloud.user?.id!==uid||cloud.client!==client) return;
     const payload = typeof data === 'string' ? JSON.parse(data) : data;
     const members = payload?.members || [];
     const invites = payload?.invites || [];
     try { db.teamInvitesPending = invites.length; } catch (_) {}
-    // Cache for named-approver picker + pyramid reports_to
-    try {
-      const rt = (db.profile && db.profile.memberReportsTo) || {};
-      db.teamMembersCache = members.map(m => ({
-        user_id: m.user_id,
-        email: m.email || '',
-        role: String(m.role || 'member').toLowerCase(),
-        name: m.name || m.full_name || m.email || 'Member',
-        reports_to: rt[m.user_id] || m.reports_to || null
-      }));
-      try { save(); } catch (_) {}
-    } catch (_) {}
+    // Cache names and titles by account/workspace without using emails as display names.
+    cacheApprovalDirectory(members,organizationId,cloud.user?.id);
 
     const myId = cloud.user?.id;
     const myMembership = members.find(m => m.user_id === myId);
@@ -47027,13 +47288,7 @@ async function chatEnsureClient() {
       }
     } catch (_) {}
   }
-  if (!cloud.organizationId && cloud.client) {
-    try {
-      const { data } = await cloud.client.from('organization_members').select('organization_id').limit(5);
-      if (data && data[0]) cloud.organizationId = data[0].organization_id;
-    } catch (_) {}
-  }
-  return !!(cloud.client && cloud.organizationId && cloud.user);
+  return !!(cloud.client&&workspaceCacheCurrent());
 }
 
 async function chatEnsureGeneral() {

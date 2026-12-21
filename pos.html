@@ -569,7 +569,22 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 let activeUserId = null;
 let organizationId = null;
-let db = {
+let posVerified=null, posReady=false, posBootFlight=null;
+// Workspace cache V3: never use an unscoped legacy record as accounting data.
+function workspaceToken(uid,org){return uid&&org?encodeURIComponent(String(uid))+':'+encodeURIComponent(String(org)):null;}
+function workspaceMarker(uid,org){return {version:3,userId:String(uid),organizationId:String(org)};}
+function workspaceMatches(value,uid,org){const m=value?._workspace;return !!(uid&&org&&m&&m.version===3&&m.userId===String(uid)&&m.organizationId===String(org));}
+function workspaceLocalKey(prefix,uid,org){const token=workspaceToken(uid,org);return token?prefix+token:null;}
+function workspaceIdbKey(uid,org){return workspaceLocalKey('workspace-v3:',uid,org);}
+function workspaceTagged(value,uid,org){return {...value,_workspace:workspaceMarker(uid,org)};}
+function workspaceRowBelongs(row,org){return !!row&&(!row.organization_id||String(row.organization_id)===String(org))&&(!row.organizationId||String(row.organizationId)===String(org));}
+function workspaceSnapshotSafe(value,uid,org){
+  if(!workspaceMatches(value,uid,org))return false;
+  if(value.profile&&!workspaceRowBelongs(value.profile,org))return false;
+  return Object.values(value).filter(Array.isArray).every(rows=>rows.every(row=>!row||typeof row!=='object'||workspaceRowBelongs(row,org)));
+}
+
+const POS_DEFAULT_DB = {
   profile: { reporting: 'NGN', name: '' },
   products: [],
   stockMovements: [],
@@ -580,10 +595,13 @@ let db = {
   cashEntries: [],
   journals: []
 };
+let db=structuredClone(POS_DEFAULT_DB);
+function posScopeCurrent(){return !!(posVerified&&activeUserId&&organizationId&&posVerified.userId===activeUserId&&posVerified.organizationId===organizationId&&workspaceMatches(db,activeUserId,organizationId));}
+function scopedDbKey(userId,org=organizationId){return workspaceLocalKey('invoicedey-v3-db-',userId,org);}
+function posLocationKey(kind,uid=activeUserId,org=organizationId){return workspaceLocalKey('invoicedey-v3-'+kind+'-',uid,org);}
+function posRequestedOrg(){try{return new URL(location.href).searchParams.get('workspace');}catch(_){return null;}}
+function posAppUrl(){const u=new URL('/app.html',location.href);if(organizationId)u.searchParams.set('workspace',organizationId);return u.href;}
 
-function scopedDbKey(userId) {
-  return 'invoicedey-v2-user-' + userId;
-}
 
 function toast(msg, opts) {
   msg = String(msg || '').trim();
@@ -613,15 +631,17 @@ function currency() {
   return (db.profile && db.profile.reporting) || 'NGN';
 }
 
-function loadUserLocalDb(userId) {
-  const key = scopedDbKey(userId);
-  try {
-    const raw = localStorage.getItem(key);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      db = Object.assign(db, parsed || {});
-    }
-  } catch {}
+function loadUserLocalDb(userId,org=organizationId) {
+  if(!posVerified||posVerified.userId!==userId||posVerified.organizationId!==org)throw Error('Unverified workspace');
+  db=structuredClone(POS_DEFAULT_DB);
+  const key=scopedDbKey(userId,org);
+  const raw=localStorage.getItem(key);
+  if(raw){
+    const parsed=JSON.parse(raw);
+    if(!workspaceSnapshotSafe(parsed,userId,org))throw Error('Scoped POS cache identity conflict; records preserved. Reconcile before selling.');
+    db=Object.assign(db,parsed);
+  }
+  db._workspace=workspaceMarker(userId,org);
   if (!Array.isArray(db.products)) db.products = [];
   if (!Array.isArray(db.stockMovements)) db.stockMovements = [];
   if (!Array.isArray(db.posSales)) db.posSales = [];
@@ -641,27 +661,28 @@ function loadUserLocalDb(userId) {
   }
   const rateN = Number(db.profile.defaultTax);
   if (!Number.isFinite(rateN)) db.profile.defaultTax = 0;
-  ensurePosLocation();
+  if(db.locations.length)ensurePosLocation();
 }
 
 /** Bridge so main app (IDB-primary) can import POS sales even when localStorage is _slim-only. */
-function posBridgeKey(userId) {
-  return 'invoicedey-pos-bridge-' + (userId || 'anon');
+function posBridgeKey(userId,org=organizationId){
+  return workspaceLocalKey('invoicedey-v3-pos-bridge-',userId,org);
 }
 
 function writePosBridge(extraSale) {
-  if (!activeUserId) return;
+  if (!posScopeCurrent()) return;
   try {
     const key = posBridgeKey(activeUserId);
     let bridge = { posSales: [], invoices: [], journals: [], updatedAt: null };
-    try { bridge = Object.assign(bridge, JSON.parse(localStorage.getItem(key) || '{}') || {}); } catch (_) {}
+    const old=JSON.parse(localStorage.getItem(key)||'null');if(old){if(!workspaceSnapshotSafe(old,activeUserId,organizationId))throw Error('POS bridge identity conflict; original retained');bridge=Object.assign(bridge,old);}
+    bridge._workspace=workspaceMarker(activeUserId,organizationId);
     if (!Array.isArray(bridge.posSales)) bridge.posSales = [];
     if (!Array.isArray(bridge.posReturns)) bridge.posReturns = [];
     if (!Array.isArray(bridge.invoices)) bridge.invoices = [];
     if (!Array.isArray(bridge.journals)) bridge.journals = [];
     if (!Array.isArray(bridge.cashEntries)) bridge.cashEntries = [];
     const pushUnique = (arr, item, idFn) => {
-      if (!item) return;
+      if (!workspaceRowBelongs(item,organizationId)) return;
       const id = idFn(item);
       if (!id) return;
       if (arr.some(x => idFn(x) === id)) return;
@@ -705,84 +726,47 @@ function writePosBridge(extraSale) {
   }
 }
 
-/** Merge POS artifacts into main-app IndexedDB userDb (same DB as app.html). */
-function mergePosIntoIdb(extraSale) {
-  if (!activeUserId || typeof indexedDB === 'undefined') return;
-  try {
-    const req = indexedDB.open('invoicedey-idb-v1', 2);
-    req.onupgradeneeded = () => {
-      try {
-        const idb = req.result;
-        if (!idb.objectStoreNames.contains('userDb')) idb.createObjectStore('userDb');
-        if (!idb.objectStoreNames.contains('attachments')) idb.createObjectStore('attachments');
-      } catch (_) {}
-    };
-    req.onsuccess = () => {
-      try {
-        const idb = req.result;
-        if (!idb.objectStoreNames.contains('userDb')) return;
-        const tx = idb.transaction('userDb', 'readwrite');
-        const store = tx.objectStore('userDb');
-        const getReq = store.get(activeUserId);
-        getReq.onsuccess = () => {
-          try {
-            let snap = getReq.result;
-            if (!snap || typeof snap !== 'object') snap = {};
-            if (!Array.isArray(snap.posSales)) snap.posSales = [];
-            if (!Array.isArray(snap.invoices)) snap.invoices = [];
-            if (!Array.isArray(snap.journals)) snap.journals = [];
-            if (!Array.isArray(snap.clients)) snap.clients = db.clients || [];
-            const saleIds = new Set(snap.posSales.map(s => s && s.id).filter(Boolean));
-            const invIds = new Set(snap.invoices.map(i => i && i.id).filter(Boolean));
-            const jKeys = new Set(snap.journals.map(j => j && (j.sourceKey || j.id)).filter(Boolean));
-            const addSale = (s) => {
-              if (s && s.id && !saleIds.has(s.id)) { snap.posSales.push(s); saleIds.add(s.id); }
-            };
-            const addInv = (i) => {
-              if (i && i.id && !invIds.has(i.id) && !snap.invoices.some(x => (i.cloudId && x.cloudId === i.cloudId) || (i.pos_sale_id && x.pos_sale_id === i.pos_sale_id) || (!i.pos_sale_id && i.number && x.number === i.number))) { snap.invoices.push(i); invIds.add(i.id); }
-            };
-            const addJ = (j) => {
-              const k = j && (j.sourceKey || j.id);
-              if (k && !jKeys.has(k)) { snap.journals.push(j); jKeys.add(k); }
-            };
-            if (extraSale) {
-              addSale(extraSale);
-              if (extraSale.invoice_id) {
-                addInv((db.invoices || []).find(i => i.id === extraSale.invoice_id));
-              }
-              (db.journals || []).forEach(j => {
-                if (!j) return;
-                if (String(j.sourceKey || '').indexOf(extraSale.id) >= 0 || j.invoice_id === extraSale.invoice_id) addJ(j);
-              });
-            } else {
-              (db.posSales || []).forEach(addSale);
-              (db.invoices || []).filter(i => i && (i.source === 'pos_sale' || i.pos_sale_id)).forEach(addInv);
-              (db.journals || []).filter(j => j && String(j.source || j.sourceKey || '').indexOf('pos') >= 0).forEach(addJ);
-            }
-            // Prefer live clients list so party names resolve
-            if ((db.clients || []).length) {
-              const cIds = new Set((snap.clients || []).map(c => c && c.id));
-              (db.clients || []).forEach(c => {
-                if (c && c.id && !cIds.has(c.id)) { snap.clients.push(c); cIds.add(c.id); }
-              });
-            }
-            store.put(snap, activeUserId);
-          } catch (e) { console.warn('mergePosIntoIdb put', e); }
+/** Merge a captured, marker-verified POS slice into this exact workspace's IDB. */
+function mergePosIntoIdb(extraSale){
+  if(!posScopeCurrent()||typeof indexedDB==='undefined')return;
+  const uid=activeUserId,org=organizationId,key=workspaceIdbKey(uid,org);
+  const captured={
+    posSales:structuredClone((extraSale?[extraSale]:(db.posSales||[])).filter(r=>workspaceRowBelongs(r,org))),
+    invoices:structuredClone((db.invoices||[]).filter(r=>workspaceRowBelongs(r,org)&&(r.source==='pos_sale'||r.pos_sale_id))),
+    journals:structuredClone((db.journals||[]).filter(r=>workspaceRowBelongs(r,org)&&(/pos/.test(String(r.source||'')+' '+String(r.sourceKey||''))))),
+    clients:structuredClone((db.clients||[]).filter(r=>workspaceRowBelongs(r,org)))
+  };
+  try{
+    const req=indexedDB.open('invoicedey-idb-v1',2);
+    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('userDb'))d.createObjectStore('userDb');if(!d.objectStoreNames.contains('attachments'))d.createObjectStore('attachments');};
+    req.onsuccess=()=>{
+      const d=req.result;
+      try{const tx=d.transaction('userDb','readwrite'),store=tx.objectStore('userDb'),get=store.get(key);
+        get.onsuccess=()=>{
+          let snap=get.result;
+          if(snap&&!workspaceSnapshotSafe(snap,uid,org)){tx.abort();return;}
+          snap=snap||workspaceTagged({_slim:true},uid,org);
+          for(const [field,rows] of Object.entries(captured)){
+            if(!Array.isArray(snap[field]))snap[field]=[];
+            const idOf=x=>field==='journals'?(x?.sourceKey||x?.id):x?.id;
+            const ids=new Set(snap[field].map(idOf));
+            for(const row of rows){const id=idOf(row);if(id&&!ids.has(id)){snap[field].push(row);ids.add(id);}}
+          }
+          store.put(snap,key);
         };
-      } catch (e) { console.warn('mergePosIntoIdb tx', e); }
+        tx.oncomplete=()=>d.close();tx.onabort=()=>d.close();tx.onerror=()=>d.close();
+      }catch(e){d.close();console.warn('POS scoped IDB merge',e);}
     };
-    req.onerror = () => console.warn('mergePosIntoIdb open failed');
-  } catch (e) {
-    console.warn('mergePosIntoIdb', e);
-  }
+  }catch(e){console.warn('POS scoped IDB merge',e);}
 }
 
 function persistDb(extraSale) {
-  if (!activeUserId) return;
+  if (!posReady||!posScopeCurrent()||!workspaceSnapshotSafe(db,activeUserId,organizationId)) return;
   try {
     const key = scopedDbKey(activeUserId);
     let full = {};
-    try { full = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch { full = {}; }
+    const prior=JSON.parse(localStorage.getItem(key)||'null');if(prior){if(!workspaceSnapshotSafe(prior,activeUserId,organizationId))return;full=prior;}
+    full._workspace=workspaceMarker(activeUserId,organizationId);
     // Never clobber main-app slim marker fields we don't own; always keep POS ops data present
     full.products = db.products;
     full.stockMovements = db.stockMovements;
@@ -809,11 +793,9 @@ function persistDb(extraSale) {
     try { mergePosIntoIdb(extraSale || null); } catch (_) {}
     // Dedicated product cache for offline boot
     try {
-      localStorage.setItem(productCacheKey(activeUserId), JSON.stringify({
-        organizationId,
-        products: db.products,
-        savedAt: Date.now()
-      }));
+      localStorage.setItem(productCacheKey(activeUserId),JSON.stringify(workspaceTagged({
+        organizationId,products:db.products,savedAt:Date.now()
+      },activeUserId,organizationId)));
     } catch {}
   } catch (e) {
     console.warn('persist', e);
@@ -824,27 +806,30 @@ function preferredOrgStorageKey(userId) {
   return 'invoicedey-active-org-' + userId;
 }
 function productCacheKey(userId) {
-  return 'invoicedey-pos-products-' + userId;
+  return workspaceLocalKey('invoicedey-v3-pos-products-',userId,organizationId);
 }
 function syncQueueKey(userId) {
-  return 'invoicedey-pos-sync-queue-' + userId;
+  return workspaceLocalKey('invoicedey-v3-pos-queue-',userId,organizationId);
 }
 function cachedOrgKey(userId) {
-  return 'invoicedey-pos-org-' + userId;
+  return 'invoicedey-v3-pos-last-org-' + userId;
 }
 
 function loadSyncQueue() {
-  if (!activeUserId) return [];
+  if (!posScopeCurrent()) return [];
   try {
-    const q = JSON.parse(localStorage.getItem(syncQueueKey(activeUserId)) || '[]');
-    return Array.isArray(q) ? q : [];
-  } catch { return []; }
+    const q=JSON.parse(localStorage.getItem(syncQueueKey(activeUserId))||'null');
+    if(q===null)return [];
+    if(!workspaceMatches(q,activeUserId,organizationId)||!Array.isArray(q.jobs))throw Error('POS sync queue identity conflict');
+    return q.jobs;
+  }catch(e){throw Error('POS sync queue needs recovery; original records preserved.');}
 }
 
 function saveSyncQueue(queue) {
-  if (!activeUserId) return;
+  if (!posScopeCurrent())return;
   try {
-    localStorage.setItem(syncQueueKey(activeUserId), JSON.stringify(queue || []));
+    loadSyncQueue(); // refuse to overwrite a corrupt scoped queue
+    localStorage.setItem(syncQueueKey(activeUserId),JSON.stringify(workspaceTagged({jobs:queue||[]},activeUserId,organizationId)));
   } catch (e) { console.warn('queue save', e); }
   updatePendingBadge();
 }
@@ -855,7 +840,8 @@ function enqueueSync(job) {
   if (job.type === 'sale' && job.sale && job.sale.id) {
     if (queue.some(j => j.type === 'sale' && j.sale && j.sale.id === job.sale.id)) return;
   }
-  queue.push(Object.assign({ id: crypto.randomUUID(), createdAt: Date.now(), attempts: 0, organization_id: organizationId }, job));
+  if(!posScopeCurrent()||(job.organization_id&&job.organization_id!==organizationId))throw Error('Wrong or unverified workspace');
+  queue.push(Object.assign({id:crypto.randomUUID(),createdAt:Date.now(),attempts:0},job,{organization_id:organizationId}));
   saveSyncQueue(queue);
 }
 
@@ -876,39 +862,56 @@ function isOnline() {
   return navigator.onLine !== false;
 }
 
-async function resolveOrg() {
-  const preferred = localStorage.getItem(preferredOrgStorageKey(activeUserId));
-  const cached = localStorage.getItem(cachedOrgKey(activeUserId));
-
-  if (!isOnline()) {
-    organizationId = preferred || cached || null;
-    if (!organizationId) throw new Error('Offline and no saved organisation. Connect once while online.');
-    return organizationId;
-  }
-
-  try {
-    const { data: memberships, error } = await sb
-      .from('organization_members')
-      .select('organization_id, role');
-    if (error) throw error;
-    const rows = memberships || [];
-    if (!rows.length) throw new Error('No organisation found. Open the main app once to finish setup.');
-    const match = preferred && rows.find(r => r.organization_id === preferred);
-    const team = rows.find(r => String(r.role || '').toLowerCase() === 'member');
-    const chosen = match || team || rows[0];
-    organizationId = chosen.organization_id;
-    try {
-      db.myOrgRole = String(chosen.role || '').toLowerCase() || null;
-    } catch (_) {}
-    try { localStorage.setItem(cachedOrgKey(activeUserId), organizationId); } catch {}
-    return organizationId;
-  } catch (e) {
-    organizationId = preferred || cached || null;
-    if (organizationId) return organizationId;
-    throw e;
-  }
+async function resolveOrg(){
+  if(!activeUserId||!isOnline())throw Error('Connect to verify your workspace before opening POS.');
+  const uid=activeUserId;
+  const preferred=posRequestedOrg()||localStorage.getItem(preferredOrgStorageKey(uid));
+  const {data:memberships,error}=await sb.from('organization_members').select('organization_id, role').eq('user_id',uid).eq('access_status','active');
+  if(error)throw error;
+  const rows=memberships||[],match=rows.find(r=>r.organization_id===preferred);
+  if(posRequestedOrg()&&!match)throw Error('Requested workspace is unavailable. Return to the main app and choose an authorized workspace.');
+  if(!rows.length)throw Error('No active organization membership.');
+  const chosen=match||rows.find(r=>r.role==='owner')||rows[0];
+  if(activeUserId!==uid)throw Error('Session changed');
+  organizationId=chosen.organization_id;posVerified={userId:uid,organizationId};
+  try{localStorage.setItem(cachedOrgKey(uid),organizationId);const u=new URL(location.href);u.searchParams.set('workspace',organizationId);history.replaceState(history.state,'',u.href);}catch(_){}
+  return chosen;
 }
 
+async function verifyPosActiveMembership(){
+  if(!posReady||!posScopeCurrent())return false;
+  const uid=activeUserId,org=organizationId;
+  try{
+    const {data,error}=await sb.from('organization_members').select('role').eq('organization_id',org).eq('user_id',uid).eq('access_status','active').maybeSingle();
+    if(!posScopeCurrent()||uid!==activeUserId||org!==organizationId)return false;
+    if(error)return false;
+    if(!data?.role){
+      posReady=false;
+      document.getElementById('gateTitle').textContent='Workspace access unavailable';
+      document.getElementById('gateMsg').textContent='Active membership could not be verified. Offline records remain on this device.';
+      document.getElementById('gate').style.display='grid';
+      document.getElementById('app').classList.remove('show');return false;
+    }
+    db.myOrgRole=data.role;return true;
+  }catch(_){return false;}
+}
+async function pullPosWorkspaceIdentity(){
+  if(!posScopeCurrent())throw Error('Unverified workspace');
+  const org=organizationId;
+  const {data,error}=await sb.from('organizations').select('id,name,currency').eq('id',org).maybeSingle();
+  if(error||!data||data.id!==org||!/^[A-Z]{3}$/.test(String(data.currency||'').toUpperCase())||String(data.currency).toUpperCase()==='XXX')throw Error('Verify organization and reporting currency before selling.');
+  db.profile=Object.assign({},db.profile||{},{name:data.name||'Workspace',reporting:String(data.currency).toUpperCase()});
+  const {data:tax,error:taxError}=await sb.from('organization_tax_profiles').select('default_tax_rate,tax_label,tax_registered').eq('organization_id',org).maybeSingle();
+  if(taxError)throw Error('Could not verify organization tax settings.');
+  if(tax){db.profile.defaultTax=Number(tax.default_tax_rate)||0;db.profile.taxLabel=tax.tax_label||db.profile.taxLabel;db.profile.taxRegistered=!!tax.tax_registered;}
+  // A cold cache must still offer the active organization's existing customers.
+  const {data:clients,error:clientError}=await sb.from('clients').select('*').eq('organization_id',org);
+  if(!clientError&&Array.isArray(clients)){
+    const known=new Map((db.clients||[]).filter(c=>workspaceRowBelongs(c,org)).map(c=>[c.cloudId||c.id,c]));
+    for(const c of clients)if(workspaceRowBelongs(c,org))known.set(c.id,{...(known.get(c.id)||{}),id:known.get(c.id)?.id||c.id,cloudId:c.id,name:c.name,email:c.email,organization_id:org});
+    db.clients=[...known.values()];
+  }
+}
 async function pullProducts() {
   if (!organizationId) return;
   if (!isOnline()) return; // use local cache
@@ -1021,8 +1024,8 @@ async function pullLocationsAndApplyMember() {
         db.activeLocationId = loc.id;
         db.memberDefaultLocationId = loc.id;
         try {
-          localStorage.setItem('invoicedey-member-location-' + activeUserId, loc.id);
-          localStorage.setItem('invoicedey-active-location-' + activeUserId, loc.id);
+          localStorage.setItem(posLocationKey('member-location'), loc.id);
+          localStorage.setItem(posLocationKey('active-location'), loc.id);
         } catch (_) {}
       }
     }
@@ -1035,7 +1038,9 @@ async function pullLocationsAndApplyMember() {
 let syncInFlight = false;
 
 async function flushSyncQueue() {
-  if (syncInFlight || !isOnline() || !organizationId || !activeUserId) return;
+  if (syncInFlight || !isOnline() || !posReady || !posScopeCurrent()) return;
+  if(!await verifyPosActiveMembership())return;
+  if(syncInFlight||!posReady||!posScopeCurrent())return;
   const queue = loadSyncQueue();
   if (!queue.length) {
     updatePendingBadge();
@@ -1109,7 +1114,7 @@ function ensurePosLocation() {
     }
   } catch {}
   try {
-    const memberKey = 'invoicedey-member-location-' + (activeUserId || 'anon');
+    const memberKey = posLocationKey('member-location');
     const mid = localStorage.getItem(memberKey);
     if (mid && db.locations.some(l => l.id === mid)) db.activeLocationId = mid;
   } catch {}
@@ -1117,7 +1122,7 @@ function ensurePosLocation() {
     const role = String(db.myOrgRole || '').toLowerCase();
     const locked = role === 'member' && db.memberDefaultLocationId;
     if (!locked) {
-      const activeKey = 'invoicedey-active-location-' + (activeUserId || 'anon');
+      const activeKey = posLocationKey('active-location');
       const aid = localStorage.getItem(activeKey);
       if (!db.activeLocationId && aid && db.locations.some(l => l.id === aid)) db.activeLocationId = aid;
     }
@@ -1210,13 +1215,13 @@ function applyCloudLocationStockRows(stockRows) {
 function reloadStockFromLocalStorage(opts) {
   opts = opts || {};
   const force = !!opts.force;
-  if (!activeUserId) return false;
+  if (!posScopeCurrent()) return false;
   try {
     const key = scopedDbKey(activeUserId);
     const raw = localStorage.getItem(key);
     if (!raw) return false;
     const parsed = JSON.parse(raw);
-    if (!parsed) return false;
+    if (!workspaceSnapshotSafe(parsed,activeUserId,organizationId)) return false;
     if (Array.isArray(parsed.locations) && parsed.locations.length) {
       const byId = new Map(db.locations.map(l => [l.id, l]));
       parsed.locations.forEach(src => {
@@ -1293,6 +1298,8 @@ function reloadStockFromLocalStorage(opts) {
 }
 
 async function refreshPosStock(reason) {
+  if(!posReady||!posScopeCurrent())return;
+  if(isOnline()&&!await verifyPosActiveMembership())return;
   // 1) Cloud first (other devices / cold start)
   if (isOnline() && organizationId && sb) {
     try { await pullProducts(); } catch (e) { console.warn('refreshPosStock pull', e); }
@@ -1465,18 +1472,19 @@ function adjustLocationStockLocal(productId, locationId, qtyChange, meta) {
 }
 
 async function pushLocationStock(productId, locationId) {
-  if (!organizationId || !isOnline()) return;
+  if (!posReady||!posScopeCurrent()||!isOnline()) return;
   const p = db.products.find(x => x.id === productId);
   const loc = db.locations.find(x => x.id === locationId);
   if (!p?.cloudId || !loc?.cloudId) return;
   const qty = locationStockQty(productId, locationId);
   const { data: existing } = await sb.from('product_location_stock')
     .select('id')
+    .eq('organization_id',organizationId)
     .eq('product_id', p.cloudId)
     .eq('location_id', loc.cloudId)
     .maybeSingle();
   if (existing?.id) {
-    await sb.from('product_location_stock').update({ qty, updated_at: new Date().toISOString() }).eq('id', existing.id);
+    await sb.from('product_location_stock').update({ qty, updated_at: new Date().toISOString() }).eq('organization_id',organizationId).eq('id', existing.id);
   } else {
     await sb.from('product_location_stock').insert({
       organization_id: organizationId,
@@ -1504,7 +1512,7 @@ function updateLocationLabel() {
       const id = e.target.value;
       if (!id || !db.locations.some(l => l.id === id)) return;
       db.activeLocationId = id;
-      try { localStorage.setItem('invoicedey-active-location-' + (activeUserId || 'anon'), id); } catch (_) {}
+      try { localStorage.setItem(posLocationKey('active-location'), id); } catch (_) {}
       try { persistDb(); } catch (_) {}
       renderProducts();
       renderCart();
@@ -1928,12 +1936,12 @@ async function nextSaleNumber() {
 }
 
 async function pushProduct(p) {
-  if (!organizationId || !p.cloudId) return;
+  if (!posReady||!posScopeCurrent()||!workspaceRowBelongs(p,organizationId)||!p.cloudId) return;
   if (!isOnline()) throw new Error('offline');
   const { error } = await sb.from('products').update({
     stock_qty: p.stock_qty,
     updated_at: p.updated_at || new Date().toISOString()
-  }).eq('id', p.cloudId);
+  }).eq('organization_id',organizationId).eq('id', p.cloudId);
   if (error) throw error;
 }
 
@@ -1957,9 +1965,9 @@ async function posRecoveryScan() {
   const org=organizationId, user=activeUserId;
   const candidates=new Map();
   const add = rows => (rows||[]).forEach(s=>{if(s?.id && Array.isArray(s.lines) && s.lines.length && (!s.organization_id || s.organization_id===org)) candidates.set(s.id,s);});
-  for(const key of [scopedDbKey(user),posBridgeKey(user)]) {try{add(JSON.parse(localStorage.getItem(key)||'{}').posSales)}catch(e){console.warn(e)}}
+  for(const key of [scopedDbKey(user,org),posBridgeKey(user,org)]){try{const value=JSON.parse(localStorage.getItem(key)||'null');if(workspaceMatches(value,user,org))add(value.posSales);}catch(e){console.warn(e)}}
   add(db.posSales);
-  await new Promise(resolve=>{try{const r=indexedDB.open('invoicedey-idb-v1',2);r.onerror=resolve;r.onupgradeneeded=()=>{r.transaction.abort();};r.onsuccess=()=>{const d=r.result;try{const q=d.transaction('userDb').objectStore('userDb').get(user);q.onsuccess=()=>{add(q.result?.posSales);d.close();resolve()};q.onerror=()=>{d.close();resolve()}}catch(e){d.close();resolve()}}}catch(e){resolve()}});
+  await new Promise(resolve=>{try{const r=indexedDB.open('invoicedey-idb-v1',2);r.onerror=resolve;r.onupgradeneeded=()=>{r.transaction.abort();};r.onsuccess=()=>{const d=r.result;try{const q=d.transaction('userDb').objectStore('userDb').get(workspaceIdbKey(user,org));q.onsuccess=()=>{if(workspaceMatches(q.result,user,org))add(q.result?.posSales);d.close();resolve()};q.onerror=()=>{d.close();resolve()}}catch(e){d.close();resolve()}}}catch(e){resolve()}});
   const results=[];
   for(const s of candidates.values()) {
     if(org!==organizationId || user!==activeUserId) throw new Error('Session changed');
@@ -2002,11 +2010,11 @@ async function resolveCloudSaleLocation(org, localId, name) {
 }
 
 async function pushSale(sale) {
-  if (!organizationId) throw new Error('No active organization');
+  if (!posReady||!posScopeCurrent())throw new Error('Unverified workspace');
   if (!isOnline()) throw new Error('offline');
   // Idempotent: if already has cloudId, skip
   const org = organizationId;
-  if (sale.organization_id && sale.organization_id !== org) throw new Error('Wrong organization');
+  if (sale.organization_id!==org) throw new Error('Wrong or missing organization');
   const verify = async () => {
     const {data,error} = await sb.from('pos_sales').select('id, total, currency, payment_method').eq('organization_id',org).eq('local_id',sale.id).maybeSingle();
     if(error) throw error;
@@ -2600,7 +2608,16 @@ async function processPosReturn() {
   finally { if(btn) {delete btn.dataset.busy; updateReturnTotal();} }
 }
 
-async function completeSale({ payment_method, amount_tendered, change_given, payment_note, client_id, client_name }) {
+let posCheckoutInFlight=false;
+async function completeSale(args){
+  if(posCheckoutInFlight)return toast('Sale is being confirmed. Please wait.');
+  posCheckoutInFlight=true;
+  try{return await completeSaleOnce(args);}finally{posCheckoutInFlight=false;}
+}
+async function completeSaleOnce({ payment_method, amount_tendered, change_given, payment_note, client_id, client_name }) {
+  if(!posReady||!posScopeCurrent())return toast('Verify workspace before selling.');
+  if(isOnline()&&!await verifyPosActiveMembership())return toast('Cannot verify active workspace. Sale not started.');
+  try{loadSyncQueue();}catch(e){return toast(e.message);}
   if (!db.posCart.length) return;
   const isCredit = payment_method === 'account' || payment_method === 'credit';
   if (isCredit && !client_id) {
@@ -2622,6 +2639,7 @@ async function completeSale({ payment_method, amount_tendered, change_given, pay
   const total = lines.reduce((s, l) => s + l.total, 0);
   const costTotal = saleCostTotal(lines);
   const saleNumber = await nextSaleNumber();
+  if(!posReady||!posScopeCurrent())throw Error('Workspace changed before sale confirmation.');
   const saleId = crypto.randomUUID();
   const now = new Date().toISOString();
   ensurePosLocation();
@@ -2808,40 +2826,17 @@ function setOnlineUI() {
   }
 }
 
-async function recoverSessionFromStorage() {
-  try {
-    const res = await sb.auth.getSession();
-    if (res.data?.session?.user) return res.data.session;
-  } catch (e) {
-    console.warn('getSession', e);
-  }
-  // Fallback: read Supabase auth token written by app.html on the same origin
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i) || '';
-      if (!key.includes('auth-token') && !key.startsWith('sb-')) continue;
-      let raw = localStorage.getItem(key);
-      if (!raw) continue;
-      let parsed = null;
-      try { parsed = JSON.parse(raw); } catch { continue; }
-      const session = parsed?.currentSession || parsed?.session || parsed;
-      const access = session?.access_token;
-      const refresh = session?.refresh_token;
-      if (access) {
-        const { data, error } = await sb.auth.setSession({
-          access_token: access,
-          refresh_token: refresh || ''
-        });
-        if (!error && data?.session?.user) return data.session;
-      }
-    }
-  } catch (e) {
-    console.warn('recoverSession', e);
-  }
-  return null;
+async function recoverSessionFromStorage(){
+  try{const r=await sb.auth.getSession();return r.data?.session?.user?r.data.session:null;}catch(_){return null;}
 }
 
-async function boot() {
+async function boot(){
+  if(posBootFlight)return posBootFlight;
+  if(posVerified){window.location.reload();return;}
+  const task=bootInner();posBootFlight=task;
+  try{return await task;}finally{if(posBootFlight===task)posBootFlight=null;}
+}
+async function bootInner() {
   setOnlineUI();
   window.addEventListener('online', setOnlineUI);
 
@@ -2882,38 +2877,38 @@ try {
     document.getElementById('app').classList.remove('show');
     if (!isOnline()) {
       document.getElementById('gateTitle').textContent = 'Offline';
-      document.getElementById('gateMsg').textContent = 'Sign in once while online, then POS can work offline with cached products.';
+      document.getElementById('gateMsg').textContent = 'Reconnect to verify your workspace. An already-open, verified POS tab can queue offline sales.';
     } else {
       document.getElementById('gateTitle').textContent = 'Sign in to use POS';
-      document.getElementById('gateMsg').textContent = 'Open the main app and sign in with the same browser, then tap Retry. POS shares the invoicedey login on this site.';
+      document.getElementById('gateMsg').textContent = 'Open the main app and sign in with the same browser, then tap Retry. POS shares the InvoiceDey login on this site.';
     }
     return;
   }
 
-  activeUserId = session.user.id;
-  loadUserLocalDb(activeUserId);
-
+  activeUserId=session.user.id;
   try {
-    await resolveOrg();
-    document.getElementById('orgLabel').textContent = (db.profile && db.profile.name) || session.user.email || 'Signed in';
-    if (isOnline()) {
-      try { await pullProducts(); } catch (e) { console.warn('pull products', e); }
-      try { await pullLocationsAndApplyMember(); } catch (e) { console.warn('pull locations', e); }
-    }
-    // After cloud: re-apply shared localStorage if main app wrote newer stock (same browser)
-    try { reloadStockFromLocalStorage(); } catch (_) {}
-  } catch (e) {
-    // Offline with cache is OK
-    if (db.products.length && (organizationId || localStorage.getItem(cachedOrgKey(activeUserId)))) {
-      organizationId = organizationId || localStorage.getItem(cachedOrgKey(activeUserId));
-      document.getElementById('orgLabel').textContent = (db.profile && db.profile.name) || 'Offline mode';
-    } else {
-      document.getElementById('gateTitle').textContent = 'Could not load POS';
-      document.getElementById('gateMsg').textContent = e.message || String(e);
-      document.getElementById('gate').style.display = 'grid';
-      document.getElementById('app').classList.remove('show');
-      return;
-    }
+    const chosen=await resolveOrg();
+    loadUserLocalDb(activeUserId,organizationId);
+    db.myOrgRole=chosen.role;
+    await pullPosWorkspaceIdentity();
+    await pullLocationsAndApplyMember();
+    if(!db.locations?.some(l=>l.cloudId&&l.active!==false))throw Error('Set up and synchronize an active store in the main app first.');
+    await pullProducts();
+    // Reapply only the correct workspace's local stock mirror.
+    try{reloadStockFromLocalStorage();}catch(_){}
+    if(!posScopeCurrent())throw Error('Workspace changed');
+    loadSyncQueue(); /* validate pending jobs before enabling register */
+    const bridgeRaw=localStorage.getItem(posBridgeKey(activeUserId,organizationId));
+    if(bridgeRaw&&!workspaceSnapshotSafe(JSON.parse(bridgeRaw),activeUserId,organizationId))throw Error('POS bridge identity conflict; records preserved.');
+    posReady=true; persistDb();
+    document.getElementById('orgLabel').textContent=db.profile.name;
+    try{if(['invoicedey-v2-user-','invoicedey-pos-bridge-','invoicedey-pos-sync-queue-'].some(p=>localStorage.getItem(p+activeUserId)!==null))toast('Legacy records preserved; reconcile offline-only receipts before launch.',{ms:8500});}catch(_){}
+  }catch(e){
+    posReady=false;
+    document.getElementById('gateTitle').textContent='Could not verify POS workspace';
+    document.getElementById('gateMsg').textContent=e.message||String(e);
+    document.getElementById('gate').style.display='grid';
+    document.getElementById('app').classList.remove('show');return;
   }
 
   document.getElementById('gate').style.display = 'none';
@@ -2932,24 +2927,30 @@ try {
 
 // When returning to POS (or app writes shared localStorage in another tab), refresh stock
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && activeUserId) {
+  if (document.visibilityState === 'visible' && posReady && posScopeCurrent()) {
     refreshPosStock('visible').catch(() => {});
   }
 });
 window.addEventListener('focus', () => {
-  if (activeUserId) refreshPosStock('focus').catch(() => {});
+  if (posReady&&posScopeCurrent()) refreshPosStock('focus').catch(() => {});
 });
 window.addEventListener('storage', (e) => {
-  if (!activeUserId || !e.key) return;
+  if (!posReady||!posScopeCurrent()||!e.key)return;
   if (e.key === scopedDbKey(activeUserId) || e.key === productCacheKey(activeUserId)) {
     refreshPosStock('storage').catch(() => {});
   }
 });
 
+sb.auth.onAuthStateChange((event,session)=>{
+  if(activeUserId&&session?.user?.id!==activeUserId){
+    posReady=false;document.body.inert=true;
+    window.location.replace(session?.user?'/app.html':'/signup.html');
+  }
+});
 // Events
-document.getElementById('gateGoApp').onclick = () => { location.href = '/app.html'; };
+document.getElementById('gateGoApp').onclick = () => { location.href = posAppUrl(); };
 document.getElementById('gateRetry').onclick = () => boot();
-document.getElementById('btnBackApp').onclick = () => { location.href = '/app.html'; };
+document.getElementById('btnBackApp').onclick = () => { location.href = posAppUrl(); };
 document.getElementById('btnSync').onclick = () => {
   toast('Refreshing stock…');
   flushSyncQueue()
