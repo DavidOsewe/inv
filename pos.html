@@ -574,8 +574,47 @@ let posVerified=null, posReady=false, posBootFlight=null;
 function workspaceToken(uid,org){return uid&&org?encodeURIComponent(String(uid))+':'+encodeURIComponent(String(org)):null;}
 function workspaceMarker(uid,org){return {version:3,userId:String(uid),organizationId:String(org)};}
 function workspaceMatches(value,uid,org){const m=value?._workspace;return !!(uid&&org&&m&&m.version===3&&m.userId===String(uid)&&m.organizationId===String(org));}
-function workspaceLocalKey(prefix,uid,org){const token=workspaceToken(uid,org);return token?prefix+token:null;}
+// Recovery route is a browser cache preference, never authorization.
+// Pin it for the page lifetime and never reroute an already populated object.
+const WORKSPACE_PRIMARY_IDB='invoicedey-idb-v1';
+const WORKSPACE_RECOVERY_IDB='invoicedey-idb-workspace-recovery-v1';
+let workspaceRoutePin=null;
+function workspaceRoutePreferenceKey(uid,org){
+  const token=workspaceToken(uid,org);
+  return token?'invoicedey-v3-cache-route:'+token:null;
+}
+function readWorkspaceRoute(uid,org){
+  const key=workspaceRoutePreferenceKey(uid,org);
+  if(!key)return 'primary';
+  const value=localStorage.getItem(key);
+  if(value===null)return 'primary';
+  if(value==='recovery-v1')return value;
+  throw Error('Browser cache route is invalid; records preserved');
+}
+function pinWorkspaceRoute(uid,org){
+  const mode=readWorkspaceRoute(uid,org);
+  if(workspaceRoutePin?.uid===uid&&workspaceRoutePin?.org===org&&workspaceRoutePin.mode!==mode)
+    throw Error('Browser cache route changed. Reload to continue safely.');
+  workspaceRoutePin={uid,org,mode};
+}
+function pinnedWorkspaceRoute(uid,org){
+  return workspaceRoutePin?.uid===uid&&workspaceRoutePin?.org===org?workspaceRoutePin.mode:'primary';
+}
+function workspaceRouteCurrent(uid,org){
+  try{return readWorkspaceRoute(uid,org)===pinnedWorkspaceRoute(uid,org);}catch(_){return false;}
+}
+function workspaceLocalKey(prefix,uid,org){
+  const token=workspaceToken(uid,org);
+  return token?prefix+token+(pinnedWorkspaceRoute(uid,org)==='recovery-v1'?':recovery-v1':''):null;
+}
 function workspaceIdbKey(uid,org){return workspaceLocalKey('workspace-v3:',uid,org);}
+function workspaceDatabaseForUserKey(key){
+  return typeof key==='string'&&key.startsWith('workspace-v3:')&&key.endsWith(':recovery-v1')?WORKSPACE_RECOVERY_IDB:WORKSPACE_PRIMARY_IDB;
+}
+function workspaceDatabaseForScope(uid,org){
+  return pinnedWorkspaceRoute(uid,org)==='recovery-v1'?WORKSPACE_RECOVERY_IDB:WORKSPACE_PRIMARY_IDB;
+}
+
 function workspaceTagged(value,uid,org){return {...value,_workspace:workspaceMarker(uid,org)};}
 function workspaceRowBelongs(row,org){return !!row&&(!row.organization_id||String(row.organization_id)===String(org))&&(!row.organizationId||String(row.organizationId)===String(org));}
 function workspaceSnapshotSafe(value,uid,org){
@@ -596,7 +635,7 @@ const POS_DEFAULT_DB = {
   journals: []
 };
 let db=structuredClone(POS_DEFAULT_DB);
-function posScopeCurrent(){return !!(posVerified&&activeUserId&&organizationId&&posVerified.userId===activeUserId&&posVerified.organizationId===organizationId&&workspaceMatches(db,activeUserId,organizationId));}
+function posScopeCurrent(){return !!(posVerified&&activeUserId&&organizationId&&posVerified.userId===activeUserId&&posVerified.organizationId===organizationId&&workspaceRouteCurrent(activeUserId,organizationId)&&workspaceMatches(db,activeUserId,organizationId));}
 function scopedDbKey(userId,org=organizationId){return workspaceLocalKey('invoicedey-v3-db-',userId,org);}
 function posLocationKey(kind,uid=activeUserId,org=organizationId){return workspaceLocalKey('invoicedey-v3-'+kind+'-',uid,org);}
 function posRequestedOrg(){try{return new URL(location.href).searchParams.get('workspace');}catch(_){return null;}}
@@ -735,13 +774,18 @@ function workspaceIdbErrorCode(error){
   const name=String(error?.name||'IDBError');
   return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)?name:'IDBError';
 }
-function openInvoicedeyIdbRequest(version){
+function identifyWorkspaceIdbStage(error,stage){
+  const value=workspaceIdbError(workspaceIdbErrorCode(error),stage==='open'?'Database open failed':'Database transaction failed');
+  value.idbStage=stage;return value;
+}
+function openInvoicedeyIdbRequest(version,databaseName=WORKSPACE_PRIMARY_IDB){
   return new Promise((resolve,reject)=>{
     let done=false,req=null,timer=null,upgradeError=null;
     const fail=(error)=>{if(done)return;done=true;clearTimeout(timer);reject(error||workspaceIdbError('IDBOpenError','Browser database open failed'));};
     try{
       if(typeof indexedDB==='undefined')throw workspaceIdbError('IDBUnavailable','IndexedDB is not available in this browser context');
-      req=version===undefined?indexedDB.open('invoicedey-idb-v1'):indexedDB.open('invoicedey-idb-v1',version);
+      if(![WORKSPACE_PRIMARY_IDB,WORKSPACE_RECOVERY_IDB].includes(databaseName))throw workspaceIdbError('IDBInvalidRoute','Invalid browser cache route');
+      req=version===undefined?indexedDB.open(databaseName):indexedDB.open(databaseName,version);
       timer=setTimeout(()=>fail(workspaceIdbError('IDBOpenTimeout','Browser database did not open. Close other InvoiceDey tabs and retry')),15000);
       req.onupgradeneeded=()=>{
         // A blocked/timed-out request may get here later; do not mutate after rejection.
@@ -766,15 +810,15 @@ function openInvoicedeyIdbRequest(version){
     }catch(e){fail(e);}
   });
 }
-async function openInvoicedeyIdb(){
+async function openInvoicedeyIdb(databaseName=WORKSPACE_PRIMARY_IDB){
   for(let attempt=0;attempt<2;attempt++){
     let idb=null;
     try{
       // No fixed version: a browser with a later version must never be downgraded.
-      idb=await openInvoicedeyIdbRequest();
+      idb=await openInvoicedeyIdbRequest(undefined,databaseName);
       if(idb.objectStoreNames.contains('userDb')&&idb.objectStoreNames.contains('attachments'))return idb;
       const next=idb.version+1;idb.close();idb=null;
-      idb=await openInvoicedeyIdbRequest(next);
+      idb=await openInvoicedeyIdbRequest(next,databaseName);
       if(!idb.objectStoreNames.contains('userDb')||!idb.objectStoreNames.contains('attachments'))throw workspaceIdbError('IDBMissingStore','Browser database stores are unavailable');
       return idb;
     }catch(e){
@@ -788,14 +832,15 @@ async function openInvoicedeyIdb(){
   }
   throw workspaceIdbError('IDBOpenError','Browser database open failed');
 }
-async function invoicedeyIdbRequest(storeName,mode,operation){
-  const idb=await openInvoicedeyIdb();
+async function invoicedeyIdbRequest(storeName,mode,operation,databaseName=WORKSPACE_PRIMARY_IDB){
+  let idb;
+  try{idb=await openInvoicedeyIdb(databaseName);}catch(error){throw identifyWorkspaceIdbStage(error,'open');}
   return new Promise((resolve,reject)=>{
     let tx=null,result,finished=false,requestError=null,timer=null;
     const finish=(error)=>{
       if(finished)return;finished=true;clearTimeout(timer);
       try{idb.close();}catch(_){}
-      if(error)reject(error);else resolve(result);
+      if(error)reject(identifyWorkspaceIdbStage(error,mode==='readonly'?'read':'write'));else resolve(result);
     };
     try{
       tx=idb.transaction(storeName,mode);
@@ -823,7 +868,7 @@ function mergePosIntoIdb(extraSale){
     journals:structuredClone((db.journals||[]).filter(r=>workspaceRowBelongs(r,org)&&(/pos/.test(String(r.source||'')+' '+String(r.sourceKey||''))))),
     clients:structuredClone((db.clients||[]).filter(r=>workspaceRowBelongs(r,org)))
   };
-  openInvoicedeyIdb().then(d=>{
+  openInvoicedeyIdb(workspaceDatabaseForUserKey(key)).then(d=>{
       try{const tx=d.transaction('userDb','readwrite'),store=tx.objectStore('userDb'),get=store.get(key);
         get.onsuccess=()=>{
           let snap=get.result;
@@ -955,7 +1000,7 @@ async function resolveOrg(){
   if(!rows.length)throw Error('No active organization membership.');
   const chosen=match||rows.find(r=>r.role==='owner')||rows[0];
   if(activeUserId!==uid)throw Error('Session changed');
-  organizationId=chosen.organization_id;posVerified={userId:uid,organizationId};
+  organizationId=chosen.organization_id;posVerified={userId:uid,organizationId};pinWorkspaceRoute(uid,organizationId);
   try{localStorage.setItem(cachedOrgKey(uid),organizationId);const u=new URL(location.href);u.searchParams.set('workspace',organizationId);history.replaceState(history.state,'',u.href);}catch(_){}
   return chosen;
 }
@@ -2049,7 +2094,7 @@ async function posRecoveryScan() {
   const add = rows => (rows||[]).forEach(s=>{if(s?.id && Array.isArray(s.lines) && s.lines.length && (!s.organization_id || s.organization_id===org)) candidates.set(s.id,s);});
   for(const key of [scopedDbKey(user,org),posBridgeKey(user,org)]){try{const value=JSON.parse(localStorage.getItem(key)||'null');if(workspaceMatches(value,user,org))add(value.posSales);}catch(e){console.warn(e)}}
   add(db.posSales);
-  try{const value=await invoicedeyIdbRequest('userDb','readonly',store=>store.get(workspaceIdbKey(user,org)));if(workspaceSnapshotSafe(value,user,org))add(value.posSales);}
+  try{const value=await invoicedeyIdbRequest('userDb','readonly',store=>store.get(workspaceIdbKey(user,org)),workspaceDatabaseForScope(user,org));if(workspaceSnapshotSafe(value,user,org))add(value.posSales);}
   catch(e){console.warn('POS recovery browser storage',workspaceIdbErrorCode(e));}
   const results=[];
   for(const s of candidates.values()) {
