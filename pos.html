@@ -726,6 +726,93 @@ function writePosBridge(extraSale) {
   }
 }
 
+// Version-flexible access to the SAME database; never delete, reset, or rename it.
+// Fresh profiles can create both stores. Existing profiles only add missing stores.
+function workspaceIdbError(name,message){
+  const error=new Error(message);error.name=name;return error;
+}
+function workspaceIdbErrorCode(error){
+  const name=String(error?.name||'IDBError');
+  return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)?name:'IDBError';
+}
+function openInvoicedeyIdbRequest(version){
+  return new Promise((resolve,reject)=>{
+    let done=false,req=null,timer=null,upgradeError=null;
+    const fail=(error)=>{if(done)return;done=true;clearTimeout(timer);reject(error||workspaceIdbError('IDBOpenError','Browser database open failed'));};
+    try{
+      if(typeof indexedDB==='undefined')throw workspaceIdbError('IDBUnavailable','IndexedDB is not available in this browser context');
+      req=version===undefined?indexedDB.open('invoicedey-idb-v1'):indexedDB.open('invoicedey-idb-v1',version);
+      timer=setTimeout(()=>fail(workspaceIdbError('IDBOpenTimeout','Browser database did not open. Close other InvoiceDey tabs and retry')),15000);
+      req.onupgradeneeded=()=>{
+        // A blocked/timed-out request may get here later; do not mutate after rejection.
+        if(done){try{req.transaction.abort();}catch(_){}return;}
+        try{
+          const idb=req.result;
+          if(!idb.objectStoreNames.contains('userDb'))idb.createObjectStore('userDb');
+          if(!idb.objectStoreNames.contains('attachments'))idb.createObjectStore('attachments');
+        }catch(e){upgradeError=e;try{req.transaction.abort();}catch(_){} }
+      };
+      req.onsuccess=()=>{
+        const idb=req.result;
+        if(done){try{idb.close();}catch(_){}return;}
+        if(upgradeError){try{idb.close();}catch(_){}fail(upgradeError);return;}
+        done=true;clearTimeout(timer);
+        // Let another page upgrade without waiting on an idle connection.
+        idb.onversionchange=()=>{try{idb.close();}catch(_){}};
+        resolve(idb);
+      };
+      req.onerror=()=>fail(upgradeError||req.error);
+      req.onblocked=()=>fail(workspaceIdbError('IDBBlocked','Another tab has the browser database open. Close all other InvoiceDey tabs and retry'));
+    }catch(e){fail(e);}
+  });
+}
+async function openInvoicedeyIdb(){
+  for(let attempt=0;attempt<2;attempt++){
+    let idb=null;
+    try{
+      // No fixed version: a browser with a later version must never be downgraded.
+      idb=await openInvoicedeyIdbRequest();
+      if(idb.objectStoreNames.contains('userDb')&&idb.objectStoreNames.contains('attachments'))return idb;
+      const next=idb.version+1;idb.close();idb=null;
+      idb=await openInvoicedeyIdbRequest(next);
+      if(!idb.objectStoreNames.contains('userDb')||!idb.objectStoreNames.contains('attachments'))throw workspaceIdbError('IDBMissingStore','Browser database stores are unavailable');
+      return idb;
+    }catch(e){
+      try{idb?.close();}catch(_){}
+      // Retry a transient open/upgrade race once. Never retry by deleting storage.
+      if(attempt===0&&['VersionError','AbortError','UnknownError'].includes(workspaceIdbErrorCode(e))){
+        await new Promise(resolve=>setTimeout(resolve,250));continue;
+      }
+      throw e;
+    }
+  }
+  throw workspaceIdbError('IDBOpenError','Browser database open failed');
+}
+async function invoicedeyIdbRequest(storeName,mode,operation){
+  const idb=await openInvoicedeyIdb();
+  return new Promise((resolve,reject)=>{
+    let tx=null,result,finished=false,requestError=null,timer=null;
+    const finish=(error)=>{
+      if(finished)return;finished=true;clearTimeout(timer);
+      try{idb.close();}catch(_){}
+      if(error)reject(error);else resolve(result);
+    };
+    try{
+      tx=idb.transaction(storeName,mode);
+      tx.oncomplete=()=>finish(requestError);
+      tx.onabort=()=>finish(requestError||tx.error||workspaceIdbError('AbortError','Browser cache transaction aborted'));
+      tx.onerror=()=>finish(requestError||tx.error||workspaceIdbError('IDBTransactionError','Browser cache transaction failed'));
+      timer=setTimeout(()=>{
+        const error=workspaceIdbError('IDBTransactionTimeout','Browser cache transaction timed out');
+        requestError=error;try{tx.abort();}catch(_){}finish(error);
+      },30000);
+      const req=operation(tx.objectStore(storeName));
+      req.onsuccess=()=>{result=req.result;};
+      req.onerror=()=>{requestError=req.error||workspaceIdbError('IDBRequestError','Browser cache request failed');};
+    }catch(e){try{tx?.abort();}catch(_){}finish(e);}
+  });
+}
+
 /** Merge a captured, marker-verified POS slice into this exact workspace's IDB. */
 function mergePosIntoIdb(extraSale){
   if(!posScopeCurrent()||typeof indexedDB==='undefined')return;
@@ -736,11 +823,7 @@ function mergePosIntoIdb(extraSale){
     journals:structuredClone((db.journals||[]).filter(r=>workspaceRowBelongs(r,org)&&(/pos/.test(String(r.source||'')+' '+String(r.sourceKey||''))))),
     clients:structuredClone((db.clients||[]).filter(r=>workspaceRowBelongs(r,org)))
   };
-  try{
-    const req=indexedDB.open('invoicedey-idb-v1',2);
-    req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('userDb'))d.createObjectStore('userDb');if(!d.objectStoreNames.contains('attachments'))d.createObjectStore('attachments');};
-    req.onsuccess=()=>{
-      const d=req.result;
+  openInvoicedeyIdb().then(d=>{
       try{const tx=d.transaction('userDb','readwrite'),store=tx.objectStore('userDb'),get=store.get(key);
         get.onsuccess=()=>{
           let snap=get.result;
@@ -755,9 +838,8 @@ function mergePosIntoIdb(extraSale){
           store.put(snap,key);
         };
         tx.oncomplete=()=>d.close();tx.onabort=()=>d.close();tx.onerror=()=>d.close();
-      }catch(e){d.close();console.warn('POS scoped IDB merge',e);}
-    };
-  }catch(e){console.warn('POS scoped IDB merge',e);}
+      }catch(e){d.close();console.warn('POS scoped IDB merge',workspaceIdbErrorCode(e));}
+  }).catch(e=>console.warn('POS scoped IDB open',workspaceIdbErrorCode(e)));
 }
 
 function persistDb(extraSale) {
@@ -1967,7 +2049,8 @@ async function posRecoveryScan() {
   const add = rows => (rows||[]).forEach(s=>{if(s?.id && Array.isArray(s.lines) && s.lines.length && (!s.organization_id || s.organization_id===org)) candidates.set(s.id,s);});
   for(const key of [scopedDbKey(user,org),posBridgeKey(user,org)]){try{const value=JSON.parse(localStorage.getItem(key)||'null');if(workspaceMatches(value,user,org))add(value.posSales);}catch(e){console.warn(e)}}
   add(db.posSales);
-  await new Promise(resolve=>{try{const r=indexedDB.open('invoicedey-idb-v1',2);r.onerror=resolve;r.onupgradeneeded=()=>{r.transaction.abort();};r.onsuccess=()=>{const d=r.result;try{const q=d.transaction('userDb').objectStore('userDb').get(workspaceIdbKey(user,org));q.onsuccess=()=>{if(workspaceMatches(q.result,user,org))add(q.result?.posSales);d.close();resolve()};q.onerror=()=>{d.close();resolve()}}catch(e){d.close();resolve()}}}catch(e){resolve()}});
+  try{const value=await invoicedeyIdbRequest('userDb','readonly',store=>store.get(workspaceIdbKey(user,org)));if(workspaceSnapshotSafe(value,user,org))add(value.posSales);}
+  catch(e){console.warn('POS recovery browser storage',workspaceIdbErrorCode(e));}
   const results=[];
   for(const s of candidates.values()) {
     if(org!==organizationId || user!==activeUserId) throw new Error('Session changed');

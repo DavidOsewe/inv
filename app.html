@@ -9925,7 +9925,7 @@ async function startCloudSyncInner(client, user) {
     console.warn('cloud sync setup', error.message || error);
     try {
       toast('Signed in, but cloud restore failed: ' + (error.message || 'unknown') +
-        '. Try refresh. Do not create a second business.');
+        '. Do not create a second business.');
     } catch (_) {}
   }
 }
@@ -10203,23 +10203,90 @@ function estimateLocalDbBytes() {
   }
 }
 
-function openInvoicedeyIdb() {
-  return new Promise((resolve, reject) => {
-    try {
-      const req = indexedDB.open('invoicedey-idb-v1', 2);
-      req.onupgradeneeded = (ev) => {
-        try {
-          const idb = req.result;
-          if (!idb.objectStoreNames.contains('userDb')) idb.createObjectStore('userDb');
-          if (!idb.objectStoreNames.contains('attachments')) idb.createObjectStore('attachments');
-        } catch (e) { console.warn('idb upgrade', e); }
+// Version-flexible access to the SAME database; never delete, reset, or rename it.
+// Fresh profiles can create both stores. Existing profiles only add missing stores.
+function workspaceIdbError(name,message){
+  const error=new Error(message);error.name=name;return error;
+}
+function workspaceIdbErrorCode(error){
+  const name=String(error?.name||'IDBError');
+  return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name)?name:'IDBError';
+}
+function openInvoicedeyIdbRequest(version){
+  return new Promise((resolve,reject)=>{
+    let done=false,req=null,timer=null,upgradeError=null;
+    const fail=(error)=>{if(done)return;done=true;clearTimeout(timer);reject(error||workspaceIdbError('IDBOpenError','Browser database open failed'));};
+    try{
+      if(typeof indexedDB==='undefined')throw workspaceIdbError('IDBUnavailable','IndexedDB is not available in this browser context');
+      req=version===undefined?indexedDB.open('invoicedey-idb-v1'):indexedDB.open('invoicedey-idb-v1',version);
+      timer=setTimeout(()=>fail(workspaceIdbError('IDBOpenTimeout','Browser database did not open. Close other InvoiceDey tabs and retry')),15000);
+      req.onupgradeneeded=()=>{
+        // A blocked/timed-out request may get here later; do not mutate after rejection.
+        if(done){try{req.transaction.abort();}catch(_){}return;}
+        try{
+          const idb=req.result;
+          if(!idb.objectStoreNames.contains('userDb'))idb.createObjectStore('userDb');
+          if(!idb.objectStoreNames.contains('attachments'))idb.createObjectStore('attachments');
+        }catch(e){upgradeError=e;try{req.transaction.abort();}catch(_){} }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('idb open failed'));
-      req.onblocked = () => console.warn('idb open blocked — close other tabs');
-    } catch (e) {
-      reject(e);
+      req.onsuccess=()=>{
+        const idb=req.result;
+        if(done){try{idb.close();}catch(_){}return;}
+        if(upgradeError){try{idb.close();}catch(_){}fail(upgradeError);return;}
+        done=true;clearTimeout(timer);
+        // Let another page upgrade without waiting on an idle connection.
+        idb.onversionchange=()=>{try{idb.close();}catch(_){}};
+        resolve(idb);
+      };
+      req.onerror=()=>fail(upgradeError||req.error);
+      req.onblocked=()=>fail(workspaceIdbError('IDBBlocked','Another tab has the browser database open. Close all other InvoiceDey tabs and retry'));
+    }catch(e){fail(e);}
+  });
+}
+async function openInvoicedeyIdb(){
+  for(let attempt=0;attempt<2;attempt++){
+    let idb=null;
+    try{
+      // No fixed version: a browser with a later version must never be downgraded.
+      idb=await openInvoicedeyIdbRequest();
+      if(idb.objectStoreNames.contains('userDb')&&idb.objectStoreNames.contains('attachments'))return idb;
+      const next=idb.version+1;idb.close();idb=null;
+      idb=await openInvoicedeyIdbRequest(next);
+      if(!idb.objectStoreNames.contains('userDb')||!idb.objectStoreNames.contains('attachments'))throw workspaceIdbError('IDBMissingStore','Browser database stores are unavailable');
+      return idb;
+    }catch(e){
+      try{idb?.close();}catch(_){}
+      // Retry a transient open/upgrade race once. Never retry by deleting storage.
+      if(attempt===0&&['VersionError','AbortError','UnknownError'].includes(workspaceIdbErrorCode(e))){
+        await new Promise(resolve=>setTimeout(resolve,250));continue;
+      }
+      throw e;
     }
+  }
+  throw workspaceIdbError('IDBOpenError','Browser database open failed');
+}
+async function invoicedeyIdbRequest(storeName,mode,operation){
+  const idb=await openInvoicedeyIdb();
+  return new Promise((resolve,reject)=>{
+    let tx=null,result,finished=false,requestError=null,timer=null;
+    const finish=(error)=>{
+      if(finished)return;finished=true;clearTimeout(timer);
+      try{idb.close();}catch(_){}
+      if(error)reject(error);else resolve(result);
+    };
+    try{
+      tx=idb.transaction(storeName,mode);
+      tx.oncomplete=()=>finish(requestError);
+      tx.onabort=()=>finish(requestError||tx.error||workspaceIdbError('AbortError','Browser cache transaction aborted'));
+      tx.onerror=()=>finish(requestError||tx.error||workspaceIdbError('IDBTransactionError','Browser cache transaction failed'));
+      timer=setTimeout(()=>{
+        const error=workspaceIdbError('IDBTransactionTimeout','Browser cache transaction timed out');
+        requestError=error;try{tx.abort();}catch(_){}finish(error);
+      },30000);
+      const req=operation(tx.objectStore(storeName));
+      req.onsuccess=()=>{result=req.result;};
+      req.onerror=()=>{requestError=req.error||workspaceIdbError('IDBRequestError','Browser cache request failed');};
+    }catch(e){try{tx?.abort();}catch(_){}finish(e);}
   });
 }
 
@@ -10227,29 +10294,16 @@ function idbPutAttachment(docId, payload) {
   if (!docId || !payload) return Promise.resolve(false);
   const key=workspaceCacheCurrent()?workspaceLocalKey('workspace-v3-att:',activeUserId,cloud.organizationId)+':'+String(docId):(!cloud.user&&!activeUserId&&!workspaceTransitioning?'anon-att:'+String(docId):null);
   if(!key)return Promise.resolve(false);
-  return openInvoicedeyIdb().then(idb => new Promise((resolve) => {
-    try {
-      if (!idb.objectStoreNames.contains('attachments')) { resolve(false); return; }
-      const tx = idb.transaction('attachments', 'readwrite');
-      tx.objectStore('attachments').put(payload, key);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-    } catch (e) { console.warn('idbPutAttachment', e); resolve(false); }
-  })).catch(e => { console.warn('idbPutAttachment', e); return false; });
+  return invoicedeyIdbRequest('attachments','readwrite',store=>store.put(payload,key))
+    .then(()=>true).catch(e=>{console.warn('idbPutAttachment',workspaceIdbErrorCode(e));return false;});
 }
 
 function idbGetAttachment(docId) {
   if (!docId) return Promise.resolve(null);
   const key=workspaceCacheCurrent()?workspaceLocalKey('workspace-v3-att:',activeUserId,cloud.organizationId)+':'+String(docId):(!cloud.user&&!activeUserId&&!workspaceTransitioning?'anon-att:'+String(docId):null);
   if(!key)return Promise.resolve(null);
-  return openInvoicedeyIdb().then(idb => new Promise((resolve, reject) => {
-    try {
-      const tx = idb.transaction('attachments', 'readonly');
-      const req = tx.objectStore('attachments').get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error || new Error('idb att get failed'));
-    } catch (e) { reject(e); }
-  })).catch(() => null);
+  return invoicedeyIdbRequest('attachments','readonly',store=>store.get(key))
+    .then(value=>value??null).catch(e=>{console.warn('idbGetAttachment',workspaceIdbErrorCode(e));return null;});
 }
 
 /** ---- Supporting documents: org-scoped cloud storage (audit-ready) ----
@@ -10414,53 +10468,25 @@ async function hydrateSupportingDoc(doc) {
 
 
 const workspaceIdbWrites=new Map();
-function idbPutUserDb(key, data) {
+function idbPutUserDb(key,data){
   key=key||'anon';
   const previous=workspaceIdbWrites.get(key)||Promise.resolve();
-  const task=previous.catch(()=>{}).then(()=>openInvoicedeyIdb()).then(idb=>new Promise((resolve,reject)=>{
-    try{
-      const tx=idb.transaction('userDb','readwrite');
-      tx.objectStore('userDb').put(data,key);
-      tx.oncomplete=()=>{idb.close();resolve(true);};
-      tx.onerror=()=>{idb.close();reject(tx.error||new Error('idb put failed'));};
-      tx.onabort=()=>{idb.close();reject(tx.error||new Error('idb put aborted'));};
-    }catch(e){idb.close();reject(e);}
-  }));
+  const task=previous.catch(()=>{}).then(()=>invoicedeyIdbRequest('userDb','readwrite',store=>store.put(data,key))).then(()=>true);
   workspaceIdbWrites.set(key,task);
-  task.then(()=>{if(workspaceIdbWrites.get(key)===task)workspaceIdbWrites.delete(key);},()=>{if(workspaceIdbWrites.get(key)===task)workspaceIdbWrites.delete(key);});
+  task.then(()=>{if(workspaceIdbWrites.get(key)===task)workspaceIdbWrites.delete(key);},
+            ()=>{if(workspaceIdbWrites.get(key)===task)workspaceIdbWrites.delete(key);});
   return task;
 }
-
 function idbHasLegacyUserDb(uid){
-  return openInvoicedeyIdb().then(idb=>new Promise((resolve,reject)=>{
-    try{const tx=idb.transaction('userDb','readonly'),r=tx.objectStore('userDb').count(uid);
-      r.onsuccess=()=>resolve(r.result>0);r.onerror=()=>reject(r.error);tx.oncomplete=()=>idb.close();
-    }catch(e){idb.close();reject(e);}
-  }));
+  return invoicedeyIdbRequest('userDb','readonly',store=>store.count(uid)).then(count=>count>0);
 }
-
-function idbGetUserDb(userId) {
-  const key = userId || 'anon';
-  return openInvoicedeyIdb().then(idb => new Promise((resolve, reject) => {
-    try {
-      const tx = idb.transaction('userDb', 'readonly');
-      const req = tx.objectStore('userDb').get(key);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error || new Error('idb get failed'));
-    } catch (e) { reject(e); }
-  }));
+function idbGetUserDb(userId){
+  const key=userId||'anon';
+  return invoicedeyIdbRequest('userDb','readonly',store=>store.get(key)).then(value=>value??null);
 }
-
-function idbDeleteUserDb(userId) {
-  const key = userId || 'anon';
-  return openInvoicedeyIdb().then(idb => new Promise((resolve) => {
-    try {
-      const tx = idb.transaction('userDb', 'readwrite');
-      tx.objectStore('userDb').delete(key);
-      tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-    } catch (_) { resolve(false); }
-  }));
+function idbDeleteUserDb(userId){
+  const key=userId||'anon';
+  return invoicedeyIdbRequest('userDb','readwrite',store=>store.delete(key)).then(()=>true).catch(()=>false);
 }
 
 /** Slim mirror for instant first paint only — never the full books history. */
@@ -10574,7 +10600,16 @@ function persistDb() {
 async function loadUserLocalDbAsync(userId,org){
   if(activeUserId!==userId||!workspaceVerified(userId,org))throw new Error('Unverified workspace');
   let value=null,legacy=false;
-  try{value=await idbGetUserDb(workspaceIdbKey(userId,org));}catch(e){throw Error('Could not read durable workspace cache. Retry without clearing browser data.');}
+  try{
+    value=await idbGetUserDb(workspaceIdbKey(userId,org));
+  }catch(e){
+    const code=workspaceIdbErrorCode(e);
+    console.warn('InvoiceDey workspace storage restore',code);
+    const hint=code==='IDBBlocked'||code==='IDBOpenTimeout'?'Close other InvoiceDey tabs and retry':
+      code==='SecurityError'||code==='IDBUnavailable'||code==='InvalidStateError'?'Open the deployed app in a regular browser tab with site storage enabled':
+      'Retry in a regular browser tab';
+    throw Error('Browser storage restore failed ('+code+'). '+hint+' without clearing browser data');
+  }
   if(!workspaceVerified(userId,org)||activeUserId!==userId)throw new Error('Session changed');
   if(value&&!workspaceSnapshotSafe(value,userId,org))throw Error('Scoped IndexedDB identity conflict; records preserved. Reconcile before opening.');
   // A mismarked local mirror is a recovery case even if the durable snapshot is valid.
