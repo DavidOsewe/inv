@@ -5851,22 +5851,28 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
     </section>
 
     <section class="view" id="inventory">
-      <div class="dash-hero inv-stock-hero retail-header">
+      <div class="dash-hero inv-stock-hero">
         <div class="dash-hero-text">
-          
-          <h1 class="dash-title">Inventory</h1>
-          <p class="dash-sub" id="inventoryFlowHint">Manage stock, replenish locations and track purchasing in one place.</p>
+          <div class="dash-greeting">Inventory</div>
+          <h1 class="dash-title">Stock &amp; shops</h1>
+          <p class="dash-sub" id="inventoryFlowHint">Buy once → move to outlets → sell → count weekly.</p>
         </div>
         <div class="dash-hero-actions">
           <button class="button" type="button" onclick="switchTo('dashboard')">← Apps</button>
           <a class="button primary" href="/pos.html">Open POS</a>
         </div>
       </div>
-      <div class="inv-tabs" id="inventoryTabs" role="tablist" aria-label="Inventory workflows"><button type="button" class="inv-tab primary" role="tab" data-inv-tab="today" aria-controls="invPanelToday" aria-selected="true">Replenishment <span class="nav-badge" id="invTodayBadge" hidden></span></button><button type="button" class="inv-tab" role="tab" data-inv-tab="catalog" aria-controls="invPanelCatalog" aria-selected="false">Products</button><button type="button" class="inv-tab" role="tab" data-inv-tab="move" aria-controls="invPanelMove" aria-selected="false">Transfers</button><button type="button" class="inv-tab" role="tab" data-inv-tab="buy" aria-controls="invPanelBuy" aria-selected="false">Purchase orders</button><button type="button" class="inv-tab" role="tab" data-inv-tab="count" aria-controls="invPanelCount" aria-selected="false">Stock count</button></div>
-      <div id="invPanelToday" class="inv-panel" role="tabpanel" aria-label="Replenishment" data-inv-panel="today"></div>
-      <div id="invPanelMove" class="inv-panel" role="tabpanel" aria-label="Transfers" data-inv-panel="move" hidden></div>
-      <div id="invPanelBuy" class="inv-panel" role="tabpanel" aria-label="Purchase orders" data-inv-panel="buy" hidden></div>
-      <div id="invPanelCount" class="inv-panel" role="tabpanel" aria-label="Stock count" data-inv-panel="count" hidden><div class="retail-stock-count">
+      <div class="inv-tabs" id="inventoryTabs" role="tablist" aria-label="Inventory">
+        <button type="button" class="inv-tab primary" role="tab" data-inv-tab="today" aria-selected="true">Today <span class="nav-badge" id="invTodayBadge" hidden></span></button>
+        <button type="button" class="inv-tab" role="tab" data-inv-tab="move">Move</button>
+        <button type="button" class="inv-tab" role="tab" data-inv-tab="buy">Buy</button>
+        <button type="button" class="inv-tab" role="tab" data-inv-tab="count">Count</button>
+        <button type="button" class="inv-tab" role="tab" data-inv-tab="catalog">Catalog</button>
+      </div>
+      <div id="invPanelToday" class="inv-panel" data-inv-panel="today"></div>
+      <div id="invPanelMove" class="inv-panel" data-inv-panel="move" hidden></div>
+      <div id="invPanelBuy" class="inv-panel" data-inv-panel="buy" hidden></div>
+      <div id="invPanelCount" class="inv-panel" data-inv-panel="count" hidden>
         <div class="insight" style="margin-bottom:14px">
           <h3 style="margin:0 0 6px;font-size:15px">Stock count</h3>
           <p class="section-sub" style="margin:0 0 12px;max-width:480px">
@@ -5874,11 +5880,11 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
           </p>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="button primary" type="button" id="invCountStart">Start count</button>
-            <button class="button" type="button" id="invCountLocations">Manage locations</button>
+            <button class="button" type="button" id="invCountLocations">Stores (business setup)</button>
           </div>
         </div>
         <div class="insight">
-          <h3 style="margin:0 0 6px;font-size:14px">Count workflow</h3>
+          <h3 style="margin:0 0 6px;font-size:14px">How counts work</h3>
           <ol class="steps" style="margin:0;padding-left:18px;font-size:13px;line-height:1.5">
             <li>Pick the store you are standing in</li>
             <li>Enter counted qty (leave blank to skip)</li>
@@ -5886,8 +5892,7 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
           </ol>
         </div>
       </div>
-        </div>
-      <div id="invPanelCatalog" class="inv-panel" role="tabpanel" aria-label="Products" data-inv-panel="catalog" hidden></div>
+      <div id="invPanelCatalog" class="inv-panel" data-inv-panel="catalog" hidden></div>
     </section>
 
     <section class="view" id="admin">
@@ -6130,22 +6135,41 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
     </div>
 
     <section class="view" id="products" hidden aria-hidden="true">
-      <div class="section-head"><div><h2>Products</h2><div id="productCount" class="client-count">Product catalog</div></div><div class="retail-tools"><button class="button" type="button" id="btnManageLocations">Locations</button><button class="button" type="button" id="btnStockCount">Count stock</button>
- <details class="retail-advanced"><summary>Stock tools</summary><div class="retail-advanced-menu"><p>Use these maintenance tools only when reconciling inventory across devices.</p><button class="button" type="button" id="btnPullAllStock" title="Download org stock ledger from cloud (overwrites local store qtys for synced products)">Pull stock from cloud</button><button class="button" type="button" id="btnPushAllStock" title="Upload every product × store qty to the cloud so other devices match">Push stock to cloud</button><button class="button" type="button" id="btnRebuildFromMovements" title="L1.1: set store quantities from sum of stock movements">Rebuild from movements</button><a class="button" href="/pos.html" id="btnOpenPosFromProducts">Open POS</a></div></details><button class="button primary" type="button" id="addProduct">+ Add product</button></div></div>
- <div class="retail-summary-line"><span>Stock overview</span><strong id="retailCatalogScope">All locations</strong></div><div id="retailCatalogSummary" class="retail-metrics" aria-label="Stock overview"></div>
- <div class="client-toolbar retail-filterbar"><div class="retail-field"><label for="productSearch">Search products</label><input type="search" id="productSearch" placeholder="Name, SKU or barcode" autocomplete="off"></div><div class="retail-field"><label for="productLocationFilter">Location</label><select id="productLocationFilter" class="button small" style="min-width:160px" title="View stock at location">
+      <div class="section-head">
+        <div>
+          <h2>Products</h2>
+          <div class="client-count" id="productCount">Inventory for POS checkout</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="button" type="button" id="btnManageLocations">Stores</button>
+          <button class="button" type="button" id="btnPushAllStock" title="Upload every product × store qty to the cloud so other devices match">Push stock to cloud</button>
+          <button class="button" type="button" id="btnPullAllStock" title="Download org stock ledger from cloud (overwrites local store qtys for synced products)">Pull stock from cloud</button>
+          <button class="button" type="button" id="btnRebuildFromMovements" title="L1.1: set store quantities from sum of stock movements">Rebuild from movements</button>
+          <button class="button" type="button" id="btnStockCount">Count stock</button>
+          <a class="button" href="/pos.html" id="btnOpenPosFromProducts">Open POS</a>
+          <button class="button primary" type="button" id="addProduct">+ Add product</button>
+        </div>
+      </div>
+      <div id="inventoryNeedsAttention" class="insight" style="margin-bottom:14px;display:none"></div>
+      <div id="inventoryGlRecon" class="insight" style="margin-bottom:14px;display:none"></div>
+      <div id="inventoryReplenish" class="insight" style="margin-bottom:14px;display:none"></div>
+      <div class="client-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="search-bar" style="margin:0;flex:1;max-width:420px">
+          <input type="search" id="productSearch" placeholder="Search name, SKU or barcode…">
+        </div>
+        <select id="productLocationFilter" class="button small" style="min-width:160px" title="View stock at location">
           <option value="all">All locations (total)</option>
-        </select></div><div class="retail-field"><label for="productFilter">Stock status</label><select id="productFilter" class="button small" style="min-width:140px">
+        </select>
+        <select id="productFilter" class="button small" style="min-width:140px">
           <option value="all">All</option>
           <option value="active">Active</option>
           <option value="low">Low stock</option>
           <option value="out">Out of stock</option>
           <option value="inactive">Inactive</option>
-        </select></div><div class="retail-field"><label for="retailCatalogSort">Sort by</label><select id="retailCatalogSort"><option value="name">Product name</option><option value="stock-asc">Stock: low to high</option><option value="stock-desc">Stock: high to low</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select></div></div><div id="retailCatalogResult" class="retail-summary-line" role="status"></div><div id="productList"></div><div id="retailCatalogPager" class="retail-pager" hidden><button type="button" class="button" id="retailCatalogPrev">Previous</button><span id="retailCatalogPageText"></span><button type="button" class="button" id="retailCatalogNext">Next</button></div>
-    <div class="retail-stock-support" style="margin-top:20px"><div id="inventoryNeedsAttention" class="insight" style="margin-bottom:14px;display:none"></div>
-      <div id="inventoryGlRecon" class="insight" style="margin-bottom:14px;display:none"></div>
-      <div id="inventoryReplenish" class="insight" style="margin-bottom:14px;display:none"></div>
-      </div></section>
+        </select>
+      </div>
+      <div id="productList"></div>
+    </section>
 
     <div class="modalback" id="locationsModal">
       <div class="modal" style="max-width:520px">
@@ -6177,27 +6201,36 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
     <section class="view" id="replenish" hidden aria-hidden="true">
       <div class="section-head">
         <div>
-          <h2>Replenishment</h2>
-          <div class="client-count" id="replenishCount">Stock requiring attention</div>
-          <p class="section-sub">Move stock from available locations before raising purchase orders.</p>
+          <h2>Today</h2>
+          <div class="client-count" id="replenishCount">What needs action — transfer first, then buy</div>
+          <p class="section-sub" style="margin:6px 0 0;max-width:560px">
+            Clear this queue daily. Move surplus from warehouse or other stores before ordering from suppliers.
+          </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          
-          <button class="button" type="button" id="replenishRefresh">Refresh</button>
-        </div>
-      </div>
-      <div class="client-toolbar retail-filterbar"><div class="retail-field"><label for="replenishSearch">Search replenishment</label><input type="search" id="replenishSearch" placeholder="Search product, SKU or barcode" autocomplete="off"></div><div class="retail-field"><label for="replenishLocationFilter">Location</label><select id="replenishLocationFilter" class="button small" style="min-width:140px">
-          <option value="all">All locations</option>
-        </select></div><div class="retail-field"><label for="replenishDays">Sales lookback</label><select id="replenishDays" class="button small" title="Sales window">
+          <select id="replenishDays" class="button small" title="Sales window">
             <option value="7">7 days sales</option>
             <option value="14" selected>14 days sales</option>
             <option value="30">30 days sales</option>
-          </select></div></div><div id="replenishChips">
+          </select>
+          <button class="button" type="button" id="replenishRefresh">Refresh</button>
+        </div>
+      </div>
+      <div class="client-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="search-bar" style="margin:0;flex:1;max-width:280px">
+          <input type="search" id="replenishSearch" placeholder="Search product…" autocomplete="off">
+        </div>
+        <select id="replenishLocationFilter" class="button small" style="min-width:140px">
+          <option value="all">All locations</option>
+        </select>
+        <div id="replenishChips" style="display:flex;gap:6px;flex-wrap:wrap">
           <button type="button" class="button small primary" data-replenish-filter="needs">Needs action</button>
           <button type="button" class="button small" data-replenish-filter="transfer">Transfers</button>
           <button type="button" class="button small" data-replenish-filter="po">Purchase orders</button>
           <button type="button" class="button small" data-replenish-filter="all">All gaps</button>
-        </div><div id="replenishSummary" class="insight" style="margin:12px 0;display:none"></div>
+        </div>
+      </div>
+      <div id="replenishSummary" class="insight" style="margin:12px 0;display:none"></div>
       <div id="replenishList"></div>
       <div id="replenishBulkBar" hidden style="position:sticky;bottom:12px;z-index:5;margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow-lg);display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between">
         <span id="replenishBulkLabel" class="client-meta" style="font-weight:700">0 selected</span>
@@ -6212,7 +6245,7 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
     <section class="view" id="transfers" hidden aria-hidden="true">
       <div class="section-head">
         <div>
-          <h2>Stock transfers</h2>
+          <h2>Move stock</h2>
           <div class="client-count" id="transferCount">Between warehouses and outlets</div>
           <p class="section-sub" id="transferFlowHint" style="margin:6px 0 0;max-width:520px">Create → manager approves (if required) → destination receives.</p>
         </div>
@@ -6220,7 +6253,11 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
           <button class="button primary" type="button" id="btnNewTransfer" data-role-gate="transfers.create">+ Transfer</button>
         </div>
       </div>
-      <div class="client-toolbar retail-filterbar"><div class="retail-field"><label for="transferSearch">Search transfers</label><input type="search" id="transferSearch" placeholder="Number, location or note" autocomplete="off"></div><div class="retail-field"><label for="transferStatusFilter">Status</label><select id="transferStatusFilter" class="button small" style="min-width:160px">
+      <div class="client-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="search-bar" style="margin:0;flex:1;max-width:360px">
+          <input type="search" id="transferSearch" placeholder="Search transfer number…">
+        </div>
+        <select id="transferStatusFilter" class="button small" style="min-width:160px">
           <option value="all">All transfers</option>
           <option value="pending_approval">Waiting for manager</option>
           <option value="approved">Awaiting dispatch</option>
@@ -6228,7 +6265,9 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
           <option value="received">Complete</option>
           <option value="draft">Not sent yet</option>
           <option value="cancelled">Stopped</option>
-        </select></div></div><div id="transferNeedsAttention" style="margin:0 0 12px"></div>
+        </select>
+      </div>
+      <div id="transferNeedsAttention" style="margin:0 0 12px"></div>
       <div id="transferList"></div>
       <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px">
         <button type="button" class="button" id="btnOpenInventoryActivity">Inventory activity</button>
@@ -6380,7 +6419,11 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
           <button class="button primary" type="button" id="btnNewPurchase" data-role-gate="purchases.create">+ Purchase order</button>
         </div>
       </div>
-      <div class="client-toolbar retail-filterbar"><div class="retail-field"><label for="purchaseSearch">Search purchase orders</label><input type="search" id="purchaseSearch" placeholder="PO number or supplier" autocomplete="off"></div><div class="retail-field"><label for="purchaseStatusFilter">Status</label><select id="purchaseStatusFilter" class="button small" style="min-width:130px">
+      <div class="client-toolbar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="search-bar" style="margin:0;flex:1;max-width:360px">
+          <input type="search" id="purchaseSearch" placeholder="Search PO number or supplier…">
+        </div>
+        <select id="purchaseStatusFilter" class="button small" style="min-width:130px">
           <option value="all">All statuses</option>
           <option value="draft">Draft</option>
           <option value="pending_approval">Pending approval</option>
@@ -6388,7 +6431,9 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
           <option value="partial">Partial</option>
           <option value="received">Received</option>
           <option value="cancelled">Cancelled</option>
-        </select></div></div><div id="purchaseOverview" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:12px 0"></div>
+        </select>
+      </div>
+      <div id="purchaseOverview" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin:12px 0"></div>
       <div id="purchaseGrniStrip" class="insight" style="display:none;margin:0 0 12px;padding:10px 12px"></div>
       <p class="section-sub" style="margin:0 0 10px">Flow: <b>Order</b> → <b>Receive goods</b> (stock in) → <b>Bill supplier</b> (you owe them) → <b>Pay</b>.</p>
       <div id="purchaseList" style="margin-bottom:24px"></div>
@@ -6409,24 +6454,24 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
     <section class="view" id="pos">
       <div class="section-head">
         <div>
-          <h2>Checkout</h2>
+          <h2>POS Checkout</h2>
           <div class="client-count" id="posSaleLabel">Sale —</div>
           <div id="posLocationBar" style="margin-top:6px"></div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="button" type="button" id="btnPosToProducts">Products</button>
-          <button class="button" type="button" id="btnPosClearCart">Clear cart</button><button type="button" class="button" id="posViewOrder">View order</button>
+          <button class="button" type="button" id="btnPosClearCart">Clear cart</button>
         </div>
       </div>
       <div id="posLayout" style="display:grid;grid-template-columns:1fr minmax(280px,360px);gap:16px;align-items:start">
         <div>
           <div class="search-bar" style="margin:0 0 12px">
-            <input type="search" id="posSearch" placeholder="Search name, SKU or barcode" aria-label="Search products" autocomplete="off">
+            <input type="search" id="posSearch" placeholder="Search products to add…" autocomplete="off">
           </div>
           <div id="posProductGrid"></div>
         </div>
         <div id="posCartPanel" class="insight" style="position:sticky;top:12px">
-          <h3 class="retail-embedded-order" style="margin:0 0 12px">Current order <span id="posCartCount" class="client-count" style="display:inline">0 items</span></h3>
+          <h3 style="margin:0 0 8px">Cart <span id="posCartCount" class="client-count" style="display:inline">0 items</span></h3>
           <div id="posCartLines" style="min-height:80px"></div>
           <div style="border-top:1px solid var(--line);margin-top:12px;padding-top:12px">
             <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--muted)"><span>Subtotal</span><span id="posSubtotal">—</span></div>
@@ -19958,7 +20003,6 @@ function purchasesView() {
   ensurePosDb();
   try { refreshCloudMemberRole(); } catch (_) {}
   try { applyRoleGates(); } catch (_) {}
-  try { renderPurchasesList(); renderPurchaseGrniStrip(); renderSuppliersList(); } catch (_) {}
   try {
     pullPurchasesBundleFromCloud()
       .then(() => {
@@ -23499,12 +23543,32 @@ function renderReplenishBoard() {
     );
   }
 
-  const sum=document.getElementById('replenishSummary');
-  if(sum){
-    const crit=rows.filter(r=>r.severity==='critical').length,tr=rows.filter(r=>r.transferQty>0).length,po=rows.filter(r=>r.poQty>0).length;
-    const sales=typeof posSalesSummary==='function'?posSalesSummary(7,locFilter==='all'?null:locFilter):{units:0,tickets:0};
-    sum.style.display='';
-    sum.innerHTML='<div class="retail-replenish-summary">'+[['Critical gaps',crit],['Transfer suggestions',tr],['Purchase suggestions',po],['Units sold (7 days)',sales.units||0]].map(([name,n])=>'<div class="retail-metric"><span>'+name+'</span><strong>'+retailEsc(n)+'</strong></div>').join('')+'</div><p class="section-sub" style="margin:10px 0">Based on '+days+' days of sales and current stock targets. '+rows.length+' location/product gaps to review.</p>';
+  // Summary + POS sales pulse
+  const sum = document.getElementById('replenishSummary');
+  if (sum) {
+    const crit = rows.filter(r => r.severity === 'critical').length;
+    const tr = rows.filter(r => r.transferQty > 0).length;
+    const po = rows.filter(r => r.poQty > 0).length;
+    const locFilter = document.getElementById('replenishLocationFilter')?.value || 'all';
+    const sales = typeof posSalesSummary === 'function'
+      ? posSalesSummary(7, locFilter === 'all' ? null : locFilter)
+      : { units: 0, revenue: 0, tickets: 0, days: 7 };
+    const salesBit = sales.tickets
+      ? '<span><b>' + sales.units + '</b> <span class="client-meta">units sold (7d)</span></span>' +
+        '<span><b>' + (typeof formatPosMoney === 'function' ? formatPosMoney(sales.revenue) : sales.revenue) +
+        '</b> <span class="client-meta">POS revenue · ' + sales.tickets + ' sale' + (sales.tickets === 1 ? '' : 's') + '</span></span>'
+      : '<span class="client-meta">No POS sales in last 7 days — velocity uses low/optimal stock only</span>';
+    sum.style.display = '';
+    sum.innerHTML =
+      '<div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px">' +
+      salesBit +
+      (rows.length
+        ? '<span><b>' + crit + '</b> <span class="client-meta">critical</span></span>' +
+          '<span><b>' + tr + '</b> <span class="client-meta">can transfer</span></span>' +
+          '<span><b>' + po + '</b> <span class="client-meta">may need PO</span></span>' +
+          '<span class="client-meta">Velocity: ' + days + 'd · ' + rows.length + ' gap line' + (rows.length === 1 ? '' : 's') + '</span>'
+        : '') +
+      '</div>';
   }
 
   const countEl = document.getElementById('replenishCount');
@@ -23535,14 +23599,14 @@ function renderReplenishBoard() {
   el.innerHTML = list.map(r => {
     const sel = _replenishSelected.has(r.key);
     const sev = r.severity === 'critical'
-      ? '<span class="retail-danger">Critical stock</span>'
-      : '<span class="retail-caution">Low stock</span>';
+      ? '<span style="color:var(--red-text);font-weight:800;font-size:11px">CRITICAL</span>'
+      : '<span style="color:#c2410c;font-weight:800;font-size:11px">LOW</span>';
     const vel = r.velocity >= 0.05 ? r.velocity.toFixed(1) + '/day' : (r.velocity > 0 ? r.velocity.toFixed(2) + '/day' : 'no sales');
     const cover = r.daysCover >= 999 ? '—' : (r.daysCover < 1 ? '<1 day cover' : '~' + Math.floor(r.daysCover) + ' days cover');
     let suggestion = '';
     if (r.transferQty > 0 && r.source) {
       suggestion += 'Move <b>' + r.transferQty + '</b> from ' + String(r.source.location.name || '').replace(/</g, '');
-      if (r.poQty > 0) suggestion += ' — remaining shortage <b>' + r.poQty + '</b>';
+      if (r.poQty > 0) suggestion += ' · still short <b>' + r.poQty + '</b>';
     } else if (r.poQty > 0) {
       suggestion += 'Order <b>' + r.poQty + '</b>' + (r.supplier ? ' from ' + String(r.supplier.name || '').replace(/</g, '') : ' (set primary supplier on product)');
     } else {
@@ -23557,12 +23621,29 @@ function renderReplenishBoard() {
     }
     btns.push('<button class="button small" type="button" data-rep-why="' + r.key + '">Why?</button>');
 
-    return `<article class="retail-rep-record" data-rep-row="${retailEsc(r.key)}" data-selected="${sel}">
-      <input type="checkbox" data-rep-check="${retailEsc(r.key)}" ${sel?'checked':''} aria-label="Select ${retailEsc(r.product.name)} at ${retailEsc(r.location.name)}">
-      <div class="retail-rep-title"><strong>${retailEsc(r.product.name)}</strong><span class="retail-muted">${retailEsc(r.location.name)}</span>${sev}<span class="retail-muted">${retailEsc(vel)} — ${retailEsc(cover)}</span></div>
-      <div class="retail-rep-qty"><div>On hand<b>${r.onHand}</b></div><div>Incoming<b>${r.incoming}</b></div><div>Target<b>${r.target}</b></div><div>Shortage<b>${r.gap}</b></div></div>
-      <div class="retail-rep-action"><span>${suggestion}</span><div class="client-actions">${btns.join('')}</div></div>
-    </article>`;
+    return `<div class="insight" data-rep-row="${r.key}" style="margin-bottom:10px;padding:12px 14px${sel ? ';outline:2px solid var(--blue)' : ''}">
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        <input type="checkbox" data-rep-check="${r.key}" ${sel ? 'checked' : ''} style="margin-top:4px;width:18px;height:18px">
+        <div style="flex:1;min-width:0">
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline">
+            <div>
+              <b>${String(r.product.name || '').replace(/</g, '')}</b>
+              <span class="client-meta"> · ${String(r.location.name || '').replace(/</g, '')}</span>
+            </div>
+            ${sev}
+          </div>
+          <div class="client-meta" style="margin-top:4px">
+            On hand <b>${r.onHand}</b>
+            · ${vel}
+            · ${cover}
+            · incoming ${r.incoming}
+            · short <b>${r.gap}</b>
+          </div>
+          <div style="margin-top:6px;font-size:13px">${suggestion}</div>
+          <div class="client-actions" style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap">${btns.join('')}</div>
+        </div>
+      </div>
+    </div>`;
   }).join('');
 
   updateReplenishBulkBar();
@@ -26018,77 +26099,182 @@ function inventoryNetworkSummary() {
   return { totalUnits, byLoc, productCount: tracked.length, locationCount: locs.length };
 }
 
-// Presentation-only register state; never persists or changes financial records.
-let retailCatalogState={db:null,scope:'',key:'',page:0};
-function retailEsc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function retailCatalogModel(products,stockAt,query,filter,sort){
-  const all=products.map(p=>({p,stock:p.track_stock===false?null:Number(stockAt(p))||0}));
-  const status=r=>r.p.track_stock===false?'untracked':r.stock<=0?'out':r.stock<=Number(r.p.low_stock_at||0)?'low':'available';
-  const active=all.filter(r=>r.p.active!==false);
-  const stats={products:all.length,units:active.reduce((n,r)=>n+(r.stock??0),0),low:active.filter(r=>status(r)==='low').length,out:active.filter(r=>status(r)==='out').length};
-  const list=all.filter(r=>{
-    const p=r.p;
-    if(filter==='active'&&p.active===false||filter==='inactive'&&p.active!==false)return false;
-    if(['low','out'].includes(filter)&&(p.active===false||status(r)!==filter))return false;
-    return !query||[p.name,p.sku,p.barcode].some(v=>String(v||'').toLowerCase().includes(query));
-  });
-  const name=(a,b)=>String(a.p.name||'').localeCompare(String(b.p.name||''))||String(a.p.id).localeCompare(String(b.p.id));
-  list.sort((a,b)=>{
-    if(sort==='stock-asc'||sort==='stock-desc'){
-      if(a.stock===null||b.stock===null)return a.stock===b.stock?name(a,b):a.stock===null?1:-1;
-      return (sort==='stock-asc'?a.stock-b.stock:b.stock-a.stock)||name(a,b);
-    }
-    if(sort==='price-asc'||sort==='price-desc')return (sort==='price-asc'?Number(a.p.price||0)-Number(b.p.price||0):Number(b.p.price||0)-Number(a.p.price||0))||name(a,b);
-    return name(a,b);
-  });
-  return {list,stats,status};
-}
 function renderProductsList() {
   ensurePosDb();
   try { migrateProductStockToLocations(); } catch (_) {}
-  const q=(document.getElementById('productSearch')?.value||'').trim().toLowerCase();
-  const filter=document.getElementById('productFilter')?.value||'all';
-  const locationSelect=document.getElementById('productLocationFilter');
-  const locFilter=locationSelect?.value||'all';
-  const sort=document.getElementById('retailCatalogSort')?.value||'name';
-  const currentScope=String(cloud?.user?.id||'local')+':'+String(cloud?.organizationId||'local');
-  const key=JSON.stringify([q,filter,locFilter,sort]);
-  if(retailCatalogState.db!==db||retailCatalogState.scope!==currentScope||retailCatalogState.key!==key)retailCatalogState={db,scope:currentScope,key,page:0};
-  const stockAt=p=>locFilter==='all'?totalProductStock(p.id):locationStockQty(p.id,locFilter);
-  const {list,stats,status}=retailCatalogModel(db.products||[],stockAt,q,filter,sort);
-  const scopeName=locFilter==='all'?'All locations':String((db.locations||[]).find(l=>l.id===locFilter)?.name||'Selected location');
-  const scopeEl=document.getElementById('retailCatalogScope');if(scopeEl)scopeEl.textContent=scopeName;
-  const el=document.getElementById('productList'),countEl=document.getElementById('productCount');
-  if(countEl)countEl.textContent=stats.products+' product'+(stats.products===1?'':'s')+' in the catalog';
-  const summary=document.getElementById('retailCatalogSummary');
-  if(summary){
-    const tiles=[['all','Products',stats.products],['','Units on hand',stats.units],['low','Low stock',stats.low],['out','Out of stock',stats.out]];
-    summary.innerHTML=tiles.map(([f,label,n])=>f?'<button type="button" class="retail-metric'+(f===filter?' selected':'')+'" data-retail-stock-filter="'+f+'" aria-pressed="'+(f===filter)+'"><span>'+label+'</span><strong>'+retailEsc(Number(n).toLocaleString())+'</strong></button>':'<div class="retail-metric"><span>'+label+'</span><strong>'+retailEsc(Number(n).toLocaleString())+'</strong><small>Active tracked products</small></div>').join('');
+  const query = (document.getElementById('productSearch')?.value || '').trim().toLowerCase();
+  const filter = document.getElementById('productFilter')?.value || 'all';
+  const locFilter = document.getElementById('productLocationFilter')?.value || 'all';
+  const stockAt = (p) => locFilter === 'all' ? totalProductStock(p.id) : locationStockQty(p.id, locFilter);
+  let list = db.products.slice();
+  if (filter === 'active') list = list.filter(p => p.active !== false);
+  if (filter === 'inactive') list = list.filter(p => p.active === false);
+  if (filter === 'low') list = list.filter(p => p.track_stock !== false && stockAt(p) > 0 && stockAt(p) <= Number(p.low_stock_at || 0));
+  if (filter === 'out') list = list.filter(p => p.track_stock !== false && stockAt(p) <= 0);
+  if (query) {
+    list = list.filter(p => [p.name, p.sku, p.barcode].some(v => String(v || '').toLowerCase().includes(query)));
   }
-  if(!el)return;
-  const result=document.getElementById('retailCatalogResult');
-  const pager=document.getElementById('retailCatalogPager'),pageSize=40,pages=Math.max(1,Math.ceil(list.length/pageSize));
-  retailCatalogState.page=Math.min(Math.max(0,retailCatalogState.page),pages-1);
-  const start=retailCatalogState.page*pageSize,visible=list.slice(start,start+pageSize);
-  if(result)result.textContent=list.length?'Showing '+(start+1)+'–'+(start+visible.length)+' of '+list.length+' matching products':'0 matching products';
-  if(pager){pager.hidden=list.length<=pageSize;document.getElementById('retailCatalogPageText').textContent='Page '+(retailCatalogState.page+1)+' of '+pages;document.getElementById('retailCatalogPrev').disabled=retailCatalogState.page===0;document.getElementById('retailCatalogNext').disabled=retailCatalogState.page>=pages-1;}
-  if(!db.products.length){el.innerHTML='<div class="retail-empty"><h3>No products yet</h3><p>Add your first product to start selling and tracking stock.</p><button type="button" class="button primary" id="emptyAddProduct">Add product</button></div>';document.getElementById('emptyAddProduct')?.addEventListener('click',()=>openProductModal(null));return;}
-  if(!list.length){el.innerHTML='<div class="retail-empty"><h3>No matching products</h3><p>Try a different search, stock status or location.</p><button type="button" class="button" data-retail-clear-filters>Reset search and status</button></div>';return;}
-  const moveCount=new Map();for(const m of db.stockMovements||[])moveCount.set(m.product_id,(moveCount.get(m.product_id)||0)+1);
-  const todayIso=new Date().toISOString().slice(0,10),soon=new Date(Date.now()+30*86400000).toISOString().slice(0,10);
-  const locs=(db.locations||[]).filter(l=>l.active!==false&&(locFilter==='all'||l.id===locFilter));
-  const cash=n=>retailEsc(formatPosMoney(n));
-  el.innerHTML='<div class="retail-register-head" aria-hidden="true"><span>Product</span><span>Selling price / cost</span><span>Stock</span><span>Expiry / activity</span><span>Actions</span></div><div class="retail-register" role="list">'+visible.map(r=>{
-    const p=r.p,id=retailEsc(p.id),st=status(r),moves=moveCount.get(p.id)||0;
-    const vel=typeof posVelocityAtLocation==='function'?posVelocityAtLocation(p.id,locFilter==='all'?null:locFilter,14):0;
-    const vl=vel>0?(vel>=.05?vel.toFixed(1):vel.toFixed(2))+' sold/day':'No recent sales';
-    const label={out:'Out of stock',low:'Low stock',available:'In stock',untracked:'Not tracked'}[st];
-    const expiry=p.expiry_date?'<span class="'+(p.expiry_date<todayIso?'retail-danger':p.expiry_date<=soon?'retail-caution':'')+'">'+retailEsc(p.expiry_date)+(p.expiry_date<todayIso?' — expired':p.expiry_date<=soon?' — due soon':'')+'</span>':'<span class="retail-muted">No expiry date</span>';
-    const breakdown=r.stock===null||locFilter!=='all'||locs.length<2?'':'<details class="retail-breakdown"><summary>Stock by location</summary>'+locs.map(l=>'<div><span>'+retailEsc(l.name||'Store')+'</span><b>'+retailEsc(locationStockQty(p.id,l.id))+'</b></div>').join('')+'</details>';
-    return '<article class="retail-product-row" role="listitem"><div class="retail-product-name"><strong>'+retailEsc(p.name||'Unnamed product')+'</strong><span class="retail-muted">'+(p.sku?'SKU '+retailEsc(p.sku):p.barcode?'Barcode '+retailEsc(p.barcode):'No SKU')+'</span>'+(p.active===false?'<span class="retail-muted">Inactive</span>':'')+'</div><div class="retail-price"><span class="retail-mobile-label">Selling price</span><strong>'+cash(p.price)+'</strong><span class="retail-muted">Cost '+cash(p.cost||0)+'</span></div><div class="retail-stock"><span class="retail-mobile-label">On hand</span><strong class="retail-stock-value '+(st==='out'?'retail-danger':st==='low'?'retail-caution':'')+'">'+(r.stock===null?'—':retailEsc(r.stock.toLocaleString()))+'</strong><span class="retail-stock-status '+(st==='out'?'retail-danger':st==='low'?'retail-caution':'')+'">'+label+'</span>'+breakdown+'</div><div class="retail-activity">'+expiry+'<span class="retail-muted">'+moves+' movement'+(moves===1?'':'s')+'</span><span class="retail-muted">'+retailEsc(vl)+'</span></div><div class="retail-row-actions"><button class="button small" type="button" data-edit-product="'+id+'">Edit</button><button class="button small" type="button" data-adjust-stock="'+id+'">Adjust</button><button class="button small" type="button" data-stock-history="'+id+'">History</button></div></article>';
-  }).join('')+'</div>';
-}
+  list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 
+  const net = inventoryNetworkSummary();
+  const countEl = document.getElementById('productCount');
+  if (countEl) {
+    countEl.textContent = db.products.length + ' product' + (db.products.length === 1 ? '' : 's') +
+      (net.totalUnits || net.totalUnits === 0
+        ? ' · ' + net.totalUnits + ' unit' + (net.totalUnits === 1 ? '' : 's') + ' across ' + net.locationCount + ' store' + (net.locationCount === 1 ? '' : 's')
+        : '');
+  }
+
+  const el = document.getElementById('productList');
+  if (!el) return;
+  if (!db.products.length) {
+    el.innerHTML = `<div class="empty">
+      <div class="empty-icon">■</div>
+      <h3>No products yet</h3>
+      <p>Add products with prices and stock. They will appear in POS checkout.</p>
+      <div class="empty-actions"><button class="button primary" type="button" id="emptyAddProduct">+ Add product</button></div>
+    </div>`;
+    document.getElementById('emptyAddProduct')?.addEventListener('click', () => openProductModal(null));
+    return;
+  }
+  if (!list.length) {
+    el.innerHTML = `<div class="empty"><div class="empty-icon">⌕</div><h3>No matching products</h3><p>Try a different search or filter.</p></div>`;
+    return;
+  }
+
+  // Network summary strip (main store HQ view)
+  const summaryHtml = net.locationCount > 0
+    ? `<div class="insight" style="margin-bottom:14px;padding:12px 14px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:baseline">
+          <div>
+            <div style="font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em">Total inventory</div>
+            <div style="font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:2px">${net.totalUnits}</div>
+            <div class="client-meta">${net.productCount} tracked product${net.productCount === 1 ? '' : 's'} · ${net.locationCount} location${net.locationCount === 1 ? '' : 's'}</div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;max-width:100%">
+            ${net.byLoc.map(x => {
+              const name = String(x.location.name || 'Store').replace(/</g, '');
+              const def = x.location.is_default ? ' · main' : '';
+              return `<div style="padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--panel);min-width:88px">
+                <div class="client-meta" style="font-weight:700">${name}${def}</div>
+                <div style="font-weight:800;font-variant-numeric:tabular-nums;font-size:16px">${x.units}</div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>
+        <p class="section-sub" style="margin:10px 0 0;font-size:12px">Each product below shows <b>total</b> and a breakdown by store. Filter by location to focus one outlet.</p>
+      </div>`
+    : '';
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const rows = list.map(p => {
+    const stock = locFilter === 'all' ? totalProductStock(p.id) : locationStockQty(p.id, locFilter);
+    const total = totalProductStock(p.id);
+    const low = Number(p.low_stock_at) || 0;
+    const cost = Number(p.cost) || 0;
+    let stockBadge = String(stock);
+    if (p.track_stock !== false) {
+      if (stock <= 0) stockBadge = `<span style="color:var(--red-text)"><b>${stock}</b> · out</span>`;
+      else if (low > 0 && stock <= low) stockBadge = `<span style="color:orange"><b>${stock}</b> · low</span>`;
+      else stockBadge = `<b>${stock}</b>`;
+      if (locFilter === 'all') {
+        stockBadge = `<div><span class="client-meta">Total</span> ${stockBadge}</div>
+          <div class="client-meta" style="margin-top:4px;line-height:1.45">${productLocationBreakdownHtml(p.id)}</div>`;
+      } else {
+        stockBadge += `<div class="client-meta">All stores ${total}</div>
+          <div class="client-meta" style="margin-top:2px;line-height:1.45">${productLocationBreakdownHtml(p.id)}</div>`;
+      }
+    } else stockBadge = '—';
+    let expiryBadge = '—';
+    if (p.expiry_date) {
+      const expired = p.expiry_date < todayIso;
+      const soon = !expired && p.expiry_date <= new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      expiryBadge = expired
+        ? `<span style="color:var(--red-text)">${p.expiry_date} · expired</span>`
+        : soon
+          ? `<span style="color:orange">${p.expiry_date}</span>`
+          : p.expiry_date;
+    }
+    const inactive = p.active === false ? ' <span class="client-meta">(inactive)</span>' : '';
+    const moves = (db.stockMovements || []).filter(m => m.product_id === p.id).length;
+    const locId = locFilter !== 'all' ? locFilter : null;
+    const vel = typeof posVelocityAtLocation === 'function'
+      ? posVelocityAtLocation(p.id, locId, 14)
+      : 0;
+    const velLabel = vel >= 0.05 ? vel.toFixed(1) + '/d' : (vel > 0 ? vel.toFixed(2) + '/d' : '—');
+    return `<tr>
+      <td><b>${p.name}</b>${inactive}${p.sku ? `<div class="client-meta">${p.sku}</div>` : ''}</td>
+      <td>${formatPosMoney(p.price)}<div class="client-meta">Cost ${formatPosMoney(cost)}</div></td>
+      <td>${stockBadge}<div class="client-meta" style="margin-top:4px">${moves} movement${moves === 1 ? '' : 's'} · sold ${velLabel}</div></td>
+      <td>${expiryBadge}</td>
+      <td><div class="client-actions">
+        <button class="button small" type="button" data-edit-product="${p.id}">Edit</button>
+        <button class="button small" type="button" data-adjust-stock="${p.id}">Adjust</button>
+        <button class="button small" type="button" data-stock-history="${p.id}">History</button>
+      </div></td>
+    </tr>`;
+  });
+  const cards = list.map(p => {
+    const stock = locFilter === 'all' ? totalProductStock(p.id) : locationStockQty(p.id, locFilter);
+    const total = totalProductStock(p.id);
+    const low = Number(p.low_stock_at) || 0;
+    const cost = Number(p.cost) || 0;
+    const moves = (db.stockMovements || []).filter(m => m.product_id === p.id).length;
+    const cardLocId = locFilter !== 'all' ? locFilter : null;
+    const cardVel = typeof posVelocityAtLocation === 'function' ? posVelocityAtLocation(p.id, cardLocId, 14) : 0;
+    const cardVelLabel = cardVel >= 0.05 ? cardVel.toFixed(1) + '/d sold' : (cardVel > 0 ? cardVel.toFixed(2) + '/d sold' : 'no recent sales');
+    let stockLabel = '—';
+    let stockCls = '';
+    if (p.track_stock !== false) {
+      if (stock <= 0) { stockLabel = stock + ' · out'; stockCls = 'color:var(--red-text)'; }
+      else if (low > 0 && stock <= low) { stockLabel = stock + ' · low'; stockCls = 'color:orange'; }
+      else { stockLabel = String(stock); }
+    }
+    let expBits = '';
+    if (p.expiry_date) {
+      const expired = p.expiry_date < todayIso;
+      const soon = !expired && p.expiry_date <= new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      expBits = expired
+        ? `<span style="color:var(--red-text)">Exp ${p.expiry_date}</span>`
+        : soon
+          ? `<span style="color:orange">Exp ${p.expiry_date}</span>`
+          : `Exp ${p.expiry_date}`;
+    }
+    const inactive = p.active === false ? ' · inactive' : '';
+    const breakdown = p.track_stock !== false
+      ? `<div style="margin-top:6px;font-size:12px;line-height:1.45">${productLocationBreakdownHtml(p.id)}</div>`
+      : '';
+    return `<div class="mobile-card" role="listitem">
+      <div class="mobile-card-top">
+        <div>
+          <div class="mobile-card-title">${p.name}${inactive}</div>
+          <div class="mobile-card-sub">${p.sku ? p.sku + ' · ' : ''}${formatPosMoney(p.price)} · cost ${formatPosMoney(cost)}</div>
+        </div>
+        <div style="text-align:right;font-weight:800;font-variant-numeric:tabular-nums;${stockCls}">
+          <div class="client-meta" style="font-weight:600">Total</div>
+          ${stockLabel}
+        </div>
+      </div>
+      ${breakdown}
+      <div class="mobile-card-meta">
+        <span>${moves} movement${moves === 1 ? '' : 's'}${locFilter !== 'all' && total !== stock ? ' · all stores ' + total : ''}</span>
+        <span>${cardVelLabel}</span>
+        ${expBits ? `<span>${expBits}</span>` : ''}
+      </div>
+      <div class="mobile-card-actions">
+        <button class="button small" type="button" data-edit-product="${p.id}">Edit</button>
+        <button class="button small" type="button" data-adjust-stock="${p.id}">Adjust</button>
+        <button class="button small" type="button" data-stock-history="${p.id}">History</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = summaryHtml + `<table class="table desktop-table">
+    <thead><tr><th>Product</th><th>Price / cost</th><th>Stock by store</th><th>Expiry</th><th>Actions</th></tr></thead>
+    <tbody>${rows.join('')}</tbody>
+  </table>
+  <div class="mobile-list" role="list">${cards}</div>`;
+}
 
 function openStockHistory(productId) {
   ensurePosDb();
@@ -26200,19 +26386,19 @@ function renderPosProductGrid() {
   const el = document.getElementById('posProductGrid');
   if (!el) return;
   if (!list.length) {
-    el.innerHTML = `<div class="empty"><h3>${q?'No matching products':'No active products'}</h3><p>${q?'Try a different name, SKU or barcode.':'Add products first, then sell them here.'}</p>
+    el.innerHTML = `<div class="empty"><h3>No products</h3><p>Add products first, then sell them here.</p>
       <button class="button primary" type="button" onclick="switchTo('products')">Go to Products</button></div>`;
     return;
   }
-  el.innerHTML = (loc ? `<p class="section-sub" style="margin:0 0 8px">Selling from <b>${retailEsc(loc.name)}</b></p>` : '') +
-    `<div class="retail-embedded-grid">` +
+  el.innerHTML = (loc ? `<p class="section-sub" style="margin:0 0 8px">Selling from <b>${loc.name}</b></p>` : '') +
+    `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px">` +
     list.map(p => {
       const stock = loc ? locationStockQty(p.id, loc.id) : Number(p.stock_qty) || 0;
       const out = p.track_stock !== false && stock <= 0;
-      return `<button type="button" class="button retail-embedded-product" data-pos-add="${retailEsc(p.id)}" ${out ? 'disabled' : ''}>
-        <div style="font-weight:600;font-size:13px">${retailEsc(p.name)}</div>
+      return `<button type="button" class="button" data-pos-add="${p.id}" style="text-align:left;height:auto;padding:12px;opacity:${out ? 0.5 : 1}" ${out ? 'disabled' : ''}>
+        <div style="font-weight:600;font-size:13px">${p.name}</div>
         <div style="font-size:15px;margin-top:4px">${formatPosMoney(p.price)}</div>
-        <div class="client-meta">${p.track_stock===false?'Stock not tracked':out?'Out of stock here':stock+' on hand'}</div>
+        <div class="client-meta">${out ? 'Out of stock here' : 'Here ' + stock}</div>
       </button>`;
     }).join('') + `</div>`;
 }
@@ -45250,13 +45436,6 @@ document.getElementById('stockCountLines')?.addEventListener('change', (e) => {
   onStockCountQtyInput(inp.getAttribute('data-count-qty'), inp.value);
 });
 document.getElementById('productSearch')?.addEventListener('input', () => renderProductsList());
-document.getElementById('retailCatalogSort')?.addEventListener('change',()=>renderProductsList());
-document.getElementById('retailCatalogSummary')?.addEventListener('click',e=>{const b=e.target.closest('[data-retail-stock-filter]');if(!b)return;const filter=document.getElementById('productFilter');if(filter){filter.value=b.dataset.retailStockFilter;renderProductsList();}});
-document.getElementById('productList')?.addEventListener('click',e=>{if(!e.target.closest('[data-retail-clear-filters]'))return;document.getElementById('productSearch').value='';document.getElementById('productFilter').value='all';renderProductsList();});
-document.getElementById('retailCatalogPrev')?.addEventListener('click',()=>{retailCatalogState.page--;renderProductsList();document.getElementById('retailCatalogResult')?.scrollIntoView({block:'nearest'});});
-document.getElementById('retailCatalogNext')?.addEventListener('click',()=>{retailCatalogState.page++;renderProductsList();document.getElementById('retailCatalogResult')?.scrollIntoView({block:'nearest'});});
-document.getElementById('posViewOrder')?.addEventListener('click',()=>document.getElementById('posCartPanel')?.scrollIntoView({block:'start'}));
-
 document.getElementById('productFilter')?.addEventListener('change', () => renderProductsList());
 document.getElementById('productLocationFilter')?.addEventListener('change', () => renderProductsList());
 document.getElementById('btnManageLocations')?.addEventListener('click', openLocationsModal);
@@ -45265,11 +45444,9 @@ document.getElementById('btnPlanManageLocations')?.addEventListener('click', () 
 });
 
 document.getElementById('btnPushAllStock')?.addEventListener('click', () => {
-  if(!confirm('Push this workspace’s stock balances to the cloud? Only continue after reconciling stock on this device.'))return;
   pushAllStoreStockToCloud().catch(e => toast(e.message || 'Push failed'));
 });
 document.getElementById('btnPullAllStock')?.addEventListener('click', () => {
-  if(!confirm('Pull cloud stock balances? This replaces local stock balances for synced products.'))return;
   const btn = document.getElementById('btnPullAllStock');
   if (btn) { btn.disabled = true; btn.textContent = 'Pulling…'; }
   (async () => {
@@ -45291,7 +45468,6 @@ document.getElementById('btnPullAllStock')?.addEventListener('click', () => {
 });
 
 document.getElementById('btnRebuildFromMovements')?.addEventListener('click', () => {
-  if(!confirm('Rebuild inventory balances from the recorded stock movements? Review reconciliation before continuing.'))return;
   try {
     const r = rebuildStockBalancesFromMovements({ pruneKeys: true });
     try { repairStockIntegrity(); } catch (_) {}
@@ -45376,7 +45552,7 @@ document.getElementById('replenishList')?.addEventListener('change', (e) => {
   else _replenishSelected.delete(key);
   updateReplenishBulkBar();
   const row = document.querySelector('[data-rep-row="' + key + '"]');
-  if (row) row.dataset.selected=String(cb.checked);
+  if (row) row.style.outline = cb.checked ? '2px solid var(--blue)' : '';
 });
 document.getElementById('replenishBulkClear')?.addEventListener('click', () => {
   _replenishSelected.clear();
@@ -49398,106 +49574,6 @@ html[data-id-brand-surface] #admin .searchable-select-wrap:has(>select[data-ad-r
 html[data-id-brand-surface] #books .searchable-select-wrap:has(>select[data-pay-from]){min-width:140px;max-width:260px}
 @media(max-width:640px){html[data-id-brand-surface] #books .searchable-select-wrap:has(>select[data-pay-from]){max-width:none;min-width:0}html[data-id-brand-surface] .searchable-select-wrap>.searchable-select-input{font-size:16px!important}}
 
-</style>
-<style id="id-retail-v6">/* InvoiceDey retail register — scoped to Inventory and embedded POS; all source of truth stays unchanged. */
-#inventory{--retail-ink:#172a45;--retail-muted:#43556a;--retail-line:#c7d3e0;--retail-blue:#245da8;--retail-soft:#edf3f9;--retail-red:#a52334;--retail-caution:#60478a}
-#inventory .retail-header{padding:4px 0 12px;margin-bottom:4px;background:none;border:none;box-shadow:none}
-#inventory .dash-title{margin:0;font-size:clamp(28px,3vw,42px)}
-#inventory .dash-sub{max-width:62ch;color:var(--retail-muted)}
-#inventory #inventoryTabs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;overscroll-behavior-inline:contain;padding:4px 2px 10px;margin:0 0 14px}
-#inventory #inventoryTabs .inv-tab{flex:0 0 auto;white-space:nowrap;min-height:44px;border-radius:7px;padding:10px 15px;color:var(--retail-ink);background:transparent;border:1px solid transparent}
-#inventory #inventoryTabs .inv-tab.primary{background:var(--retail-soft);border-color:#a9bdd2;color:var(--retail-ink);font-weight:700}
-#inventory .inv-panel{min-width:0}
-#inventory .inv-panel[hidden],#inventory [hidden]{display:none!important}
-#inventory .inv-panel>.section-head{margin:0 0 16px;gap:14px;align-items:flex-end}
-#inventory .inv-panel>.section-head h2{font-size:24px}
-#inventory .retail-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0}
-#inventory .retail-advanced{position:relative;max-width:100%;color:var(--retail-ink)}
-#inventory .retail-advanced summary{cursor:pointer;min-height:40px;display:flex;align-items:center;padding:8px 12px;border:1px solid var(--retail-line);border-radius:8px;background:var(--panel);font-weight:600;list-style:none}
-#inventory .retail-advanced summary::after{content:'⌄';margin-left:12px}
-#inventory .retail-advanced[open] .retail-advanced-menu{display:grid;gap:8px;position:absolute;right:0;top:calc(100% + 6px);z-index:10;width:min(315px,calc(100vw - 32px));background:var(--panel);border:1px solid var(--retail-line);padding:14px;border-radius:12px;box-shadow:0 8px 24px #172a451a}
-#inventory .retail-advanced-menu p{font-size:13px;line-height:1.4;margin:0;color:var(--retail-muted)}
-#inventory .retail-advanced-menu button{white-space:normal!important;text-align:left}
-#inventory .retail-summary-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 8px;color:var(--retail-muted);font-size:13px}
-#inventory .retail-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:18px}
-#inventory .retail-metric{background:var(--panel,#fff);border:1px solid var(--retail-line);border-radius:10px;padding:14px;text-align:left;display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--retail-ink);font:inherit;line-height:1.3}
-#inventory button.retail-metric{cursor:pointer}
-#inventory .retail-metric.selected{background:var(--retail-soft);border-color:#6488b0}
-#inventory .retail-metric>span{font-size:13px;font-weight:600;color:var(--retail-muted)}
-#inventory .retail-metric strong{font-size:clamp(22px,2.7vw,32px);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#inventory .retail-metric small{font-size:12px;color:var(--retail-muted)}
-#inventory .retail-filterbar{display:grid!important;grid-template-columns:minmax(160px,2fr) repeat(3,minmax(120px,1fr));align-items:end!important;gap:10px!important;padding:14px;background:var(--panel);border:1px solid var(--retail-line);border-radius:10px;margin:0 0 10px}
-#inventory .retail-field{min-width:0;display:grid;gap:5px}
-#inventory .retail-field label{font-size:13px;color:var(--retail-muted);font-weight:600}
-#inventory .retail-field :is(input,select){width:100%;min-width:0!important;max-width:100%;min-height:44px;border:1px solid #8496ac!important;border-radius:7px!important;font:inherit;background:var(--panel);color:var(--retail-ink);padding:9px 10px}
-#inventory .retail-register-head,#inventory .retail-product-row{display:grid;grid-template-columns:minmax(130px,1.45fr) minmax(100px,.9fr) minmax(104px,1fr) minmax(105px,.95fr) minmax(112px,.85fr);gap:16px;padding:14px 16px;align-items:start}
-#inventory .retail-register-head{color:var(--retail-muted);font-weight:600;font-size:12px;background:var(--retail-soft);border-radius:8px 8px 0 0}
-#inventory .retail-register{background:var(--panel);border:1px solid var(--retail-line);border-top:0;border-radius:0 0 10px 10px;overflow:hidden}
-#inventory .retail-product-row{border-bottom:1px solid var(--retail-line);font-size:13px}
-#inventory .retail-product-row:last-child{border-bottom:0}
-#inventory .retail-product-row>div{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;overflow-wrap:anywhere}
-#inventory .retail-product-name strong{font-size:15px;color:var(--retail-ink)}
-#inventory .retail-muted{color:var(--retail-muted)}
-#inventory .retail-stock-value{font-size:20px;line-height:1.15;font-variant-numeric:tabular-nums}
-#inventory .retail-danger{color:var(--retail-red)}
-#inventory .retail-caution{color:var(--retail-caution)}
-#inventory .retail-stock-status{font-size:12px;font-weight:600}
-#inventory .retail-breakdown{font-size:12px;color:var(--retail-muted);width:100%;padding-top:4px}
-#inventory .retail-breakdown summary{cursor:pointer}
-#inventory .retail-breakdown div{display:flex;justify-content:space-between;gap:6px;padding:4px 0}
-#inventory .retail-row-actions{flex-direction:row!important;flex-wrap:wrap;gap:5px!important}
-#inventory .retail-row-actions button{min-height:36px;padding:6px 9px;border-radius:6px}
-#inventory .retail-mobile-label{display:none}
-#inventory .retail-empty{padding:38px 16px;text-align:center;border:1px solid var(--retail-line);border-radius:10px;background:var(--panel)}
-#inventory .retail-empty h3{margin:0 0 6px;font-size:18px}
-#inventory .retail-empty p{color:var(--retail-muted);margin:0 0 14px}
-#inventory .retail-pager{display:flex;justify-content:flex-end;align-items:center;gap:12px;margin:12px 0;color:var(--retail-muted);font-size:13px}
-#inventory #invPanelToday .retail-filterbar{grid-template-columns:minmax(150px,2fr) minmax(120px,1fr) minmax(120px,1fr)}
-#inventory #replenishChips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
-#inventory #replenishChips .button.primary{background:var(--retail-soft)!important;color:var(--retail-ink)!important;border-color:#a9bdd2!important}
-#inventory #replenishSummary{padding:0!important;border:0!important;box-shadow:none!important;background:none!important}
-#inventory .retail-replenish-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-#inventory .retail-rep-record{background:var(--panel);border:1px solid var(--retail-line);border-radius:10px;padding:14px;display:grid;grid-template-columns:auto minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start;margin:8px 0}
-#inventory .retail-rep-record[data-selected="true"]{border-color:var(--retail-blue);background:var(--retail-soft)}
-#inventory .retail-rep-record input{margin:3px 0;width:20px;height:20px;accent-color:var(--retail-blue)}
-#inventory .retail-rep-title{display:grid;gap:5px;overflow-wrap:anywhere}
-#inventory .retail-rep-title strong{font-size:16px}
-#inventory .retail-rep-qty{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-#inventory .retail-rep-qty div{display:grid;gap:2px;font-size:12px;color:var(--retail-muted)}
-#inventory .retail-rep-qty b{font-size:18px;color:var(--retail-ink);font-variant-numeric:tabular-nums}
-#inventory .retail-rep-action{display:grid;gap:8px;font-size:13px;overflow-wrap:anywhere}
-#inventory .retail-rep-action .client-actions{display:flex;flex-wrap:wrap;gap:6px}
-#inventory :is(#invPanelBuy,#invPanelMove) .retail-filterbar{grid-template-columns:minmax(160px,2fr) minmax(130px,1fr)}
-#inventory :is(#transferNeedsAttention,#purchaseOverview) button{min-height:40px;background:var(--panel)!important;border-color:var(--retail-line)!important;color:var(--retail-ink)!important}
-#inventory :is(#transferList,#purchaseList,#supplierList) .table{border:1px solid var(--retail-line);border-radius:10px;background:var(--panel)}
-#inventory :is(#transferList,#purchaseList,#supplierList) .table th{background:var(--retail-soft);color:var(--retail-muted);text-transform:none;letter-spacing:0}
-#inventory :is(#transferList,#purchaseList,#supplierList) .mobile-card{border:1px solid var(--retail-line);border-radius:10px;box-shadow:none}
-#inventory :is(#inventoryNeedsAttention,#inventoryReplenish,#inventoryGlRecon){border:1px solid var(--retail-line)!important;border-radius:10px!important;box-shadow:none!important}
-#inventory :is(button,select,input,summary):focus-visible,#pos :is(button,input,select):focus-visible{outline:2px solid var(--retail-blue,#245da8)!important;outline-offset:2px}
-#inventory .retail-stock-count{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-#inventory .retail-stock-count .insight{padding:20px;margin:0!important}
-#inventory .retail-stock-count h3{font-size:19px!important}
-#inventory .retail-stock-count p{line-height:1.6}
-@media(max-width:1160px){#inventory .retail-register-head{display:none}#inventory .retail-register{border-top:1px solid var(--retail-line);border-radius:10px}#inventory .retail-product-row{grid-template-columns:minmax(132px,1.4fr) minmax(110px,1fr) minmax(110px,1fr);gap:12px}#inventory .retail-mobile-label{display:block;font-size:11px;color:var(--retail-muted)}#inventory .retail-row-actions{grid-column:2/4}#inventory .retail-filterbar{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){#inventory .retail-metrics,#inventory .retail-replenish-summary{grid-template-columns:repeat(2,minmax(0,1fr))}#inventory .retail-rep-record{grid-template-columns:auto minmax(0,1fr);gap:10px}#inventory .retail-rep-qty,#inventory .retail-rep-action{grid-column:2}#inventory #invPanelToday .retail-filterbar{grid-template-columns:repeat(2,minmax(0,1fr))}#inventory .retail-filterbar .retail-field:first-child{grid-column:1/-1}#inventory .retail-register{display:grid;gap:9px;border:0;background:transparent}#inventory .retail-product-row{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px;background:var(--panel);border:1px solid var(--retail-line)!important;border-radius:10px;gap:12px}#inventory .retail-product-name,#inventory .retail-activity,#inventory .retail-row-actions{grid-column:1/-1}#inventory .retail-activity{flex-direction:row!important;flex-wrap:wrap;gap:8px!important}#inventory .retail-row-actions button{min-height:44px;flex:1}#inventory .retail-stock-count{grid-template-columns:1fr}#inventory .retail-tools .button,#inventory .retail-advanced summary{min-height:44px}#inventory .retail-advanced[open] .retail-advanced-menu{position:static;width:100%;box-shadow:none;margin-top:8px}#inventory .retail-pager{justify-content:space-between}#inventory #replenishBulkBar{bottom:calc(74px + env(safe-area-inset-bottom,0px))!important}}
-@media(max-width:360px){#inventory .retail-filterbar,#inventory #invPanelToday .retail-filterbar,#inventory :is(#invPanelBuy,#invPanelMove) .retail-filterbar{grid-template-columns:minmax(0,1fr)}#inventory .retail-metric{padding:10px}#inventory .retail-product-row{padding:12px}}
-#pos #posLayout{grid-template-columns:minmax(0,1fr) minmax(310px,390px)!important;align-items:start}
-#pos .retail-embedded-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-#pos .retail-embedded-product{display:grid;align-content:start;justify-items:start;text-align:left;gap:8px;min-height:120px;white-space:normal;height:auto;overflow-wrap:anywhere;padding:14px}
-#pos .retail-embedded-product strong{font-size:16px}
-#pos #posCartPanel{padding:20px;border:1px solid #c7d3e0;border-radius:12px;box-shadow:none}
-#pos .retail-embedded-order{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
-#pos #posViewOrder{display:none}
-#pos #posTotal{font-size:26px;font-variant-numeric:tabular-nums}
-#pos #posCartLines button{min-width:38px;min-height:38px}
-@media(max-width:900px){#pos #posLayout{grid-template-columns:minmax(0,1fr)!important}#pos #posCartPanel{position:static!important;scroll-margin-top:22px}#pos #posViewOrder{display:inline-flex;min-height:44px}#pos .retail-embedded-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#pos #posCartLines button{min-width:44px;min-height:44px}}
-@media(prefers-reduced-motion:reduce){#inventory *,#pos *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-/* Strong control outlines; light lines in registers are only row dividers. */
-#inventory{--retail-control:#6d829b}
-#inventory button.retail-metric,#inventory .retail-advanced summary,#inventory .retail-field :is(input,select){border-color:var(--retail-control)!important}
-#inventory #inventoryTabs .inv-tab.primary{border-color:var(--retail-control)}
-html[data-theme="dark"] #inventory{--retail-ink:#edf3fa;--retail-muted:#bccbdb;--retail-line:#47596f;--retail-control:#7e91a7;--retail-blue:#9cbdff;--retail-soft:#243952;--retail-red:#ffb4b8;--retail-caution:#d8c5ff}
-html[data-theme="dark"] #pos :is(button,input,select):focus-visible{outline-color:#9cbdff!important}
 </style>
 </body>
 </html>
