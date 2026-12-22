@@ -9293,11 +9293,11 @@ function goToSignup(opts) {
     const current = new URLSearchParams(window.location.search);
     const source = (opts && opts.source) || 'account_chip';
     current.set('source', source);
-    const url = new URL('signup.html', window.location.href);
+    const url = new URL('/signup.html', window.location.href);
     current.forEach((value, key) => url.searchParams.set(key, value));
     window.location.assign(url.toString());
   } catch (err) {
-    window.location.href = 'signup.html';
+    window.location.href = '/signup.html';
   }
 }
 /* ==== Supabase client + account state ==== */
@@ -10229,10 +10229,10 @@ function withAttribution(url) {
 function referralLink(code = cloud?.referralCode || localStorage.getItem('invoicedey-my-referral-code') || '') {
   if (window.InvoiceDeyBrand?.acquisition) return window.InvoiceDeyBrand.acquisition({ref:String(code||'').trim().toUpperCase(),utm_source:'referral',utm_medium:'referral_link'});
   // Prefer signup page so referred users land on account creation
-  const base = new URL('signup.html', window.location.origin + window.location.pathname.replace(/[^/]*$/, ''));
+  const base = new URL('/signup.html', window.location.origin);
   // Fallback if path resolution is odd
   try {
-    const u = new URL('signup.html', window.location.href);
+    const u = new URL('/signup.html', window.location.href);
     if (code) u.searchParams.set('ref', String(code).trim().toUpperCase());
     u.searchParams.set('mode','register');
     u.searchParams.set('utm_source', 'referral');
@@ -13303,7 +13303,7 @@ function switchTo(v) {
   if (v === 'practice') {
     if (!cloud.user || !cloud.organizationId) { toast('Sign in and select a business workspace first'); return; }
     // Practice independently verifies the session and active membership; ERP hydration is not required.
-    location.href = 'practice.html?org=' + encodeURIComponent(cloud.organizationId); return;
+    location.href = '/practice.html?org=' + encodeURIComponent(cloud.organizationId); return;
   }
   try { applyRoleGates(); } catch (_) {}
   if (document.querySelector('.view.active')?.id !== v) { const main = document.querySelector('.app > .main'); if(main) main.scrollTop = 0; }
@@ -45997,7 +45997,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
       try { menu && menu.classList.remove('show'); } catch (_) {}
       try { await doLogout({}); } catch (err) {
         console.warn('early logout', err);
-        try { window.location.href = 'signup.html'; } catch (_) {}
+        try { window.location.href = '/signup.html'; } catch (_) {}
       }
     });
   }
@@ -46010,7 +46010,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
       try { closeMoreSheet(); } catch (_) {}
       try { await doLogout({}); } catch (err) {
         console.warn('more logout', err);
-        try { window.location.href = 'signup.html'; } catch (_) {}
+        try { window.location.href = '/signup.html'; } catch (_) {}
       }
     });
   }
@@ -46020,7 +46020,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
   if (!client) {
     // Still allow opening sign-in from the chip
     card.onclick = () => {
-      try { goToSignup(); } catch (_) { window.location.href = 'signup.html'; }
+      try { goToSignup(); } catch (_) { window.location.href = '/signup.html'; }
     };
     return;
   }
@@ -46065,7 +46065,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
   card.onclick = () => {
     // Signed out: go straight to magic-link page (clearing site data always needs this)
     if (!cloud.user) {
-      try { goToSignup(); } catch (_) { window.location.href = 'signup.html'; }
+      try { goToSignup(); } catch (_) { window.location.href = '/signup.html'; }
       return;
     }
     const open = !menu.classList.contains('show');
@@ -46085,14 +46085,14 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
       try { await doLogout({ client }); } catch (err) {
         console.warn('logout', err);
         try { toast('Logged out (local).'); } catch (_) {}
-        try { window.location.href = 'signup.html'; } catch (_) {}
+        try { window.location.href = '/signup.html'; } catch (_) {}
       }
       return;
     }
     if (e.target.closest('#accountSignInBtn')) {
       e.stopPropagation();
       closeMenu();
-      try { goToSignup(); } catch (_) { window.location.href = 'signup.html'; }
+      try { goToSignup(); } catch (_) { window.location.href = '/signup.html'; }
       return;
     }
     if (e.target.closest('#accountManageAppsBtn')) {
@@ -46225,7 +46225,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
       closeMenu();
       try { await doLogout({ client }); } catch (err) {
         console.warn('logout click', err);
-        try { window.location.href = 'signup.html'; } catch (_) {}
+        try { window.location.href = '/signup.html'; } catch (_) {}
       }
     };
   }
@@ -46296,11 +46296,11 @@ async function doLogout(opts) {
 
   // Hard navigate so no stale in-memory cloud/db remains
   try {
-    const url = new URL('signup.html', window.location.href);
+    const url = new URL('/signup.html', window.location.href);
     url.searchParams.set('source', 'logout');
     window.location.assign(url.toString());
   } catch (_) {
-    window.location.href = 'signup.html';
+    window.location.href = '/signup.html';
   }
 }
 
