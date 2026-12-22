@@ -477,37 +477,34 @@ html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29p
 </div>
 
 <div id="app">
-  <header class="topbar">
-    <div class="title id-pos-brand"><span class="id-wordmark" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span><span class="id-pos-label">POS checkout</span></div>
-    <span class="meta" id="locationLabel" title="Selling location">—</span>
-    <span class="offline" id="offlineBadge">Offline</span>
-    <span class="pending" id="pendingBadge" title="Sales waiting to sync">0 pending</span>
-    <span class="meta" id="orgLabel">—</span>
-    <button class="btn sm ghost" type="button" id="btnSync" title="Sync now">Sync</button>
-    <button class="btn sm ghost" type="button" id="btnBackApp" title="Back office">App</button>
-    <select class="btn sm" id="receiptWidth" title="Receipt paper width" style="max-width:88px;padding:4px 6px;font-weight:600">
+  <header class="topbar retail-pos-topbar">
+    <div class="pos-brand-context"><div class="title id-pos-brand"><span class="id-wordmark" role="img" aria-label="InvoiceDey">invoice<span class="id-wordmark-ending">dey</span></span><span class="id-pos-label">POS checkout</span></div><span id="orgLabel" class="meta" aria-label="Business workspace">—</span></div>
+    <div class="pos-context"><div class="pos-location"><span class="pos-context-label">Selling location</span><span class="meta" id="locationLabel" title="Selling location">—</span></div><div class="pos-sync-status"><span class="offline" id="offlineBadge">Offline</span><span class="pending" id="pendingBadge" title="Sales waiting to sync">0 pending</span></div></div>
+    <div class="pos-toolbar-actions"><button class="btn sm ghost" type="button" id="btnSync" title="Sync now">Refresh stock</button><button class="btn sm" type="button" id="btnReturn" title="Return against a POS receipt">Sales return</button><button class="btn sm ghost" type="button" id="btnBackApp" title="Back office">Back office</button>
+    <details class="pos-settings"><summary>Receipt settings</summary><div class="pos-settings-menu"><label for="receiptWidth">Paper width</label><select class="btn sm" id="receiptWidth" title="Receipt paper width" style="max-width:88px;padding:4px 6px;font-weight:600">
       <option value="80">80mm</option>
       <option value="58">58mm</option>
-    </select>
-    <label class="btn sm" id="autoPrintLabel" title="Print receipt automatically after each sale" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;max-width:none">
+    </select><label class="btn sm" id="autoPrintLabel" title="Print receipt automatically after each sale" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;max-width:none">
       <input type="checkbox" id="autoPrint" style="margin:0;accent-color:var(--blue)">
       Auto-print
-    </label>
-    <button class="btn sm" type="button" id="btnClear">Clear</button>
-    <button class="btn sm" type="button" id="btnReturn" title="Return against a POS receipt">Return</button>
+    </label></div></details></div>
   </header>
 
   <div class="layout">
-    <section class="products-pane">
-      <input class="search" id="search" type="search" placeholder="Scan barcode or search…" autocomplete="off" enterkeyhint="done">
+    <section class="products-pane" aria-labelledby="posCatalogTitle">
+      <div class="pos-pane-head"><div><h1 id="posCatalogTitle">Choose products</h1><p>Scan a barcode or select items to add to the order.</p></div></div>
+      <div class="pos-search-controls"><div><label for="search">Search or scan</label><input class="search" id="search" type="search" placeholder="Name, SKU or barcode" autocomplete="off" enterkeyhint="done"></div><div><label for="posAvailability">Availability</label><select id="posAvailability"><option value="all">All active products</option><option value="available">Available to add</option></select></div></div>
+      <p id="posResults" class="pos-results" role="status"></p>
       <div class="grid" id="productGrid"></div>
+      <div class="pos-pager" id="posPager" hidden><button class="btn sm" type="button" id="posPrev">Previous</button><span id="posPageText"></span><button class="btn sm" type="button" id="posNext">Next</button></div>
     </section>
 
     <aside class="cart-panel" id="cartPanel">
-      <div class="cart-handle" id="cartHandle" role="button" tabindex="0" aria-expanded="false" aria-controls="cartLines">
-        <span id="cartHandleLabel">Cart · 0 items</span>
-        <span id="cartHandleTotal">—</span>
-      </div>
+      <button type="button" class="cart-handle" id="cartHandle" aria-expanded="false" aria-controls="cartLines">
+        <span><span id="cartHandleLabel">Current order (0 items)</span><small id="posCartHandleHint">Review order</small></span>
+        <span class="pos-handle-total"><span id="cartHandleTotal">—</span><span aria-hidden="true">⌃</span></span>
+      </button>
+      <div class="pos-cart-heading"><div><h2>Current order</h2><span id="posOrderCount">0 items</span></div><button class="btn sm" type="button" id="btnClear">Clear</button></div>
       <div class="cart-body">
         <div id="cartLines"></div>
       </div>
@@ -516,7 +513,7 @@ html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29p
           <div><span style="color:var(--muted)">Subtotal</span><span id="subtotal">—</span></div>
           <div class="grand"><span>Total</span><span id="total">—</span></div>
         </div>
-        <div class="pay-row">
+        <p class="pos-payment-label">Payment method</p><div class="pay-row">
           <button class="btn primary lg" type="button" id="payCash" disabled>Cash</button>
           <button class="btn lg" type="button" id="payTransfer" disabled>Transfer</button>
           <button class="btn lg" type="button" id="payOther" disabled>Other</button>
@@ -1788,7 +1785,7 @@ function updateLocationLabel() {
   const locked = String(db.myOrgRole || '').toLowerCase() === 'member' && db.memberDefaultLocationId;
   if (!locked && locs.length > 1) {
     // Owner/manager can switch selling store
-    el.innerHTML = '<select id="posLocSwitch" style="font:inherit;border:1px solid var(--line);border-radius:8px;padding:2px 6px;max-width:160px;background:var(--panel)">' +
+    el.innerHTML = '<select id="posLocSwitch" aria-label="Selling location" style="font:inherit;border:1px solid var(--line);border-radius:8px;padding:2px 6px;max-width:160px;background:var(--panel)">' +
       locs.map(l =>
         '<option value="' + l.id + '"' + (loc && l.id === loc.id ? ' selected' : '') + '>' +
         String(l.name || 'Store').replace(/</g, '') + (l.is_default ? ' · main' : '') + '</option>'
@@ -1867,7 +1864,7 @@ function focusSearchBox(opts) {
     return m && m.classList.contains('show');
   });
   if (modalOpen) return;
-  if (clear) el.value = '';
+  if (clear&&el.value){el.value='';renderProducts();}
   try {
     el.focus({ preventScroll: true });
     if (typeof el.select === 'function' && el.value) el.select();
@@ -2025,40 +2022,38 @@ function cartTotal() {
   return db.posCart.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
 }
 
+let retailPosPage=0,retailPosKey='',retailPosDb=null;
+function retailPosModel(products,cart,stockAt,query,availability){
+  const cartQty=new Map();for(const line of cart||[])cartQty.set(line.product_id,(cartQty.get(line.product_id)||0)+Number(line.qty||0));
+  const all=products.filter(p=>p.active!==false).map(p=>{
+    const stock=p.track_stock===false?null:Number(stockAt(p))||0,qty=cartQty.get(p.id)||0;
+    return {p,stock,qty,out:stock!==null&&stock<=0,full:stock!==null&&stock>0&&qty>=stock};
+  });
+  const list=all.filter(r=>(availability!=='available'||!r.out&&!r.full)&&(!query||[r.p.name,r.p.sku,r.p.barcode].some(v=>String(v||'').toLowerCase().includes(query))));
+  list.sort((a,b)=>String(a.p.name||'').localeCompare(String(b.p.name||''))||String(a.p.id).localeCompare(String(b.p.id)));
+  return {all,list};
+}
 function renderProducts() {
   try { migrateProductStockToLocations(); } catch (_) {}
-  const q = (document.getElementById('search').value || '').trim().toLowerCase();
-  let list = db.products.filter(p => p.active !== false);
-  if (q) list = list.filter(p => [p.name, p.sku, p.barcode].some(v => String(v || '').toLowerCase().includes(q)));
-  list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-  const grid = document.getElementById('productGrid');
-  if (!list.length) {
-    grid.innerHTML = `<div class="empty" style="grid-column:1/-1">
-      <h3>No products</h3>
-      <p>Add products in the main app (Products), then come back here to sell.</p>
-      <button class="btn primary" type="button" id="emptyGoApp">Open Products</button>
-    </div>`;
-    document.getElementById('emptyGoApp')?.addEventListener('click', () => location.href = 'app.html');
-    return;
-  }
-  const loc = getActiveLocation();
-  const locName = loc ? String(loc.name || 'Store') : 'All';
-  grid.innerHTML = list.map(p => {
-    const stock = loc ? locationStockQty(p.id, loc.id) : Number(p.stock_qty) || 0;
-    const total = Number(p.stock_qty) || 0;
-    const out = p.track_stock !== false && stock <= 0;
-    const stockLine = p.track_stock === false
-      ? 'Not tracked'
-      : (out
-        ? 'Out · ' + escapeHtml(locName)
-        : escapeHtml(locName) + ' ' + stock + (total !== stock ? ' · all ' + total : ''));
-    return `<button type="button" class="product-card${out ? ' out' : ''}" data-add="${p.id}" ${out ? 'disabled' : ''}>
-      <div class="name">${escapeHtml(p.name)}</div>
-      <div class="price">${money(p.price)}</div>
-      <div class="stock">${stockLine}</div>
-    </button>`;
+  const q=(document.getElementById('search').value||'').trim().toLowerCase();
+  const availability=document.getElementById('posAvailability')?.value||'all';
+  const loc=getActiveLocation(),key=JSON.stringify([q,availability,loc?.id||'']);
+  if(retailPosDb!==db||retailPosKey!==key){retailPosPage=0;retailPosDb=db;retailPosKey=key;}
+  const {all,list}=retailPosModel(db.products,db.posCart,p=>loc?locationStockQty(p.id,loc.id):Number(p.stock_qty)||0,q,availability);
+  const pageSize=48,pages=Math.max(1,Math.ceil(list.length/pageSize));retailPosPage=Math.min(Math.max(retailPosPage,0),pages-1);
+  const start=retailPosPage*pageSize,shown=list.slice(start,start+pageSize);
+  const result=document.getElementById('posResults');if(result)result.textContent=list.length?'Showing '+(start+1)+'–'+(start+shown.length)+' of '+list.length+' products':'0 matching products';
+  const pager=document.getElementById('posPager');if(pager){pager.hidden=list.length<=pageSize;document.getElementById('posPageText').textContent='Page '+(retailPosPage+1)+' of '+pages;document.getElementById('posPrev').disabled=retailPosPage===0;document.getElementById('posNext').disabled=retailPosPage>=pages-1;}
+  const grid=document.getElementById('productGrid');
+  if(!all.length){grid.innerHTML='<div class="empty"><h3>No active products</h3><p>Add or activate products in Inventory before selling.</p><button class="btn" type="button" id="emptyGoApp">Back to Inventory</button></div>';document.getElementById('emptyGoApp')?.addEventListener('click',()=>{const u=new URL(posAppUrl());u.hash='inventory/catalog';location.href=u.href;});return;}
+  if(!list.length){grid.innerHTML='<div class="empty"><h3>No matching products</h3><p>Change the search or availability filter.</p><button class="btn" type="button" id="posResetFilters">Reset filters</button></div>';document.getElementById('posResetFilters')?.addEventListener('click',()=>{document.getElementById('search').value='';document.getElementById('posAvailability').value='all';renderProducts();});return;}
+  grid.innerHTML=shown.map(r=>{
+    const p=r.p,qty=r.qty,low=r.stock!==null&&r.stock>0&&r.stock<=Number(p.low_stock_at||0);
+    const status=r.stock===null?'Stock not tracked':r.out?'Out of stock here':r.full?'All on-hand stock in order':(r.stock-qty)+' available'+(low?' — low stock':'');
+    return '<button type="button" class="product-card'+(r.out||r.full?' out':'')+'" data-add="'+escapeHtml(p.id)+'" '+(r.out||r.full?'disabled ':'')+'aria-label="'+escapeHtml((r.out||r.full?'Unavailable: ':'Add ')+(p.name||'Product')+', '+money(p.price))+'"><div class="pos-card-top"><span class="name">'+escapeHtml(p.name||'Unnamed product')+'</span><span class="pos-add-mark" aria-hidden="true">'+(r.out||r.full?'—':'+')+'</span></div><span class="pos-sku">'+(p.sku?'SKU '+escapeHtml(p.sku):p.barcode?'Barcode '+escapeHtml(p.barcode):'')+'</span><div class="price">'+escapeHtml(money(p.price))+'</div><div class="stock '+(r.out?'pos-out':low?'pos-low':'')+'">'+escapeHtml(status)+'</div>'+(qty?'<span class="pos-in-order">'+qty+' in order</span>':'')+'</button>';
   }).join('');
 }
+
 
 function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2069,7 +2064,9 @@ function renderCart() {
   const count = db.posCart.reduce((n, l) => n + (l.qty || 0), 0);
   document.getElementById('subtotal').textContent = money(total);
   document.getElementById('total').textContent = money(total);
-  document.getElementById('cartHandleLabel').textContent = 'Cart · ' + count + ' item' + (count === 1 ? '' : 's');
+  document.getElementById('cartHandleLabel').textContent = 'Order (' + count + ' item' + (count === 1 ? '' : 's') + ')';
+  document.getElementById('posOrderCount').textContent=count+' item'+(count===1?'':'s');
+  document.getElementById('btnClear').disabled=count===0;
   document.getElementById('cartHandleTotal').textContent = money(total);
   const disabled = count === 0;
   ['payCash', 'payTransfer', 'payOther', 'payAccount'].forEach(id => {
@@ -2078,7 +2075,7 @@ function renderCart() {
   });
   const lines = document.getElementById('cartLines');
   if (!db.posCart.length) {
-    lines.innerHTML = `<p style="color:var(--muted);margin:8px 0">Tap a product to add it.</p>`;
+    lines.innerHTML = `<div class="pos-empty-cart"><strong>Your order is empty</strong><p>Scan or select a product to start a sale.</p></div>`;
     return;
   }
   lines.innerHTML = db.posCart.map(l => `
@@ -2088,15 +2085,15 @@ function renderCart() {
         <div class="sub">${money(l.price)} each</div>
       </div>
       <div class="qty">
-        <button class="btn sm" type="button" data-qty="${l.product_id}" data-delta="-1">−</button>
+        <button class="btn sm" type="button" data-qty="${escapeHtml(l.product_id)}" data-delta="-1" aria-label="Remove one ${escapeHtml(l.name)}">−</button>
         <span>${l.qty}</span>
-        <button class="btn sm" type="button" data-qty="${l.product_id}" data-delta="1">+</button>
+        <button class="btn sm" type="button" data-qty="${escapeHtml(l.product_id)}" data-delta="1" aria-label="Add one ${escapeHtml(l.name)}">+</button>
       </div>
       <div style="font-weight:800;min-width:72px;text-align:right">${money(l.qty * l.price)}</div>
     </div>`).join('');
 }
 
-function addToCart(productId) {
+function addToCart(productId, options={}) {
   const p = db.products.find(x => x.id === productId && x.active !== false);
   if (!p) {
     focusSearchBox({ clear: true });
@@ -2129,10 +2126,8 @@ function addToCart(productId) {
   persistDb();
   renderCart();
   renderProducts();
-  if (window.matchMedia('(max-width: 860px)').matches) {
-    document.getElementById('cartPanel').classList.add('open');
-  }
-  focusSearchBox({ clear: true });
+  // A handheld product tap should never interrupt the next scan or force the cart open.
+  if(!options.fromTap||!window.matchMedia('(max-width: 860px)').matches)focusSearchBox({clear:true});
 }
 
 function setQty(productId, qty) {
@@ -3262,6 +3257,7 @@ document.getElementById('autoPrint')?.addEventListener('change', (e) => {
   /* quiet setting change */
 });
 document.getElementById('btnClear').onclick = () => {
+  if(!db.posCart.length||!confirm('Clear all items from the current order?'))return;
   db.posCart = [];
   persistDb();
   renderCart();
@@ -3270,9 +3266,13 @@ document.getElementById('btnClear').onclick = () => {
   focusSearchBox({ clear: true });
 };
 document.getElementById('search').addEventListener('input', renderProducts);
+document.getElementById('posAvailability').addEventListener('change',renderProducts);
+document.getElementById('posPrev').addEventListener('click',()=>{retailPosPage--;renderProducts();});
+document.getElementById('posNext').addEventListener('click',()=>{retailPosPage++;renderProducts();});
+
 document.getElementById('productGrid').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-add]');
-  if (btn) addToCart(btn.getAttribute('data-add'));
+  if (btn&&!btn.disabled) addToCart(btn.getAttribute('data-add'),{fromTap:true});
 });
 document.getElementById('cartLines').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-qty]');
@@ -3283,7 +3283,7 @@ document.getElementById('cartLines').addEventListener('click', (e) => {
   if (line) setQty(id, line.qty + delta);
 });
 const idCartHandle=document.getElementById('cartHandle'),idCartPanel=document.getElementById('cartPanel');
-const idCartAria=()=>idCartHandle.setAttribute('aria-expanded',String(idCartPanel.classList.contains('open')));
+const idCartAria=()=>{const open=idCartPanel.classList.contains('open');idCartHandle.setAttribute('aria-expanded',String(open));document.getElementById('posCartHandleHint').textContent=open?'Close order':'Review order';};
 new MutationObserver(idCartAria).observe(idCartPanel,{attributes:true,attributeFilter:['class']});idCartAria();
 idCartHandle.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();idCartHandle.click();}});
 document.getElementById('cartHandle').onclick = () => {
@@ -3421,6 +3421,125 @@ html[data-id-brand-surface="pos"] .id-pos-label{font-family:"ID Jost",Jost,Arial
 html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29px}
 @media(max-width:860px){html[data-id-brand-surface="pos"] .topbar{flex-wrap:wrap}html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{gap:8px;min-width:144px}html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:21px}}
 @media print{.id-wordmark{color:#172a45!important}.id-wordmark-credit{color:#43556a!important}}
+</style>
+<style id="id-pos-retail-v6">/* Checkout V6: preserve checkout functions, print stylesheet and workspace scope. */
+@media screen{
+html[data-id-brand-surface="pos"]{--pos-ink:#172a45;--pos-muted:#43556a;--pos-blue:#245da8;--pos-line:#bbc9d9;--pos-ground:#f0f4f8;--pos-panel:#fff;--pos-red:#a52334;--pos-low:#60478a}
+html[data-id-brand-surface="pos"] body{background:var(--pos-ground);color:var(--pos-ink);font-family:"ID Jost",Jost,Arial,sans-serif!important;font-size:15px}
+html[data-id-brand-surface="pos"] .retail-pos-topbar{position:relative;display:grid;grid-template-columns:minmax(180px,1fr) minmax(170px,1fr) auto;align-items:center;gap:18px;background:var(--pos-panel);padding:15px 24px;border-bottom:1px solid var(--pos-line)}
+.pos-brand-context{display:flex;flex-direction:column;gap:4px;min-width:0}
+html[data-id-brand-surface="pos"] .topbar .title.id-pos-brand{display:flex;min-width:0;font-size:19px!important;gap:9px}
+html[data-id-brand-surface="pos"] .id-pos-brand .id-wordmark{--id-wordmark-size:28px}
+html[data-id-brand-surface="pos"] #orgLabel{font-size:13px;white-space:normal;color:var(--pos-muted);overflow-wrap:anywhere}
+.pos-context{display:flex;gap:12px;align-items:center;flex-wrap:wrap;min-width:0}
+.pos-location{display:grid;gap:3px;min-width:0}
+.pos-context-label{color:var(--pos-muted);font-size:12px}
+html[data-id-brand-surface="pos"] #locationLabel{font-size:15px;font-weight:650;white-space:normal;color:var(--pos-ink)}
+html[data-id-brand-surface="pos"] #posLocSwitch{width:100%;max-width:260px!important;min-height:40px;padding:7px 10px!important;border-color:#8496ac!important;color:var(--pos-ink)}
+.pos-sync-status{display:flex;flex-wrap:wrap;gap:7px}
+html[data-id-brand-surface="pos"] :is(.offline,.pending){border-radius:5px;padding:5px 8px;font-size:12px;white-space:normal}
+html[data-id-brand-surface="pos"] .offline{color:var(--pos-red);background:#f9e7ea}
+html[data-id-brand-surface="pos"] .pending{color:var(--pos-ink);background:#e8eff7}
+.pos-toolbar-actions{display:flex;gap:7px;align-items:center;justify-content:flex-end;flex-wrap:wrap;min-width:0}
+html[data-id-brand-surface="pos"] .btn{font-family:inherit;border-radius:7px;border-color:#a4b4c6;font-weight:650;min-height:42px}
+html[data-id-brand-surface="pos"] .btn.primary{background:var(--pos-blue)!important;color:white!important;border-color:var(--pos-blue)!important}
+.pos-settings{position:relative;max-width:100%}
+.pos-settings summary{cursor:pointer;display:flex;align-items:center;min-height:42px;padding:8px 11px;border:1px solid #a4b4c6;border-radius:7px;font-size:13px;font-weight:600;background:#fff;list-style:none}
+.pos-settings summary::after{content:'⌄';margin-left:8px}
+.pos-settings-menu{position:absolute;right:0;top:calc(100% + 8px);z-index:40;background:#fff;padding:14px;border:1px solid var(--pos-line);border-radius:10px;width:min(245px,calc(100vw - 24px));display:grid;gap:8px;box-shadow:0 8px 22px #172a451a}
+.pos-settings-menu>label:first-child{font-size:13px;color:var(--pos-muted)}
+.pos-settings-menu #receiptWidth{max-width:none!important;width:100%;color:var(--pos-ink);background:#fff}
+.pos-settings-menu #autoPrintLabel{justify-content:flex-start;min-width:0}
+html[data-id-brand-surface="pos"] .layout{grid-template-columns:minmax(0,1fr) minmax(350px,420px);gap:18px;max-width:1600px;width:100%;padding:22px 24px;margin:0 auto;align-items:start}
+html[data-id-brand-surface="pos"] .products-pane{padding:0;min-width:0}
+.pos-pane-head{display:flex;align-items:start;justify-content:space-between;gap:12px;margin:0 0 18px}
+.pos-pane-head h1{font-family:"ID Lora",Georgia,serif;font-weight:400;font-size:30px;letter-spacing:-.025em;margin:0 0 5px}
+.pos-pane-head p{color:var(--pos-muted);font-size:14px;margin:0}
+.pos-search-controls{display:grid;grid-template-columns:minmax(150px,2fr) minmax(125px,1fr);gap:10px;align-items:end}
+.pos-search-controls>div{display:grid;gap:5px;min-width:0}
+.pos-search-controls label{font-size:13px;color:var(--pos-muted);font-weight:600}
+html[data-id-brand-surface="pos"] .pos-search-controls :is(input,select){margin:0;min-height:48px;height:48px;border:1px solid #8496ac;border-radius:8px;font:inherit;font-size:16px;color:var(--pos-ink);background:#fff;padding:8px 12px;min-width:0;width:100%}
+.pos-results{font-size:13px;color:var(--pos-muted);margin:13px 0 10px}
+html[data-id-brand-surface="pos"] .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:10px}
+html[data-id-brand-surface="pos"] .grid .product-card{position:relative;display:flex;align-items:flex-start;min-width:0;width:100%;min-height:154px;background:#fff;border:1px solid var(--pos-line);box-shadow:none;padding:14px;gap:5px;color:var(--pos-ink);border-radius:10px;font-family:inherit;text-align:left;overflow-wrap:anywhere;transition:transform .18s ease}
+html[data-id-brand-surface="pos"] .grid .product-card:not(:disabled):hover{border-color:#6488b0}
+html[data-id-brand-surface="pos"] .grid .product-card:not(:disabled):active{transform:translateY(1px)}
+.pos-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:7px;width:100%;min-width:0}
+html[data-id-brand-surface="pos"] .product-card .name{font-size:16px;font-weight:650;line-height:1.22}
+.pos-add-mark{font-size:20px;line-height:1.2;font-weight:500;color:var(--pos-muted)}
+.pos-sku{font-size:12px;color:var(--pos-muted)}
+.pos-sku:empty{display:none}
+html[data-id-brand-surface="pos"] .product-card .price{font-size:19px;line-height:1.2;font-weight:700;margin-top:auto;font-variant-numeric:tabular-nums}
+html[data-id-brand-surface="pos"] .product-card .stock{font-size:12px;font-weight:500;color:var(--pos-muted)}
+html[data-id-brand-surface="pos"] .product-card .pos-out{color:var(--pos-red)}
+html[data-id-brand-surface="pos"] .product-card .pos-low{color:var(--pos-low)}
+html[data-id-brand-surface="pos"] .product-card.out{opacity:1;background:#e9eff5;border-color:#bbc9d9;cursor:not-allowed}
+.pos-in-order{color:var(--pos-blue);font-size:12px;font-weight:700}
+.pos-pager{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:14px 0;font-size:13px;color:var(--pos-muted)}
+.pos-pager[hidden]{display:none}
+html[data-id-brand-surface="pos"] .grid .empty{grid-column:1/-1;background:#fff;border:1px solid var(--pos-line);border-radius:10px}
+html[data-id-brand-surface="pos"] .cart-panel{position:sticky;top:18px;border:1px solid var(--pos-line);border-radius:12px;background:#fff;min-width:0;min-height:410px;max-height:calc(100dvh - 38px);box-shadow:none;overflow:hidden}
+.pos-cart-heading{padding:18px 18px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pos-cart-heading h2{font-family:"ID Lora",Georgia,serif;font-size:23px;font-weight:400;letter-spacing:-.025em;margin:0 0 3px}
+#posOrderCount{color:var(--pos-muted);font-size:13px}
+#btnClear{color:var(--pos-muted);min-height:40px}
+html[data-id-brand-surface="pos"] .cart-body{min-height:96px;overflow:auto;overscroll-behavior:contain;padding:0 18px 10px}
+.pos-empty-cart{padding:33px 10px;color:var(--pos-muted);text-align:center}
+.pos-empty-cart strong{color:var(--pos-ink);font-size:15px}
+.pos-empty-cart p{margin:6px 0;font-size:13px}
+html[data-id-brand-surface="pos"] .cart-line{grid-template-columns:minmax(0,1fr) auto;min-width:0;padding:12px 0;gap:8px 10px;border-bottom:1px solid #d6e0eb;overflow-wrap:anywhere}
+.cart-line>div:first-child{grid-column:1/-1}
+.cart-line .nm{font-size:15px}
+.cart-line .sub{font-size:12px;color:var(--pos-muted)}
+html[data-id-brand-surface="pos"] .qty .btn{min-height:40px;min-width:40px;padding:5px 8px}
+html[data-id-brand-surface="pos"] .cart-footer{padding:16px 18px;border-top:1px solid var(--pos-line);flex-shrink:0}
+html[data-id-brand-surface="pos"] .totals .grand{font-size:28px;letter-spacing:-.03em}
+.pos-payment-label{font-size:13px;font-weight:600;color:var(--pos-muted);margin:14px 0 7px}
+html[data-id-brand-surface="pos"] .pay-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+html[data-id-brand-surface="pos"] .pay-row .btn{white-space:normal;min-width:0;min-height:49px;font-size:15px;padding:9px}
+html[data-id-brand-surface="pos"] .modal{border-radius:12px}
+html[data-id-brand-surface="pos"] .modal .hint{color:var(--pos-muted)}
+html[data-id-brand-surface="pos"] .modal :is(h2){font-family:"ID Lora",Georgia,serif;font-size:24px;font-weight:400;color:var(--pos-ink)}
+html[data-id-brand-surface="pos"] .modal :is(input:not([type=checkbox]),select){border:1px solid #8496ac;border-radius:8px;color:var(--pos-ink);background:#fff;min-height:46px;width:100%;padding:8px 10px}
+html[data-id-brand-surface="pos"] .modal .due{font-size:30px;font-variant-numeric:tabular-nums}
+html[data-id-brand-surface="pos"] :is(button,select,input,summary):focus-visible{outline:2px solid var(--pos-blue)!important;outline-offset:2px}
+#cartHandle{display:none}
+@media(max-width:1080px) and (min-width:861px){html[data-id-brand-surface="pos"] .retail-pos-topbar{grid-template-columns:1fr 1fr;gap:10px}.pos-toolbar-actions{grid-column:1/-1;justify-content:flex-start}html[data-id-brand-surface="pos"] .layout{grid-template-columns:minmax(0,1fr) minmax(310px,360px);padding:16px}}
+@media(max-width:860px){
+html[data-id-brand-surface="pos"] .retail-pos-topbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;padding:12px}
+.pos-toolbar-actions{grid-column:1/-1;justify-content:flex-start;gap:6px}
+.pos-toolbar-actions :is(.btn,summary){min-height:44px;font-size:13px;padding:8px 10px}
+.pos-settings-menu{left:0;right:auto}
+html[data-id-brand-surface="pos"] #locationLabel{font-size:14px}
+html[data-id-brand-surface="pos"] .layout{display:block;padding:16px 12px calc(96px + env(safe-area-inset-bottom,0px));min-width:0}
+.pos-pane-head h1{font-size:26px}
+html[data-id-brand-surface="pos"] .products-pane{padding:0}
+html[data-id-brand-surface="pos"] .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+html[data-id-brand-surface="pos"] .grid .product-card{min-height:140px;padding:12px}
+html[data-id-brand-surface="pos"] .cart-panel{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:30;border-radius:14px 14px 0 0;min-height:0;max-height:min(85dvh,670px);padding-bottom:env(safe-area-inset-bottom,0px);transform:none!important;box-shadow:0 -6px 26px #172a4522}
+html[data-id-brand-surface="pos"] #cartHandle{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:72px;width:100%;background:var(--pos-blue);color:white;text-align:left;border:0;border-radius:0;flex-shrink:0;padding:12px 16px;font:inherit;font-weight:650}
+#cartHandle small{display:block;font-size:12px;font-weight:400;margin-top:3px}
+.pos-handle-total{display:flex;align-items:center;gap:10px;font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+html[data-id-brand-surface="pos"] .cart-panel:not(.open) :is(.pos-cart-heading,.cart-body,.cart-footer){display:none}
+html[data-id-brand-surface="pos"] .cart-panel.open .pos-cart-heading{padding:10px 14px}
+html[data-id-brand-surface="pos"] .cart-panel.open .pos-cart-heading h2{display:none}
+html[data-id-brand-surface="pos"] .cart-panel.open .pos-cart-heading>div{padding:5px 0}
+html[data-id-brand-surface="pos"] .cart-panel.open .cart-body{padding:0 14px;min-height:0}
+html[data-id-brand-surface="pos"] .cart-panel.open .cart-footer{padding:10px 14px}
+html[data-id-brand-surface="pos"] .cart-panel.open .qty .btn{min-height:44px;min-width:44px}
+html[data-id-brand-surface="pos"] .cart-panel.open .pay-row .btn{min-height:48px}
+html[data-id-brand-surface="pos"] .cart-panel.open #cartHandle .pos-handle-total>span:last-child{transform:rotate(180deg)}
+html[data-id-brand-surface="pos"] .toast{bottom:calc(86px + env(safe-area-inset-bottom,0px))}
+html[data-id-brand-surface="pos"] .modalback .modal{max-height:calc(100dvh - 16px - env(safe-area-inset-bottom,0px))!important;overflow:auto}
+}
+@media(max-width:400px){.pos-search-controls{grid-template-columns:minmax(0,1fr)}.pos-pane-head p{font-size:13px}.pos-context{gap:4px}.pos-toolbar-actions .btn{flex:1 1 auto}.pos-settings{flex:1 1 auto}.pos-settings summary{justify-content:space-between}.pos-toolbar-actions{align-items:stretch}html[data-id-brand-surface="pos"] .grid .product-card{min-height:132px;padding:10px}html[data-id-brand-surface="pos"] .product-card .name{font-size:14px}html[data-id-brand-surface="pos"] .product-card .price{font-size:17px}}
+@media(prefers-reduced-motion:reduce){html[data-id-brand-surface="pos"] *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+}
+@media screen{
+html[data-id-brand-surface="pos"] .btn:not(:disabled),html[data-id-brand-surface="pos"] .grid .product-card:not(:disabled),html[data-id-brand-surface="pos"] .pos-settings summary,html[data-id-brand-surface="pos"] .pos-search-controls :is(input,select){border-color:#6d829b}
+html[data-id-brand-surface="pos"] .grid .product-card:not(:disabled):hover{border-color:#245da8}
+@media(max-width:860px){.pos-settings[open] .pos-settings-menu{position:static;width:100%;margin-top:6px;box-shadow:none}}
+}
 </style>
 </body>
 </html>
