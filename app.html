@@ -5562,6 +5562,15 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
 @media print{#workspaceUtility,#notifPanel{display:none!important}}
 
 </style>
+<style id="id-books-v5">#startupBooksDialog{max-width:760px;width:calc(100% - 28px);max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:24px;background:var(--card,#fff);color:var(--text,#111)}
+#startupBooksDialog::backdrop{background:rgba(16,24,40,.44)}
+#startupBooksDialog h2{margin:0 0 8px;font-size:26px}
+.startup-books-tabs,.startup-books-actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#startupBooksScheduleList{max-height:48vh;overflow:auto;overscroll-behavior:contain}
+#startupBooksScheduleList article{padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#startupBooksScheduleList article p{margin:4px 0}
+@media(max-width:640px){#startupBooksDialog{padding:16px;max-height:90dvh}.startup-books-tabs button{flex:1 1 42%;min-height:44px}.startup-books-actions button{min-height:44px}}
+</style>
 </head>
 <body>
 <div class="app">
@@ -10649,7 +10658,7 @@ function showWorkspaceStorageRecovery(offer){
 // Startup-only read surface: data goes directly from RLS-protected cloud tables
 // to this dialog. Never attach these rows to db or enable financial actions.
 let startupBooksDialog=null, startupBooksFlight=null, startupBooksResult=null;
-let workspaceRestoreStatus='idle', workspaceRestoreTimings=null;
+let workspaceRestoreStatus='idle', workspaceRestoreTimings=null, workspaceRestoreBatch=null;
 function startupBooksScope(){
   const uid=cloud?.user?.id, org=cloud?.organizationId, client=cloud?.client;
   return client&&workspaceVerified(uid,org)?{uid,org,client}:null;
@@ -10666,7 +10675,7 @@ function startupBooksPermission(member,orgRow,profile,scope){
   if(Array.isArray(profile?.permissions))return profile.permissions.includes('books.view');
   return role==='manager'&&(!Array.isArray(rule?.permissions)||rule.permissions.includes('books.view'));
 }
-async function startupBooksRead(scope){
+async function startupBooksAccess(scope){
   if(!startupBooksScopeCurrent(scope))throw Error('Workspace access must be verified');
   const [m,o,p]=await Promise.all([
     scope.client.from('organization_members').select('role,access_status').eq('organization_id',scope.org).eq('user_id',scope.uid).maybeSingle(),
@@ -10674,13 +10683,38 @@ async function startupBooksRead(scope){
     scope.client.from('invoice_access_profiles').select('permissions').eq('organization_id',scope.org).eq('user_id',scope.uid).maybeSingle()
   ]);
   if(!startupBooksScopeCurrent(scope)||m.error||o.error||(!m.data||m.data.role!=='owner')&&p.error||!startupBooksPermission(m.data,o.data,p.data,scope))throw Error('Books access could not be verified');
+  return {organizationName:o.data.name||'Your organization',currency:o.data.currency||'—',role:m.data.role};
+}
+async function startupBooksRead(scope){
+  const access=await startupBooksAccess(scope);
   const begin=Date.now();
   const result=await recoveryReadAll('books_recurring_journals',scope.org,'id,organization_id,local_id,memo,interval_unit,next_run_date,active,lines');
   if(!startupBooksScopeCurrent(scope)||result.error)throw Error('Workspace access changed during schedule retrieval');
   const keys=new Set();
   for(const row of result.data||[]){if(row.organization_id!==scope.org||!row.id||!row.local_id||keys.has(row.local_id))throw Error('Unexpected schedule identity');keys.add(row.local_id);}
   console.info('InvoiceDey startup recurring read',JSON.stringify({count:result.data.length,readMs:Date.now()-begin}));
-  return {scope,organizationName:o.data.name||'Your organization',currency:o.data.currency||'—',role:m.data.role,rows:result.data,receivedAt:Date.now()};
+  return {scope,...access,rows:result.data,receivedAt:Date.now()};
+}
+const STARTUP_BOOKS_RECENT={
+  journal:{table:'books_journals',columns:'id,organization_id,entry_date,memo,currency,source',sort:'entry_date',label:'Recent journals',page:'home',tab:'journal'},
+  cash:{table:'books_cash_entries',columns:'id,organization_id,entry_date,note,amount,currency,status',sort:'entry_date',label:'Recent cash entries',page:'banking',tab:'cash'},
+  bills:{table:'books_bills',columns:'id,organization_id,bill_date,supplier,amount,currency,status',sort:'bill_date',label:'Recent bills',page:'ap',tab:'payables'},
+  recurring:{label:'Recurring journals',page:'recurring',tab:'recurringj'}
+};
+async function startupBooksRecentRead(scope,kind){
+  const config=STARTUP_BOOKS_RECENT[kind];
+  if(!config?.table)throw Error('Unknown register');
+  const access=await startupBooksAccess(scope);
+  if(!startupBooksScopeCurrent(scope))throw Error('Workspace changed');
+  const result=await scope.client.from(config.table).select(config.columns).eq('organization_id',scope.org).order(config.sort,{ascending:false}).order('id',{ascending:false}).limit(50);
+  if(!startupBooksScopeCurrent(scope)||result.error)throw Error('Could not retrieve verified register');
+  const rows=result.data||[], seen=new Set();
+  if(rows.length>50)throw Error('Unexpected register size');
+  for(const row of rows){
+    if(row.organization_id!==scope.org||!row.id||seen.has(row.id))throw Error('Unexpected register identity');
+    seen.add(row.id);
+  }
+  return {scope,...access,rows,receivedAt:Date.now()};
 }
 function startupBooksFetch(force=false){
   const scope=startupBooksScope();
@@ -10699,52 +10733,60 @@ function startupBooksDialogStatus(){
   if(!startupBooksScopeCurrent(startupBooksDialog._scope)){startupBooksDialog.close();return;}
   const ready=cloud.hydrated&&workspaceCacheCurrent()&&currentOrgRole()!=='none'&&can('books.view')&&isAppInstalled('books')&&orgAppAccessAllows('books')!==false;
   startupBooksDialog._openBooks.disabled=!ready;
-  startupBooksDialog._phase.textContent=ready?'Full Books is ready.':workspaceRestoreStatus==='failed'?'Full Books is unavailable until workspace restoration succeeds. Cloud schedules remain read-only.':'Workspace verified. Other financial records are loading. Schedule changes and posting are disabled until the full workspace is ready.';
+  startupBooksDialog._phase.textContent=ready?'Full Books is ready.':workspaceRestoreStatus==='failed'?'Complete restore needs attention. The verified cloud preview remains read-only.':'Recent records are available independently. Financial reports and posting unlock when the complete workspace is ready.';
 }
 function showStartupBooksDialog(){
   const scope=startupBooksScope();if(!scope){toast('Verifying workspace…');return;}
   if(startupBooksDialog?.open){startupBooksDialogStatus();return;}
   const dialog=document.createElement('dialog');startupBooksDialog=dialog;dialog._scope=scope;
-  dialog.id='startupBooksDialog';dialog.style.cssText='max-width:760px;width:calc(100% - 32px);max-height:88vh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:24px;background:var(--card,white);color:var(--text,#111)';
+  dialog.id='startupBooksDialog';
   const add=(tag,text,parent=dialog)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;};
-  const title=add('h2','Books · Recurring journals');title.id='startupBooksHeading';dialog.setAttribute('aria-labelledby',title.id);
-  const phase=add('p','Workspace verified. Loading cloud schedules…');phase.className='section-sub';phase.setAttribute('role','status');dialog._phase=phase;
+  const title=add('h2','Books');title.id='startupBooksHeading';dialog.setAttribute('aria-labelledby',title.id);
+  const phase=add('p','Loading verified cloud records…');phase.className='section-sub';phase.setAttribute('role','status');dialog._phase=phase;
   const org=add('p','');org.style.fontWeight='600';
-  const stat=add('p','Loading schedules from cloud…');stat.id='startupBooksScheduleStatus';stat.setAttribute('role','status');
+  const nav=add('div','');nav.className='startup-books-tabs';nav.setAttribute('role','group');nav.setAttribute('aria-label','Books registers');
+  const stat=add('p','Loading cloud records…');stat.id='startupBooksScheduleStatus';stat.setAttribute('role','status');
   const list=add('div','');list.id='startupBooksScheduleList';
-  const actions=add('div','');actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:16px';
-  const refresh=add('button','Refresh schedules',actions);refresh.type='button';refresh.className='button';
+  const actions=add('div','');actions.className='startup-books-actions';
+  const refresh=add('button','Refresh',actions);refresh.type='button';refresh.className='button';
   const open=add('button','Open full Books',actions);open.type='button';open.className='button primary';open.disabled=true;dialog._openBooks=open;
   const close=add('button','Close',actions);close.type='button';close.className='button';close.onclick=()=>dialog.close();
-  open.onclick=()=>{if(!cloud.hydrated||!workspaceCacheCurrent()||!startupBooksScopeCurrent(scope)||!guardViewAccess('books'))return;dialog.close();booksPage='recurring';booksTab='recurringj';switchTo('books');};
-  let attempt=0;
+  let kind='journal',attempt=0;const buttons={};
+  open.onclick=()=>{if(!cloud.hydrated||!workspaceCacheCurrent()||!startupBooksScopeCurrent(scope)||!guardViewAccess('books'))return;const config=STARTUP_BOOKS_RECENT[kind];dialog.close();booksPage=config.page;booksTab=config.tab;switchTo('books');};
   const load=async(force)=>{
-    const token=++attempt;refresh.disabled=true;stat.textContent='Loading schedules from cloud…';list.replaceChildren();org.textContent='';
+    const selected=kind,token=++attempt;refresh.disabled=true;stat.textContent='Loading '+STARTUP_BOOKS_RECENT[selected].label.toLowerCase()+'…';list.replaceChildren();org.textContent='';
     try{
-      const r=await startupBooksFetch(force);
+      const r=selected==='recurring'?await startupBooksFetch(force):await startupBooksRecentRead(scope,selected);
       if(startupBooksDialog!==dialog||!dialog.open||token!==attempt||!startupBooksScopeCurrent(scope))return;
       org.textContent=r.organizationName;
-      stat.textContent=r.rows.length+' schedule'+(r.rows.length===1?'':'s')+' · '+r.rows.filter(x=>x.active!==false).length+' active · Cloud read-only';
-      if(!r.rows.length)add('p','No recurring journals in this workspace.',list);
-      for(const row of [...r.rows].sort((a,b)=>String(a.next_run_date||'').localeCompare(String(b.next_run_date||'')))){
-        const item=add('article','',list);item.style.cssText='border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px';
-        add('strong',String(row.memo||'Recurring journal'),item);
-        const detail=add('p',(row.active===false?'Paused':'Active')+' · '+String(row.interval_unit||'monthly')+' · Next '+String(row.next_run_date||'—'),item);detail.className='section-sub';detail.style.margin='4px 0';
-        for(const line of Array.isArray(row.lines)?row.lines:[]){if(!line||typeof line!=='object')continue;const amt=Number(line.debit)>0?'Dr '+String(line.debit):'Cr '+String(line.credit??0);add('div',String(line.accountId||line.account_id||'Account')+' · '+amt,item).className='section-sub';}
+      stat.textContent=selected==='recurring'?r.rows.length+' schedule'+(r.rows.length===1?'':'s')+', '+r.rows.filter(x=>x.active!==false).length+' active — read-only':r.rows.length+' latest cloud records (up to 50) — read-only, not a complete financial register';
+      if(!r.rows.length)add('p','No records returned for this register.',list);
+      const rows=selected==='recurring'?[...r.rows].sort((a,b)=>String(a.next_run_date||'').localeCompare(String(b.next_run_date||''))):r.rows;
+      for(const row of rows){
+        const item=add('article','',list);
+        add('strong',String(row.memo||row.note||row.supplier||STARTUP_BOOKS_RECENT[selected].label),item);
+        const details=selected==='recurring'?[row.active===false?'Paused':'Active',row.interval_unit||'monthly','Next '+String(row.next_run_date||'—')]:[row.entry_date||row.bill_date||'—',row.status||row.source, row.amount==null?row.currency:[row.currency,Number(row.amount).toLocaleString()].filter(Boolean).join(' ')];
+        add('p',details.filter(Boolean).join(' — '),item).className='section-sub';
+        if(selected==='recurring')for(const line of Array.isArray(row.lines)?row.lines:[]){if(!line||typeof line!=='object')continue;const amt=Number(line.debit)>0?'Dr '+String(line.debit):'Cr '+String(line.credit??0);add('div',String(line.accountId||line.account_id||'Account')+' — '+amt,item).className='section-sub';}
       }
-    }catch(e){if(startupBooksDialog===dialog&&dialog.open&&token===attempt){stat.textContent='Schedules unavailable — '+(startupBooksScopeCurrent(scope)?'retry or check Books access.':'workspace access changed.');list.replaceChildren();org.textContent='';}}
+    }catch(e){if(startupBooksDialog===dialog&&dialog.open&&token===attempt){stat.textContent='Records unavailable — '+(startupBooksScopeCurrent(scope)?'retry or check Books access.':'workspace access changed.');list.replaceChildren();org.textContent='';}}
     finally{if(startupBooksDialog===dialog&&dialog.open&&token===attempt){refresh.disabled=false;startupBooksDialogStatus();}}
   };
+  for(const [id,config] of Object.entries(STARTUP_BOOKS_RECENT)){
+    const b=add('button',config.label,nav);b.type='button';b.className='button';buttons[id]=b;
+    b.setAttribute('aria-pressed',String(id===kind));b.classList.toggle('primary',id===kind);
+    b.onclick=()=>{kind=id;for(const [key,btn] of Object.entries(buttons)){btn.setAttribute('aria-pressed',String(key===kind));btn.classList.toggle('primary',key===kind);}load(false);};
+  }
   refresh.onclick=()=>load(true);
   let timer=null;dialog.onclose=()=>{clearInterval(timer);attempt++;dialog.remove();if(startupBooksDialog===dialog)startupBooksDialog=null;};
-  document.body.append(dialog);dialog.showModal();startupBooksDialogStatus();load(true);
-  // Reverify permissions periodically while the read-only cloud view remains open.
-  timer=setInterval(()=>{if(!startupBooksScopeCurrent(scope)){dialog.close();return;}startupBooksDialogStatus();if(!refresh.disabled)load(true);},15000);
+  document.body.append(dialog);dialog.showModal();startupBooksDialogStatus();load(false);
+  timer=setInterval(()=>{if(!startupBooksScopeCurrent(scope)){dialog.close();return;}startupBooksDialogStatus();if(!refresh.disabled&&!cloud.hydrated)load(true);},15000);
 }
+
 function setWorkspaceRestorePhase(phase){
   workspaceRestoreStatus=phase;
   const el=document.getElementById('homeWorkspaceStatus');
-  if(el){const text={verifying:'Verifying workspace access…',cache:'Workspace verified · opening browser cache…',restoring:'Workspace verified · loading accounting data…',failed:'Workspace restoration needs attention.',ready:'',idle:''}[phase]||'';el.textContent=text;el.hidden=!text;}
+  if(el){const text={verifying:'Verifying workspace access…',cache:'Workspace verified · opening browser cache…',restoring:'Workspace verified — loading workspace data…',books:'Workspace verified — loading complete Books registers…',failed:'Workspace restoration needs attention.',ready:'',idle:''}[phase]||'';el.textContent=text;el.hidden=!text;}
   startupBooksDialogStatus();
 }
 async function timedWorkspaceRestore(name,work){
@@ -10779,6 +10821,7 @@ async function startCloudSyncInner(client, user) {
     if(can('books.view'))startupBooksFetch().catch(()=>{});
     if(!workspaceCacheReady)await timedWorkspaceRestore('cache',()=>loadUserLocalDbAsync(user.id,org));
     if(!workspaceCacheCurrent())throw new Error('Workspace cache boundary failed');
+    workspaceRestoreBatch={client,userId:user.id,org,db};
     setCurrentOrgRole(cloud.memberRole);setWorkspaceRestorePhase('restoring');
     // Independent Books schedule prefetch, never a gate on invoices/ledger hydration.
     refreshBooksRecurringSlice(true).catch(()=>{});
@@ -10791,7 +10834,9 @@ async function startCloudSyncInner(client, user) {
     refreshApprovalDirectory().catch(()=>{});
     // Finish accounting retrieval before enabling normal synchronization.
     try { await timedWorkspaceRestore('recurring_invoices',()=>pullRecurringFromCloud()); } catch (e) { console.warn('recurring pull', e.message || e); }
+    setWorkspaceRestorePhase('books');
     await timedWorkspaceRestore('books',()=>pullBooksFromCloud());
+    setWorkspaceRestorePhase('restoring');
     try { await timedWorkspaceRestore('products',()=>pullProductsFromCloud()); } catch (e) { console.warn('products pull', e.message || e); }
     try { await timedWorkspaceRestore('locations',()=>pullLocationsFromCloud()); } catch (e) { console.warn('locations pull', e.message || e); }
     try { await timedWorkspaceRestore('purchases',()=>pullPurchasesBundleFromCloud()); } catch (e) { console.warn('purchases pull', e.message || e); }
@@ -10806,7 +10851,8 @@ async function startCloudSyncInner(client, user) {
       }
       if(!workspaceCacheCurrent())throw Error('Workspace changed before durable restore completed');
     }
-    cloud.hydrated = true; persistDb();setWorkspaceRestorePhase('ready');
+    workspaceRestoreBatch=null;cloud.hydrated = true; persistDb();setWorkspaceRestorePhase('ready');
+    const openingDialog=startupBooksDialog;setTimeout(()=>{try{if(openingDialog?.open&&startupBooksDialog===openingDialog&&startupBooksScopeCurrent(openingDialog._scope)&&cloud.hydrated&&workspaceCacheCurrent())openingDialog._openBooks.click();}catch(_){}},0);
     document.getElementById('workspaceRecoveryPanel')?.remove();
     console.info('InvoiceDey startup phases',JSON.stringify({...workspaceRestoreTimings,totalMs:Date.now()-restoreBegin,outcome:'ready'}));
     console.info("InvoiceDey restore v3 workspace cache", {organizationId:cloud.organizationId,journals:db.journals?.length,cashEntries:db.cashEntries?.length});
@@ -10828,6 +10874,7 @@ async function startCloudSyncInner(client, user) {
     else if(document.getElementById('approvals')?.classList.contains('active')) approvalsView();
     else dashboard();
   } catch (error) {
+    if(workspaceRestoreBatch?.client===client&&workspaceRestoreBatch?.userId===user.id)workspaceRestoreBatch=null;
     cloud.hydrated = false;setWorkspaceRestorePhase('failed');
     console.info('InvoiceDey startup phases',JSON.stringify({...workspaceRestoreTimings,totalMs:Date.now()-restoreBegin,outcome:'failed'}));
     if(!fileSaveBlocked&&(!workspaceCacheCurrent()||currentOrgRole()==='none')){workspaceCacheReady=false;loadDefaultDb();setCurrentOrgRole(null);try{dashboard();}catch(_){}}
@@ -11521,6 +11568,8 @@ function persistDb() {
   if(workspaceTransitioning)return false;
   const signed=!!(cloud?.user||activeUserId);
   if(signed&&pinnedWorkspaceRoute(activeUserId,cloud.organizationId)==='file-v1'&&!cloud.hydrated)return false;
+  // No actions are unlocked yet; persist the complete restored snapshot once at readiness.
+  if(signed&&!cloud.hydrated&&typeof workspaceRestoreBatch!=='undefined'&&workspaceRestoreBatch?.db===db&&workspaceRestoreBatch.client===cloud.client&&workspaceRestoreBatch.userId===activeUserId&&workspaceRestoreBatch.org===cloud.organizationId)return false;
   if(signed&&(!workspaceCacheCurrent()||!workspaceSnapshotSafe(db,activeUserId,cloud.organizationId)))return false;
   const uid=activeUserId||'anon',org=signed?cloud.organizationId:null;
   const realKey=signed?workspaceIdbKey(uid,org):'anon';
@@ -39696,7 +39745,7 @@ async function pullApprovalsSliceInner(){
 async function refreshFromCloudLive(opts) {
   opts = opts || {};
   if (!workspaceCacheCurrent()||!cloud?.client || !cloud?.user) return false;
-  if (!cloud.hydrated && !opts.force) return false;
+  if (!cloud.hydrated) return false;
   if (LIVE_SYNC.inFlight) return false;
   const now = Date.now();
   if (!opts.force && (now - LIVE_SYNC.lastPullAt) < (opts.minMs != null ? opts.minMs : LIVE_SYNC.minPullMs)) {
@@ -40026,16 +40075,20 @@ async function pushCoaSettingsToCloud(organizationId) {
  * Pull COA overrides from cloud and merge into local db.
  * Cloud wins on conflict for the same account code (org source of truth).
  */
-async function pullCoaSettingsFromCloud(organizationId) {
-  const configRevision=accountingConfigRevision; const bankRevision=bankCfgRevision;
+async function pullCoaSettingsFromCloud(organizationId, prepared=null) {
+  const configRevision=prepared?.configRevision??accountingConfigRevision; const bankRevision=prepared?.bankRevision??bankCfgRevision;
+  const settingsClient=cloud.client,settingsDb=db,settingsUser=cloud.user?.id;
+  const settingsCurrent=()=>cloud.client===settingsClient&&db===settingsDb&&cloud.user?.id===settingsUser&&cloud.organizationId===organizationId&&workspaceCacheCurrent();
   if (!cloud.client || !cloud.user) return;
   ensureBooksDb();
   organizationId = organizationId || (await ensureCloudOrganization());
   if (!organizationId) return;
-  const { data, error } = await cloud.client.from('books_coa_settings')
+  if(!settingsCurrent())throw Error('Workspace changed during Books settings retrieval');
+  const { data, error } = prepared ? prepared.result : await settingsClient.from('books_coa_settings')
     .select('*')
     .eq('organization_id', organizationId)
     .maybeSingle();
+  if(!settingsCurrent()||(data&&data.organization_id!==organizationId))throw Error('Unexpected Books settings workspace');
   if (error) {
     if (/does not exist|schema cache/i.test(error.message || '')) return;
     throw error;
@@ -40402,6 +40455,63 @@ async function recoveryReadAll(table, org, columns='*', key='id') {
   return {data:rows,error:null};
 }
 
+// Full, workspace-scoped read: bounded parallel pages, exact count at both boundaries.
+// Never treat a capped result or an incomplete page as the entire ledger.
+async function booksVerifiedReadAll(table, org, columns, check, stats) {
+  const client=cloud.client;
+  const pageSize=['books_journals','books_cash_entries'].includes(table)?1000:200;
+  const metrics=stats[table]={requests:0,exactCounts:0,rows:0};
+  const read=async(offset,size,count=false)=>{
+    check();metrics.requests++;if(count)metrics.exactCounts++;
+    const q=client.from(table).select(columns,count?{count:'exact'}:undefined).eq('organization_id',org).order('id').range(offset,offset+size-1);
+    const r=await q;check();if(r.error)throw r.error;return r;
+  };
+  const inconsistent=(message)=>{const e=Error(table+' '+message);e.booksPageDrift=true;throw e;};
+  try{
+    const first=await read(0,pageSize,true);
+    const expected=first.count;
+    if(!Number.isSafeInteger(expected)||expected<0)inconsistent('missing exact count');
+    const pages=[first.data||[]], seen=new Set();
+    const validate=(page,n)=>{
+      if(!Array.isArray(page)||page.length!==n)inconsistent('incomplete page');
+      for(const row of page){
+        if(!row||row.organization_id!==org||row.id==null)throw Error(table+' invalid row identity');
+        if(seen.has(row.id))inconsistent('duplicate row identity');
+        seen.add(row.id);
+      }
+    };
+    const size=pages[0].length;
+    if(size>pageSize||size>expected||(!size&&expected))inconsistent('unexpected page size');
+    validate(pages[0],size);
+    if(size<expected){
+      // First page reveals the server's real row cap. At most two page requests per table are active.
+      const pageCount=Math.ceil(expected/size);
+      for(let i=1;i<pageCount;i+=2){
+        const batch=[];
+        for(let j=i;j<Math.min(i+2,pageCount);j++)batch.push(read(j*size,Math.min(size,expected-j*size),j===pageCount-1));
+        const results=await Promise.allSettled(batch);check();
+        for(let k=0;k<results.length;k++){
+          const r=results[k];if(r.status==='rejected')throw r.reason;
+          const page=r.value.data||[];
+          if(i+k===pageCount-1&&r.value.count!==expected)inconsistent('count changed');
+          validate(page,Math.min(size,expected-(i+k)*size));pages.push(page);
+        }
+      }
+    }
+    check();
+    const data=pages.flat();if(data.length!==expected||seen.size!==expected)inconsistent('incomplete retrieval');
+    metrics.rows=data.length;
+    return {data,error:null};
+  }catch(e){
+    check();
+    if(!e.booksPageDrift)throw e;
+    // A changing register is retried once using the original conservative sequential reader.
+    metrics.retry='sequential';
+    const r=await recoveryReadAll(table,org,columns);check();
+    metrics.rows=r.data.length;return r;
+  }
+}
+
 function mergeBooksJournalRows(journals) {
   const byKey=new Map((db.journals||[]).filter(j=>j.sourceKey).map(j=>[j.sourceKey,j]));
   const byId=new Map((db.journals||[]).map(j=>[j.id,j]));
@@ -40411,8 +40521,9 @@ function mergeBooksJournalRows(journals) {
       sourceKey:row.source_key||('cloud:'+row.id),currency:row.currency||db.profile.reporting||'USD',lines:row.lines||[],createdAt:row.created_at};
     const old=byKey.get(mapped.sourceKey)||byId.get(mapped.id);
     if(old){
-      if(booksJournalSignature(old)===booksJournalSignature(mapped)){
-        old._booksJournalSignature=booksJournalSignature(old);old._booksPushedAt=row.updated_at||row.created_at||new Date().toISOString();
+      const oldSignature=booksJournalSignature(old);
+      if(oldSignature===booksJournalSignature(mapped)){
+        old._booksJournalSignature=oldSignature;old._booksPushedAt=row.updated_at||row.created_at||new Date().toISOString();
       }
       continue;
     }
@@ -40466,20 +40577,33 @@ async function pullBooksFromCloud() {
   refreshBooksRecurringSlice().catch(()=>{});
   const journalReadStarted=Date.now(), journalDb=db, journalScope=booksReadScope(),journalClient=cloud.client;
   const check=()=>{if(journalClient!==cloud.client||journalDb!==db||journalScope!==booksReadScope()||!workspaceCacheCurrent()||currentOrgRole()==='none')throw Error('Workspace changed during Books retrieval');};
+  check();
+  const stats={},configRevision=accountingConfigRevision,bankRevision=bankCfgRevision;
+  const timeRead=async(name,fn)=>{const started=Date.now();try{return await fn();}finally{stats[name]={...(stats[name]||{}),ms:Date.now()-started};}};
+  const metadata=Promise.allSettled([
+    timeRead('settings',()=>journalClient.from('books_coa_settings').select('*').eq('organization_id',organizationId).maybeSingle()),
+    timeRead('accounts',()=>journalClient.from('books_coa_extra').select('*').eq('organization_id',organizationId)),
+    timeRead('audit',()=>journalClient.from('books_audit_events').select('*').eq('organization_id',organizationId).order('at',{ascending:false}).limit(500)),
+    timeRead('bankRules',()=>journalClient.from('books_bank_rules').select('*').eq('organization_id',organizationId)),
+    timeRead('importMaps',()=>journalClient.from('books_import_maps').select('*').eq('organization_id',organizationId))
+  ]);
+  const read=(table,columns='*')=>timeRead(table,()=>booksVerifiedReadAll(table,organizationId,columns,check,stats));
   const [journalResult,billResult,cashResult]=await Promise.all([
-    recoveryReadAll('books_journals',organizationId),
-    recoveryReadAll('books_bills',organizationId),
-    recoveryReadAll('books_cash_entries',organizationId)
+    read('books_journals','id,organization_id,local_id,entry_date,memo,source,source_key,currency,lines,created_at,updated_at'),
+    read('books_bills'),read('books_cash_entries')
   ]);check();
   for(const result of [journalResult,billResult,cashResult])if(result.error)throw result.error;
+  const mergeStarted=Date.now();
   const journals=journalResult.data;
   mergeBooksJournalRows(journals);
   booksFastReadBaseline = {scope:booksReadScope(),db,client:cloud.client,from:journalReadStarted};
   const bills=billResult.data;
+  const billIndex=new Map();
+  for(const b of db.bills||[])if(!billIndex.has(b.id))billIndex.set(b.id,b);
   (bills || []).forEach(row => {
     const lid = row.local_id || row.id;
     const meta = row.approval_meta || {};
-    const existing = (db.bills || []).find(b => b.id === lid);
+    const existing = billIndex.get(lid);
     if (existing) {
       mergeExpenseApprovalFromCloud(existing, row);
       return;
@@ -40508,6 +40632,7 @@ async function pullBooksFromCloud() {
       approved_by: meta.approved_by || null,
       approved_at: meta.approved_at || null
     });
+    billIndex.set(lid,db.bills[db.bills.length-1]);
   });
   // Cash entries from cloud
   try {
@@ -40551,22 +40676,21 @@ async function pullBooksFromCloud() {
       });
     }
   } catch (e) { throw e; }
-  // Prefer full settings pull first (includes coa_extra + overrides + control pins)
+  stats.mergeLedgerMs=Date.now()-mergeStarted;
+  const [settingsResult,coaResult,auditResult,rulesResult,mapsResult]=await metadata;check();
+  const optionalResult=r=>{
+    const result=r.status==='fulfilled'?r.value:{data:null,error:r.reason};
+    if(Array.isArray(result?.data)&&result.data.some(row=>row.organization_id!==organizationId))return {data:null,error:Error('Unexpected metadata workspace')};
+    return result||{data:null,error:Error('Missing metadata response')};
+  };
+  // Keep the prior merge order, but all network requests are already in flight.
   try {
-    await pullCoaSettingsFromCloud(organizationId);
-  } catch (e) {
-    if (!/does not exist|schema cache/i.test(String(e.message || e))) {
-      console.warn('coa settings pull', e.message || e);
-    }
+    await pullCoaSettingsFromCloud(organizationId,{configRevision,bankRevision,result:optionalResult(settingsResult)});
+  } catch(e) {
+    if(!/does not exist|schema cache/i.test(String(e.message||e)))console.warn('coa settings pull',e.message||e);
   }
-  // Independent optional metadata reads; apply the results in the original order.
-  const [coaResult,auditResult,rulesResult,mapsResult]=await Promise.allSettled([
-    journalClient.from('books_coa_extra').select('*').eq('organization_id',organizationId),
-    journalClient.from('books_audit_events').select('*').eq('organization_id',organizationId).order('at',{ascending:false}).limit(500),
-    journalClient.from('books_bank_rules').select('*').eq('organization_id',organizationId),
-    journalClient.from('books_import_maps').select('*').eq('organization_id',organizationId)
-  ]);check();
-  const optionalResult=r=>r.status==='fulfilled'?r.value:{data:null,error:r.reason};
+  check();
+  const metadataMergeStarted=Date.now();
   // Legacy books_coa_extra: only add missing codes; never overwrite richer local/settings rows
   try {
     const { data: coa }=optionalResult(coaResult);
@@ -40675,7 +40799,9 @@ async function pullBooksFromCloud() {
       });
     }
   } catch (e) { console.warn('pull import maps', e.message || e); }
-  persistDb();
+  check();stats.mergeMetadataMs=Date.now()-metadataMergeStarted;
+  const persistStarted=Date.now();persistDb();stats.persistMs=Date.now()-persistStarted;
+  console.info('InvoiceDey Books read phases',JSON.stringify({...stats,totalMs:Date.now()-journalReadStarted}));
 }
 
 
