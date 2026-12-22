@@ -99,7 +99,7 @@ const $ = id => document.getElementById(id);
 const statusEl = $('status');
 function setStatus(msg, ok=true){statusEl.textContent=msg;statusEl.style.display='block';statusEl.classList.toggle('error',!ok);}
 function appRedirectUrl() {
-  const redirect = new URL('app.html', location.href);
+  const redirect = new URL('/app.html', location.href);
   qs.forEach((v, k) => {
     if (['ref', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'invite'].includes(k)) {
       redirect.searchParams.set(k, v);
@@ -145,7 +145,7 @@ let mode='login', busy=false, ready=false, otpEmail='', invitation=null, resendE
 const requestedMode=qs.get('mode')==='register'?'register':qs.get('mode')==='login'?'login':null;
 const inviteToken=qs.get('invite');
 const recovery=qs.get('recovery')==='1'||initialHash.get('type')==='recovery';
-function callback(reset=false){const u=new URL('signup.html',location.href);appRedirectUrl().searchParams.forEach((v,k)=>u.searchParams.set(k,v));if(reset)u.searchParams.set('recovery','1');return u.href;}
+function callback(reset=false){const u=new URL('/signup.html',location.href);appRedirectUrl().searchParams.forEach((v,k)=>u.searchParams.set(k,v));if(reset)u.searchParams.set('recovery','1');return u.href;}
 function openApp(){location.replace(appRedirectUrl().href);}
 function render(m){
   mode=m;
