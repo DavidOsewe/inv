@@ -5632,6 +5632,7 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
       <div class="buttons" id="headerActions">
         <button class="button" id="headerPdfBtn" type="button" onclick="printInvoice();return false;" style="display:none">Download PDF</button>
         <button class="button" id="shareInvoiceBtn" type="button" onclick="shareInvoice();return false;" style="display:none">Share</button>
+        <button class="button" id="lungyaInvoiceEmailBtn" type="button" onclick="lungyaInvoiceEmail(edit?.id,'issued',true);return false;" style="display:none">Email invoice</button>
         <button class="button" id="headerReceiptBtn" type="button" onclick="printReceipt();return false;" style="display:none">Receipt</button>
         <button class="button primary" id="new">+ Create invoice</button>
       </div>
@@ -12494,6 +12495,8 @@ document.addEventListener('click', (e) => {
     } catch {}
     return;
   }
+  const em = e.target.closest('[data-lungya-email-reminder]');
+  if(em){e.preventDefault(); lungyaInvoiceEmail(em.getAttribute('data-lungya-email-reminder'),'reminder');return;}
   const wa = e.target.closest('[data-remind-wa]');
   if (wa) { e.preventDefault(); remindInvoice(wa.getAttribute('data-remind-wa'), 'whatsapp'); return; }
   const cp = e.target.closest('[data-remind-copy]');
@@ -13095,6 +13098,8 @@ function updateHeaderActions(view) {
 
   if (pdfBtn) pdfBtn.style.display = isEditor ? '' : 'none';
   if (shareBtn) shareBtn.style.display = isEditor ? '' : 'none';
+  const emailBtn = document.getElementById('lungyaInvoiceEmailBtn');
+  if(emailBtn) emailBtn.style.display = isEditor && can('invoices.write') ? '' : 'none';
 
   // Receipt only on editor, when invoice has payments, and Starter+ (or test override)
   const canReceipt = hasFeature('payment_receipts');
@@ -13732,6 +13737,7 @@ function renderCollectionsPanel() {
       </div>
       <button type="button" class="button small" data-remind-wa="${i.id}">WhatsApp</button>
       <button type="button" class="button small" data-remind-copy="${i.id}">Copy text</button>
+      <button type="button" class="button small" data-lungya-email-reminder="${i.id}">Email reminder</button>
     </div>`;
   };
 
@@ -49077,5 +49083,106 @@ html[data-id-brand-surface="workspace"] #notifPanel{width:min(480px,calc(100vw -
 }
 @media(max-width:640px){html.id-keyboard-open #chat .chat-layout[data-pane=room]{height:clamp(220px,calc(var(--chat-viewport,100dvh) - 90px),440px)}}
 </style>
+<style>
+#lungyaInvoiceEmailDialog{width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:1px solid #cbd5e1;border-radius:12px;color:#18293e;background:#fff;box-shadow:0 18px 60px #18293e26;box-sizing:border-box}
+#lungyaInvoiceEmailDialog [hidden]{display:none!important}
+#lungyaInvoiceEmailDialog::backdrop{background:#18293e80}
+#lungyaInvoiceEmailDialog h2{margin:0 0 8px;font-size:23px}
+#lungyaInvoiceEmailDialog p{font-size:14px;line-height:1.5}
+#lungyaInvoiceEmailDialog dl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr;margin:20px 0;gap:12px}
+#lungyaInvoiceEmailDialog dt{color:#475569;font-size:13px}
+#lungyaInvoiceEmailDialog dd{margin:0;overflow-wrap:anywhere;font-size:14px;font-weight:600}
+#lungyaInvoiceEmailDialog .email-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+#lungyaInvoiceEmailDialog :focus-visible{outline:3px solid #234db4;outline-offset:3px}
+#lungyaInvoiceEmailDialog button:disabled{opacity:.65}
+</style>
+<dialog id="lungyaInvoiceEmailDialog" aria-labelledby="lungyaEmailTitle">
+ <h2 id="lungyaEmailTitle">Email invoice</h2>
+ <p id="lungyaEmailStatus" role="status" aria-live="polite">Checking the saved cloud invoice…</p>
+ <dl id="lungyaEmailDetails" hidden></dl>
+ <div class="email-actions"><button type="button" class="button" id="lungyaEmailCancel">Close</button><button type="button" class="button primary" id="lungyaEmailSend" disabled hidden>Send email</button></div>
+</dialog>
+<script>
+(function(){
+ const dialog=document.getElementById('lungyaInvoiceEmailDialog');
+ const title=document.getElementById('lungyaEmailTitle'),message=document.getElementById('lungyaEmailStatus'),details=document.getElementById('lungyaEmailDetails'),send=document.getElementById('lungyaEmailSend'),cancel=document.getElementById('lungyaEmailCancel');
+ let scope=null,pending=false,serial=0,confirmed=null;
+ function current(s){return s&&workspaceCacheCurrent()&&cloud.user?.id===s.uid&&cloud.organizationId===s.organization_id&&can('invoices.write');}
+ function snapshot(inv){return JSON.stringify([inv.number,inv.client,inv.issue,inv.due,inv.currency,inv.tax,inv.status,inv.lines]);}
+ function clear(){confirmed=null;send.disabled=true;send.hidden=true;details.hidden=true;details.replaceChildren();}
+ function setMessage(s){message.textContent=s;}
+ function showDetails(p){
+  details.replaceChildren();
+  for(const [k,v] of [['To',p.recipient],['Client',p.client_name],['Business',p.organization_name],['Invoice',p.invoice_number],['Amount',p.amount],['Due date',p.due_date],['Subject',p.subject]]){
+   const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=String(v??'');details.append(dt,dd);
+  }
+  details.hidden=false;
+ }
+ async function invoke(body){
+  const {data,error}=await cloud.client.functions.invoke('send-invoice-email-v1',{body});
+  if(error){
+   const preview=body.action==='preview';
+   let msg=preview?'Invoice email service is unavailable. No email was sent.':'Invoice email delivery is unconfirmed. Check the email log before retrying.';
+   let status=Number(error.context?.status||error.status||0);
+   try{
+    const response=await error.context?.json();
+    const serviceMessage=String(response?.message||'');
+    if(status===402||/exceed_egress_quota|service.+restricted/i.test(serviceMessage)){
+     msg=preview?'The cloud service is temporarily unavailable. No email was sent. Try again when service resumes.':'The cloud service is temporarily unavailable. Delivery is unconfirmed; check the email log before retrying.';
+    }else if(serviceMessage&&response?.ok===false){
+     msg=serviceMessage;
+    }
+   }catch(_){}
+   if(status===402&&!/temporarily unavailable/.test(msg))msg=preview?'The cloud service is temporarily unavailable. No email was sent. Try again when service resumes.':'The cloud service is temporarily unavailable. Delivery is unconfirmed; check the email log before retrying.';
+   throw Error(msg);
+  }
+  if(!data?.ok)throw Error(data?.message||'Invoice email service unavailable');
+  return data;
+ }
+ window.lungyaInvoiceEmail=async function(localId,kind,fromEditor=false){
+  if(dialog.open||pending)return;
+  if(!workspaceCacheCurrent()||!can('invoices.write'))return toast('Verify your workspace and invoice access first.');
+  const inv=db.invoices.find(x=>String(x.id)===String(localId));
+  if(!inv||!inv.cloudId||!workspaceRowBelongs(inv,cloud.organizationId))return toast('Save and sync this invoice first.');
+  if(fromEditor&&edit&&snapshot(edit)!==snapshot(inv))return toast('Save invoice changes before emailing.');
+  if(['Draft','Void','Cancelled'].includes(inv.status))return toast('Mark the invoice as sent before emailing.');
+  if(!inv.publicShareEnabled||!inv.publicShareToken)return toast('Open the invoice and use Share to enable its link first.');
+  scope={uid:cloud.user.id,organization_id:cloud.organizationId,invoice_id:inv.cloudId,localId:inv.id,kind,snapshot:snapshot(inv)};
+  const s=scope,n=++serial;
+  clear();title.textContent=kind==='reminder'?'Email payment reminder':'Email invoice';cancel.textContent='Close';cancel.disabled=false;
+  setMessage('Checking the saved cloud invoice…');dialog.showModal();pending=true;
+  try{
+   const data=await invoke({action:'preview',organization_id:s.organization_id,invoice_id:s.invoice_id,kind});
+   if(n!==serial||!dialog.open)return;
+   if(!current(s)){clear();setMessage('Workspace access changed. Close this dialog and reopen the invoice.');return;}
+   if(data.accepted){setMessage(data.message);return;}
+   const p=data.preview, c=client(inv.client);
+   if(!p||p.invoice_number!==String(inv.number)||p.currency!==String(inv.currency).toUpperCase()||p.due_date!==String(inv.due)||p.total_minor!==toMinor(total(inv),inv.currency)||p.balance_minor!==toMinor(balanceDue(inv),inv.currency)||String(c?.email||'').trim()!==p.recipient){setMessage('The saved cloud copy differs from this workspace. Wait for sync, then reopen the invoice. No email was sent.');return;}
+   showDetails(p);setMessage('Review these saved details. Sending does not change the invoice, post a journal, or record a payment.');confirmed=p;send.hidden=false;send.disabled=false;
+  }catch(e){if(n===serial&&dialog.open)setMessage(e.message||'Could not preview email.');}
+  finally{pending=false;}
+ };
+ cancel.addEventListener('click',()=>{if(!pending||!confirmed)dialog.close();});
+ dialog.addEventListener('cancel',e=>{if(pending&&confirmed)e.preventDefault();});
+ dialog.addEventListener('close',()=>{serial++;scope=null;clear();});
+ send.addEventListener('click',async()=>{
+  const s=scope,p=confirmed,n=serial;
+  if(pending||!p)return;
+  if(!current(s)){clear();setMessage('Workspace access changed. No new email was sent. Reopen the invoice in the correct workspace.');return;}
+  const inv=db.invoices.find(x=>x.id===s.localId);
+  if(!inv||snapshot(inv)!==s.snapshot){clear();setMessage('Invoice changed. Close and reopen this preview.');return;}
+  send.disabled=true;cancel.disabled=true;pending=true;setMessage('Submitting email for delivery…');
+  try{
+   const data=await invoke({action:'send',organization_id:s.organization_id,invoice_id:s.invoice_id,kind:s.kind,fingerprint:p.fingerprint});
+   if(n!==serial||!dialog.open)return;
+   if(!current(s)){clear();setMessage('Workspace access changed. Close this dialog and reopen the invoice.');return;}
+   if(!data.accepted)throw Error('Email not confirmed. Check the email log.');
+   clear();setMessage(data.message||'Email accepted for delivery.');toast(data.already_sent?'Already accepted today':'Email accepted for delivery');
+  }catch(e){if(n===serial&&dialog.open){clear();setMessage(e.message||'Delivery not confirmed. Check the email log before retrying.');}}
+  finally{pending=false;cancel.disabled=false;}
+ });
+})();
+</script>
+
 </body>
 </html>
