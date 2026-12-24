@@ -15591,7 +15591,8 @@ function receiptsView() {
         <td style="color:var(--muted);font-size:12px">${r.method || '—'}${r.note ? `<div class="client-meta">${r.note}</div>` : ''}</td>
         <td class="right"><b>${money(r.amount, r.currency)}</b></td>
         <td class="right">
-          <button class="button small" type="button" data-receipt-pay-global="${r.invoiceId}" data-payment-id="${r.paymentId}">Download</button>
+          <div class="receipt-row-actions"><button class="button small" type="button" data-receipt-pay-global="${r.invoiceId}" data-payment-id="${r.paymentId}">Download</button>
+          ${window.lungyaReceiptEmailButton?.(r.invoiceId,r.paymentId)||''}</div>
         </td>
       </tr>`;
     }).join('')}</tbody>
@@ -47032,6 +47033,7 @@ function renderPayments() {
             <span><b>${money(p.amount, cur)}</b> · ${d}${p.method ? ' · ' + p.method : ''}${p.note ? ' · ' + p.note : ''}</span>
             <span class="pay-actions">
               <button class="button small" type="button" data-receipt-pay="${p.id}">Receipt</button>
+              ${window.lungyaReceiptEmailButton?.(edit.id,p.id,true)||''}
               <button class="button small danger" type="button" data-del-pay="${p.id}">Remove</button>
             </span>
           </li>`;
@@ -49180,6 +49182,117 @@ html[data-id-brand-surface="workspace"] #notifPanel{width:min(480px,calc(100vw -
    clear();setMessage(data.message||'Email accepted for delivery.');toast(data.already_sent?'Already accepted today':'Email accepted for delivery');
   }catch(e){if(n===serial&&dialog.open){clear();setMessage(e.message||'Delivery not confirmed. Check the email log before retrying.');}}
   finally{pending=false;cancel.disabled=false;}
+ });
+})();
+</script>
+
+<style>
+#lungyaReceiptEmailDialog{width:min(500px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;border:1px solid #cbd5e1;border-radius:12px;color:#18293e;background:#fff;box-shadow:0 18px 60px #18293e26;box-sizing:border-box}
+#lungyaReceiptEmailDialog [hidden]{display:none!important}
+#lungyaReceiptEmailDialog::backdrop{background:#18293e80}
+#lungyaReceiptEmailDialog h2{font-size:23px;margin:0 0 8px}
+#lungyaReceiptEmailDialog p{font-size:14px;line-height:1.55}
+#lungyaReceiptEmailDialog dl{display:grid;grid-template-columns:minmax(100px,1fr) 2fr;margin:20px 0;gap:12px}
+#lungyaReceiptEmailDialog dt{color:#475569;font-size:13px}
+#lungyaReceiptEmailDialog dd{margin:0;overflow-wrap:anywhere;font-size:14px;font-weight:600}
+#lungyaReceiptEmailDialog .receipt-email-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+#lungyaReceiptEmailDialog :focus-visible{outline:3px solid #234db4;outline-offset:3px}
+#lungyaReceiptEmailDialog button:disabled{opacity:.65}
+.receipt-row-actions{display:flex;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+</style>
+<dialog id="lungyaReceiptEmailDialog" aria-labelledby="lungyaReceiptEmailTitle">
+ <h2 id="lungyaReceiptEmailTitle">Email payment receipt</h2>
+ <p id="lungyaReceiptEmailStatus" role="status" aria-live="polite">Checking the saved payment…</p>
+ <dl id="lungyaReceiptEmailDetails" hidden></dl>
+ <p id="lungyaReceiptEmailNote" hidden>This email confirms a payment recorded by your business, not bank settlement or full payment of the invoice. It does not attach a PDF or enable a public share link.</p>
+ <div class="receipt-email-actions"><button class="button" type="button" id="lungyaReceiptEmailClose">Close</button><button class="button primary" type="button" id="lungyaReceiptEmailSend" disabled hidden>Send receipt</button></div>
+</dialog>
+<script>
+(function(){
+ const dialog=document.getElementById('lungyaReceiptEmailDialog'),message=document.getElementById('lungyaReceiptEmailStatus'),details=document.getElementById('lungyaReceiptEmailDetails'),note=document.getElementById('lungyaReceiptEmailNote'),send=document.getElementById('lungyaReceiptEmailSend'),close=document.getElementById('lungyaReceiptEmailClose');
+ let scope=null,confirmed=null,pending=false,submitting=false,serial=0;
+ const eq=(a,b)=>String(a??'')===String(b??'');
+ function allowed(){return workspaceCacheCurrent()&&can('invoices.write')&&hasFeature('payment_receipts')&&!!cloud.client&&!!cloud.user?.id;}
+ function current(s){return s&&allowed()&&cloud.user.id===s.uid&&cloud.organizationId===s.organization_id;}
+ function find(localId,payId){
+  const inv=(db.invoices||[]).find(x=>eq(x.id,localId));
+  const p=inv?.payments?.find(x=>eq(x.id,payId));
+  return {inv,p};
+ }
+ function eligible(inv,p){
+  if(!inv||!p||!inv.cloudId||!p.cloudId||!workspaceRowBelongs(inv,cloud.organizationId)||!workspaceRowBelongs(p,cloud.organizationId))return false;
+  if(['draft','void','cancelled'].includes(String(inv.status||'').toLowerCase())||p.receiptId||p.creditNoteId||p.writeOffId||p.skipJournal||p.postingOrigin&&p.postingOrigin!=='invoice_payment')return false;
+  return Number.isFinite(Number(p.amount))&&Number(p.amount)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(p.date||''));
+ }
+ function snapshot(inv,p){const c=client(inv.client);return JSON.stringify([inv.id,inv.cloudId,inv.number,inv.client,inv.currency,inv.status,p.id,p.cloudId,p.amount,p.date,p.postingOrigin,p.receiptId,p.creditNoteId,p.writeOffId,p.skipJournal,c?.name,c?.email]);}
+ function clear(){confirmed=null;send.disabled=true;send.hidden=true;details.hidden=true;note.hidden=true;details.replaceChildren();}
+ function setMessage(s){message.textContent=s;}
+ function show(p){
+  details.replaceChildren();
+  for(const [k,v] of [['To',p.recipient],['Client',p.client_name],['Business',p.organization_name],['Invoice',p.invoice_number],['Payment recorded',p.amount],['Payment date (UTC)',p.payment_date],['Email receipt reference',p.receipt_reference],['Subject',p.subject]]){
+   const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=String(v??'');details.append(dt,dd);
+  }
+  details.hidden=false;note.hidden=false;
+ }
+ async function invoke(body){
+  const {data,error}=await cloud.client.functions.invoke('send-payment-receipt-v1',{body});
+  if(error){
+   const preview=body.action==='preview';
+   const fallback=preview?'Receipt email service unavailable. No email was sent.':'Receipt email delivery is unconfirmed. Check the email log before retrying.';
+   const status=Number(error.context?.status||error.status||0);
+   let response=null;try{response=await error.context?.json();}catch(_){}
+   if(status===402||/exceed_egress_quota|service.+restricted/i.test(String(response?.message||'')))throw Error(preview?'Cloud service is temporarily unavailable. No email was sent.':'Cloud service is temporarily unavailable. Delivery is unconfirmed; check the email log.');
+   throw Error(response?.ok===false&&typeof response.message==='string'?response.message:fallback);
+  }
+  if(!data?.ok)throw Error(data?.message||'Receipt email service unavailable');
+  return data;
+ }
+ window.lungyaReceiptEmailButton=function(localId,payId,fromEditor=false){
+  const {inv,p}=find(localId,payId);
+  if(!allowed()||!eligible(inv,p))return '';
+  const enc=x=>encodeURIComponent(String(x));
+  return '<button class="button small" type="button" data-lungya-receipt-email="'+enc(localId)+'" data-lungya-receipt-payment="'+enc(payId)+'" data-lungya-receipt-editor="'+(fromEditor?'yes':'no')+'">Email receipt</button>';
+ };
+ async function open(localId,payId,fromEditor){
+  if(dialog.open||pending)return;
+  if(!allowed())return toast('Verify your workspace and receipt email access first.');
+  const {inv,p}=find(localId,payId);
+  if(!eligible(inv,p))return toast('A synced, directly recorded invoice payment is required.');
+  if(fromEditor&&edit&&eq(edit.id,inv.id)){const ep=edit.payments?.find(x=>eq(x.id,p.id));if(!ep||snapshot(edit,ep)!==snapshot(inv,p))return toast('Save the payment and invoice changes before emailing.');}
+  const s={uid:cloud.user.id,organization_id:cloud.organizationId,invoice_id:inv.cloudId,payment_id:p.cloudId,localId,payId,fromEditor,snapshot:snapshot(inv,p)};
+  scope=s;const n=++serial;clear();setMessage('Checking the saved payment…');dialog.showModal();pending=true;
+  try{
+   const data=await invoke({action:'preview',organization_id:s.organization_id,invoice_id:s.invoice_id,payment_id:s.payment_id});
+   if(n!==serial||!dialog.open)return;
+   const latest=find(s.localId,s.payId);
+   if(!current(s)||!eligible(latest.inv,latest.p)||snapshot(latest.inv,latest.p)!==s.snapshot){clear();setMessage('Workspace or payment changed. Close and reopen the receipt.');return;}
+   if(data.accepted){setMessage(data.message);return;}
+   const v=data.preview,c=client(latest.inv.client);
+   if(!v||v.invoice_number!==String(latest.inv.number)||v.currency!==String(latest.inv.currency).toUpperCase()||v.amount_minor!==toMinor(latest.p.amount,latest.inv.currency)||v.payment_date!==latest.p.date||v.recipient!==String(c?.email||'').trim()||!/^[0-9a-f]{64}$/.test(String(v.fingerprint||''))){setMessage('Saved cloud details differ from this workspace. Wait for sync, then reopen. No email was sent.');return;}
+   show(v);setMessage('Review the saved recipient and payment before sending.');confirmed=v;send.hidden=false;send.disabled=false;
+  }catch(e){if(n===serial&&dialog.open)setMessage(e.message||'Could not preview receipt.');}
+  finally{pending=false;}
+ }
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-lungya-receipt-email]');if(!b)return;e.preventDefault();e.stopPropagation();return open(decodeURIComponent(b.dataset.lungyaReceiptEmail),decodeURIComponent(b.dataset.lungyaReceiptPayment),b.dataset.lungyaReceiptEditor==='yes');});
+ close.addEventListener('click',()=>{if(!submitting)dialog.close();});
+ dialog.addEventListener('cancel',e=>{if(submitting)e.preventDefault();});
+ dialog.addEventListener('close',()=>{serial++;scope=null;clear();});
+ send.addEventListener('click',async()=>{
+  const s=scope,v=confirmed,n=serial;
+  if(pending||!v)return;
+  const {inv,p}=find(s.localId,s.payId);
+  if(!current(s)||!eligible(inv,p)||snapshot(inv,p)!==s.snapshot){clear();setMessage('Workspace or payment changed. No email sent. Reopen the preview.');return;}
+  if(s.fromEditor&&edit&&eq(edit.id,inv.id)){const ep=edit.payments?.find(x=>eq(x.id,p.id));if(!ep||snapshot(edit,ep)!==s.snapshot){clear();setMessage('Save invoice changes and reopen the preview.');return;}}
+  pending=true;submitting=true;send.disabled=true;close.disabled=true;setMessage('Submitting receipt email…');
+  try{
+   const data=await invoke({action:'send',organization_id:s.organization_id,invoice_id:s.invoice_id,payment_id:s.payment_id,fingerprint:v.fingerprint});
+   if(n!==serial||!dialog.open)return;
+   clear();
+   if(!current(s)){setMessage('Workspace access changed. Check the receipt in its original workspace.');return;}
+   if(!data.accepted)throw Error('Delivery not confirmed. Check the email log.');
+   setMessage(data.message||'Receipt email accepted for delivery.');toast(data.already_sent?'Receipt already accepted':'Receipt email accepted for delivery');
+  }catch(e){if(n===serial&&dialog.open){clear();setMessage(e.message||'Delivery not confirmed. Check the email log.');}}
+  finally{pending=false;submitting=false;close.disabled=false;}
  });
 })();
 </script>
