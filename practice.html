@@ -82,7 +82,7 @@ html[data-id-brand-surface="pos"] .gate-card .id-wordmark{--id-wordmark-size:29p
 @media(prefers-reduced-motion:reduce){html[data-id-brand-surface="pos"] .cart-panel{transition:none!important}}
 
 </style>
-<style>.materiality-context{margin-top:12px;padding:10px;border:1px solid #94a3b855;border-radius:8px;font-size:12px;overflow-wrap:anywhere}.materiality-context p{margin:5px 0}.materiality-context button{white-space:normal}</style></head><body><aside><h2><span class="id-wordmark" role="img" aria-label="Lungya">lung<span class="id-wordmark-ending">ya</span></span></h2><small>Practice workspace</small><nav><button id="register">Engagements</button></nav><div id="engnav" hidden><div class="nav-label">Engagement workspace</div><div id="engcontext"></div><nav id="sixnav" aria-label="Engagement workspaces"></nav></div><p><a href="app.html">← Back to Lungya</a></p><small>Practice — FD06D.1</small></aside><main><header><div><h1>Practice</h1><span id="identity" class="muted">Verifying workspace…</span></div><button id="refresh">Refresh</button></header><nav id="subnav" aria-label="Workspace sections" hidden></nav><div id="notice" role="alert"></div><section id="content" class="panel">Loading…</section></main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
+<style>.materiality-context{margin-top:12px;padding:10px;border:1px solid #94a3b855;border-radius:8px;font-size:12px;overflow-wrap:anywhere}.materiality-context p{margin:5px 0}.materiality-context button{white-space:normal}</style></head><body><aside><h2><span class="id-wordmark" role="img" aria-label="Lungya">lung<span class="id-wordmark-ending">ya</span></span></h2><small>Practice workspace</small><nav><button id="register">Engagements</button></nav><div id="engnav" hidden><div class="nav-label">Engagement workspace</div><div id="engcontext"></div><nav id="sixnav" aria-label="Engagement workspaces"></nav></div><p><a href="app.html">← Back to Lungya</a></p><small>Practice — FD06D.3</small></aside><main><header><div><h1>Practice</h1><span id="identity" class="muted">Verifying workspace…</span></div><button id="refresh">Refresh</button></header><nav id="subnav" aria-label="Workspace sections" hidden></nav><div id="notice" role="alert"></div><section id="content" class="panel">Loading…</section></main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
 'use strict';
 const client=window.supabase.createClient('https://spzrnnqeshejdmnocvut.supabase.co','sb_publishable_cI6BHYTzGjADHJIjm8r6ng_2Q8_tlhQ',{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,flowType:'pkce',storage:localStorage}});
 const content=document.getElementById('content'), notice=document.getElementById('notice');let ctx=null,epoch=0;const org=new URLSearchParams(location.search).get('org');
@@ -299,16 +299,39 @@ async function materialityContext(c,e,role,host){
 }
 async function materialityHistory(c,e,role){
  const seq=++epoch;workspaceNav(c,e,role,'Planning','Materiality');content.replaceChildren();el('h2','Materiality assessment',content);el('p','Independent assessment history. Financial baseline approval does not constitute materiality approval.',content);
- const [versions,events]=await Promise.all([allRows('practice_materiality_versions_v1',e),allRows('practice_materiality_events_v1',e)]);
+ const [versions,events,financials]=await Promise.all([allRows('practice_materiality_versions_v1',e),allRows('practice_materiality_events_v1',e),allRows('practice_financial_versions_v1',e)]);
  if(seq!==epoch||ctx!==c)return;
- if(!versions.length)el('p','No saved assessments.',content);
- for(const a of versions.sort((x,y)=>y.revision-x.revision)){
-  const history=events.filter(x=>x.materiality_id===a.id).sort((x,y)=>y.event_sequence-x.event_sequence);
-  const d=el('details',null,content);d.className='panel';d.open=a===versions[0];el('summary','Revision '+a.revision+' — '+(history[0]?.event_type||'Unknown'),d);
-  el('p','Financial revision '+a.financial_revision+' · '+a.currency,d);el('p',a.benchmark_name+': '+a.benchmark_amount,d);
-  for(const [label,key] of [['Overall','overall'],['Performance','performance'],['Clearly trivial','trivial']])el('p',label+': '+Number(a[key]).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}),d);
-  el('p',a.rationale,d);for(const ev of history)el('p',ev.event_sequence+' · '+ev.event_type+' · '+new Date(ev.created_at).toLocaleString()+' · '+ev.note,d);
+ versions.sort((x,y)=>y.revision-x.revision);financials.sort((x,y)=>y.revision-x.revision);
+ const latest=versions[0], historyFor=a=>events.filter(x=>x.materiality_id===a.id).sort((x,y)=>x.event_sequence-y.event_sequence), last=latest?historyFor(latest).at(-1):null;
+ const canPrepare=e.status==='accepted'&&['partner','manager','preparer'].includes(role), canReview=e.status==='accepted'&&['partner','reviewer'].includes(role);
+ const active=()=>seq===epoch&&ctx===c;
+ let busy=false;
+ async function mutate(name,args){if(!active()||busy)return;busy=true;try{await rpc(c,name,{p_eng:e.id,...args});if(active())await materialityHistory(c,e,role);}finally{busy=false;}}
+ const fmt=(n,currency)=>currency+' '+Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+ if(latest&&last){
+  const actions=el('div',null,content);actions.className='panel';el('h3','Latest assessment — revision '+latest.revision,actions);el('p','Status: '+last.event_type,actions);
+  const submit=canPrepare&&last.event_type==='created';
+  const review=canReview&&last.event_type==='submitted'&&latest.actor_id!==c.user&&last.actor_id!==c.user;
+  if(submit||review){const note=field(actions,'Decision note','textarea');for(const [label,action] of (submit?[['Submit for independent review','submitted']]:[['Approve assessment','approved'],['Return for revision','returned']]))button(actions,label,async()=>{if(!note.value.trim())throw Error('Decision note required');if(action==='approved'&&!confirm('Approve this materiality assessment as the effective revision?'))return;await mutate('practice_materiality_action_v1',{p_revision:latest.revision,p_action:action,p_note:note.value.trim(),p_expected_sequence:last.event_sequence});},action!=='returned');}
+  else if(last.event_type==='submitted')el('p','Awaiting an independent authorised reviewer.',actions);
  }
+ if(canPrepare&&last?.event_type!=='submitted'&&financials.length){
+  const form=el('details',null,content);form.className='panel';el('summary',latest?'Create revised assessment':'Create assessment',form);
+  const source=el('select',null,el('label','Financial source revision',form));for(const f of financials)source.add(new Option('Revision '+f.revision+' · '+f.currency,String(f.revision)));
+  if(latest&&financials.some(f=>f.revision===latest.financial_revision))source.value=String(latest.financial_revision);
+  const benchmark=field(form,'Benchmark name');benchmark.value=latest?.benchmark_name||'Profit before tax';
+  const amount=field(form,'Benchmark amount','number');amount.step='0.01';amount.value=latest?.benchmark_amount??'';
+  const overall=field(form,'Overall materiality (%)','number'), performance=field(form,'Performance materiality (% of overall)','number'),trivial=field(form,'Clearly trivial (% of overall)','number');
+  for(const [input,value] of [[overall,latest?.overall_percent??5],[performance,latest?.performance_percent??75],[trivial,latest?.trivial_percent??5]]){input.step='0.000001';input.value=value;}
+  const rationale=field(form,'Professional judgement and rationale','textarea');rationale.value=latest?.rationale||'';
+  el('p','Manually reconcile the benchmark to the selected financial source. Changing the source does not automatically update the benchmark amount.',form);
+  const preview=el('p','',form);const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+  function calculate(){const f=financials.find(x=>String(x.revision)===source.value), n=Number(amount.value),o=Number(overall.value),p=Number(performance.value),t=Number(trivial.value);const valid=[n,o,p,t].every(Number.isFinite)&&n>0&&o>0&&o<=100&&p>0&&p<=100&&t>0&&t<p&&benchmark.value.trim()&&rationale.value.trim()&&f;const om=round(n*o/100),pm=round(om*p/100),ct=round(om*t/100);preview.textContent=valid?'Overall: '+fmt(om,f.currency)+' | Performance: '+fmt(pm,f.currency)+' | Clearly trivial: '+fmt(ct,f.currency):'Complete valid benchmark, percentages and rationale.';return valid&&om>0&&pm>0&&ct<pm;}
+  for(const input of [source,benchmark,amount,overall,performance,trivial,rationale])input.addEventListener('input',calculate);calculate();
+  button(form,'Save new assessment revision',async()=>{if(!calculate())throw Error('Invalid assessment inputs');await mutate('practice_materiality_create_v1',{p_financial_revision:Number(source.value),p_expected_revision:latest?.revision??0,p_benchmark_name:benchmark.value.trim(),p_benchmark_amount:Number(amount.value),p_overall_percent:Number(overall.value),p_performance_percent:Number(performance.value),p_trivial_percent:Number(trivial.value),p_rationale:rationale.value.trim()});},true);
+ }
+ el('h3','Revision history',content);if(!versions.length)el('p','No saved assessments.',content);
+ for(const a of versions){const history=historyFor(a);const d=el('details',null,content);d.className='panel';d.open=a===latest;el('summary','Revision '+a.revision+' — '+(history.at(-1)?.event_type||'Unknown'),d);el('p','Financial revision '+a.financial_revision+' · '+a.currency,d);el('p',a.benchmark_name+': '+fmt(a.benchmark_amount,a.currency),d);for(const [label,key] of [['Overall','overall'],['Performance','performance'],['Clearly trivial','trivial']])el('p',label+': '+fmt(a[key],a.currency),d);el('p',a.rationale,d);for(const ev of history)el('p',ev.event_sequence+' · '+ev.event_type+' · '+new Date(ev.created_at).toLocaleString()+' · '+ev.note,d);}
 }
 
 function workspaceNav(c,e,role,area,section){
