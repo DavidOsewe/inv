@@ -10761,6 +10761,7 @@ async function startCloudSync(client, user) {
   try { return await task; } finally { if (workspaceStartupFlights.get(user.id) === task) workspaceStartupFlights.delete(user.id); }
 }
 async function startCloudSyncInner(client, user) {
+  lungyaClearLedgerMemo();
   clearTimeout(cloud.timer); clearTimeout(cloud.booksTimer);
   cloud.timer=null; cloud.booksTimer=null; cloud.hydrated=false; cloud.syncing=false;
   cloud.client=client; cloud.user=user;
@@ -10819,7 +10820,7 @@ async function startCloudSyncInner(client, user) {
     try { await processDueRecurringSchedules(); } catch (e) { console.warn("recurring process", e); }
     try { processDueRecurringJournals(); } catch (e) { console.warn("recurring journals", e); }
     // Do not bulk-upload historical books automatically at login.
-    try { LIVE_SYNC.lastPullAt = Date.now(); startLiveSyncWatchers(); } catch (_) {}
+    try { LIVE_SYNC.lastPullAt = Date.now(); lungyaPollRun('full',LIVE_SYNC.pollMs,r=>{r.outcome='success';return false;}).catch(()=>{}); startLiveSyncWatchers(); } catch (_) {}
     // After site-data clear: confirm restore so user knows the same org came back
     try {
       const orgName = (db.profile && db.profile.name) || '';
@@ -11031,11 +11032,7 @@ function pruneBooksForStorage(level) {
       return docs.map(d => {
         if (!d || typeof d !== 'object') return d;
         const o = Object.assign({}, d);
-        // Base64 / data-URL bodies are the #1 quota killer
-        if (o.data && String(o.data).length > 500) o.data = null;
-        if (o.dataUrl && String(o.dataUrl).length > 500) o.dataUrl = null;
-        if (o.base64 && String(o.base64).length > 500) o.base64 = null;
-        if (o.content && String(o.content).length > 2000) o.content = '[trimmed]';
+        // Leave retained evidence intact; only finalize after confirmed upload and durable local write.
         return o;
       });
     };
@@ -11299,6 +11296,99 @@ function idbGetAttachment(docId) {
  * Path: org/{organization_id}/supporting-docs/{doc_id}/{safe_filename}
  * Bucket: supporting-docs (private). See supporting_docs_storage_v1.sql
  */
+/* Lungya P1D: verified new Books document references. No migration of historical rows. */
+function lungyaDocScope(){
+ try{
+  if(workspaceCacheCurrent()&&cloud?.user?.id&&cloud?.client&&cloud.organizationId){
+   const role=currentOrgRole();if(!role||role==='none')return null;
+   return [db,cloud.client,cloud.user.id,String(cloud.organizationId),role];
+  }
+  if(!cloud?.user&&!activeUserId&&!workspaceTransitioning)return [db,null,null,null,'local'];
+ }catch(_){}
+ return null;
+}
+function lungyaDocScopeSame(a,b){return !!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]);}
+function lungyaDocCurrent(scope){return lungyaDocScopeSame(scope,lungyaDocScope());}
+function lungyaDocPathAllowed(path,org){
+ if(typeof path!=='string'||!org)return false;
+ const p=path.split('/');
+ return p.length===5&&p[0]==='org'&&p[1]===String(org)&&p[2]==='supporting-docs'&&
+  /^[A-Za-z0-9_-]{1,128}$/.test(p[3])&&p[4]!=='.'&&p[4]!=='..'&&
+  /^[A-Za-z0-9_.()+ -]{1,180}$/.test(p[4]);
+}
+function lungyaIsVerifiedDocRef(doc,org){
+ return !!doc&&doc.storage_ref_version===1&&doc.storage_provider==='supabase'&&
+  doc.storage_bucket===SUPPORTING_DOCS_BUCKET&&doc.organization_id===org&&
+  typeof doc.id==='string'&&typeof doc.name==='string'&&
+  Number.isSafeInteger(doc.storage_bytes)&&doc.storage_bytes>0&&doc.storage_bytes<=SUPPORTING_DOCS_MAX_BYTES&&
+  /^[0-9a-f]{64}$/.test(doc.storage_sha256||'')&&
+  lungyaDocPathAllowed(doc.storage_path,org)&&
+  doc.storage_path===supportingDocStoragePath(org,doc.id,doc.name);
+}
+function lungyaCompactDoc(doc,org){
+ // Always return a copy. Never discard inline-only or unverified legacy evidence.
+ const result={...doc};
+ if(lungyaIsVerifiedDocRef(result,org)){
+  delete result.dataUrl;delete result.data;delete result.base64;
+  // A short-lived signed URL is not durable metadata.
+  delete result.cloudUrl;
+ }
+ return result;
+}
+async function lungyaDocHash(bytes){
+ if(!globalThis.crypto?.subtle)return null;
+ const digest=await globalThis.crypto.subtle.digest('SHA-256',bytes);
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function lungyaDocBytesMatch(doc,bytes,org){
+ if(!lungyaIsVerifiedDocRef(doc,org))return true;
+ if(!bytes||bytes.length!==doc.storage_bytes)return false;
+ try{return (await lungyaDocHash(bytes))===doc.storage_sha256;}catch(_){return false;}
+}
+async function lungyaDocBodyMatch(doc,body,org){
+ if(!lungyaIsVerifiedDocRef(doc,org))return true;
+ try{return await lungyaDocBytesMatch(doc,dataUrlToUint8Array(body),org);}catch(_){return false;}
+}
+async function lungyaFinalizeNewDoc({doc,org,path,bytes,receipt,stash,current,hash=lungyaDocHash}){
+ if(!current())return null;
+ // Only a positive, matching upload receipt can authorize removing inline data.
+ if(receipt?.error||receipt?.data?.path!==path||!lungyaDocPathAllowed(path,org)||
+    path!==supportingDocStoragePath(org,doc.id,doc.name)||!bytes?.length||bytes.length>SUPPORTING_DOCS_MAX_BYTES)return {...doc};
+ const confirmed={...doc,storage_path:path,storage_bucket:SUPPORTING_DOCS_BUCKET,organization_id:org,
+   uploaded_at:new Date().toISOString()};
+ try{
+  const sha=await hash(bytes);if(!current())return null;
+  if(!/^[0-9a-f]{64}$/.test(sha||''))return confirmed;
+  const reference={...confirmed,storage_ref_version:1,storage_provider:'supabase',storage_bytes:bytes.length,storage_sha256:sha};
+  // Wait for successful durable attachment transaction before compacting.
+  const saved=await stash(doc.id,reference);
+  if(!current())return null;
+  return saved&&lungyaIsVerifiedDocRef(reference,org)?lungyaCompactDoc(reference,org):confirmed;
+ }catch(_){return current()?confirmed:null;}
+}
+function lungyaAuditDocCopy(doc){
+ // Retain ids, storage path and role/source, as well as unverified legacy bodies.
+ // Do not preserve a transient signed URL alongside a durable private path.
+ if(!doc||typeof doc!=='object')return doc;
+ const result={...doc};
+ if(result.storage_path||result.storagePath)delete result.cloudUrl;
+ return result;
+}
+
+// Do not submit a financial record silently missing selected evidence.
+async function lungyaReadBookEvidence(inputId){
+ const scope=lungyaDocScope();if(!scope)throw Error('Workspace access is not verified. Reopen this form and try again.');
+ const input=document.getElementById(inputId),files=Array.from(input?.files||[]);
+ if(files.length>5)throw Error('Attach no more than five files at a time.');
+ if(files.some(f=>f.size>SUPPORTING_DOCS_MAX_BYTES))throw Error('Each supporting file must be 5 MB or smaller.');
+ const docs=await readSupportingDocsFromInput(inputId);
+ if(!lungyaDocCurrent(scope))throw Error('Workspace changed. Reopen the form and try again.');
+ const selected=Array.from(document.getElementById(inputId)?.files||[]);
+ if(selected.length!==files.length||selected.some((f,i)=>f!==files[i])||docs.length!==files.length)
+  throw Error('Some selected documents could not be attached. Check the files and retry.');
+ return docs;
+}
+
 const SUPPORTING_DOCS_BUCKET = 'supporting-docs';
 const SUPPORTING_DOCS_MAX_BYTES = 5 * 1024 * 1024; // 5 MB (bucket limit matches)
 
@@ -11311,7 +11401,7 @@ function getActiveOrgIdForDocs() {
 
 function safeDocFileName(name) {
   const base = String(name || 'document').replace(/[^\w.\-()+ ]+/g, '_').replace(/\s+/g, ' ').trim();
-  return (base || 'document').slice(0, 180);
+  const safe=(base||'document').slice(0,180);return safe==='.'||safe==='..'?'document':safe;
 }
 
 function supportingDocStoragePath(orgId, docId, fileName) {
@@ -11330,84 +11420,57 @@ function dataUrlToUint8Array(dataUrl) {
 }
 
 /** Upload one supporting doc to org storage. Mutates doc with storage_path on success. */
-async function uploadSupportingDocToCloud(doc, opts) {
-  if (!doc || doc.storage_path) return doc;
-  const orgId = (opts && opts.organizationId) || getActiveOrgIdForDocs();
-  if (!orgId || orgId!==getActiveOrgIdForDocs()) return doc;
-  const body = doc.dataUrl || doc.data || null;
-  if (!body || String(body).length < 32) return doc;
-  try {
-    const client = await getSupabase();
-    if (!client) return doc;
-    const { data: { session } } = await client.auth.getSession();
-    if (!session) return doc;
-
-    if (!doc.id) {
-      doc.id = (typeof crypto !== 'undefined' && crypto.randomUUID)
-        ? crypto.randomUUID()
-        : ('doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8));
+async function uploadSupportingDocToCloud(doc, opts={}) {
+  if(!doc||doc.storage_path)return doc;
+  const scope=opts.scope||lungyaDocScope(),orgId=scope?.[3],client=scope?.[1];
+  const current=()=>lungyaDocCurrent(scope);
+  if(!orgId||!client||!current()||(opts.organizationId&&opts.organizationId!==orgId))return null;
+  const body=doc.dataUrl||doc.data||null;
+  if(!body||String(body).length<32)return doc;
+  try{
+    const {data:{session},error:sessionError}=await client.auth.getSession();
+    if(!current())return null;
+    if(sessionError||!session||session.user?.id!==scope[2])return doc;
+    const input={...doc,id:doc.id||crypto.randomUUID(),name:doc.name||'document'};
+    const path=supportingDocStoragePath(orgId,input.id,input.name);
+    if(!lungyaDocPathAllowed(path,orgId))return doc;
+    const bytes=dataUrlToUint8Array(String(body).startsWith('data:')?body:('data:application/octet-stream;base64,'+body));
+    if(!bytes?.length||bytes.length>SUPPORTING_DOCS_MAX_BYTES)return doc;
+    // New Books uploads are immutable by key. On ambiguous/conflicting upload preserve inline data.
+    const receipt=await client.storage.from(SUPPORTING_DOCS_BUCKET).upload(path,bytes,{contentType:input.type||'application/octet-stream',upsert:!opts.compact});
+    if(!current())return null;
+    if(receipt?.error){console.warn('Supporting document upload not confirmed');return doc;}
+    if(opts.compact){
+      return await lungyaFinalizeNewDoc({doc:input,org:orgId,path,bytes,receipt,stash:idbPutAttachment,current});
     }
-    const path = supportingDocStoragePath(orgId, doc.id, doc.name || 'document');
-    const bytes = dataUrlToUint8Array(String(body).startsWith('data:') ? body : ('data:application/octet-stream;base64,' + body));
-    if (!bytes || !bytes.length) return doc;
-    if (bytes.length > SUPPORTING_DOCS_MAX_BYTES) {
-      console.warn('supporting doc too large for cloud', doc.name, bytes.length);
-      return doc;
-    }
-    const contentType = doc.type || 'application/octet-stream';
-    const { error } = await client.storage
-      .from(SUPPORTING_DOCS_BUCKET)
-      .upload(path, bytes, { contentType, upsert: true });
-    if (error) {
-      console.warn('uploadSupportingDocToCloud', error.message || error);
-      return doc;
-    }
-    doc.storage_path = path;
-    doc.storage_bucket = SUPPORTING_DOCS_BUCKET;
-    doc.organization_id = orgId;
-    doc.uploaded_at = new Date().toISOString();
-    // Keep local body for offline; strip happens on persist
-    return doc;
-  } catch (e) {
-    console.warn('uploadSupportingDocToCloud', e && e.message || e);
-    return doc;
-  }
+    // Existing legacy/chat flow retains the inline data.
+    return {...input,storage_path:path,storage_bucket:SUPPORTING_DOCS_BUCKET,organization_id:orgId,uploaded_at:new Date().toISOString()};
+  }catch(_){return current()?doc:null;}
 }
 
-/** Upload any docs that still only have a local body (best-effort, non-blocking callers). */
-async function uploadSupportingDocsBatch(docs) {
-  if (!Array.isArray(docs) || !docs.length) return docs || [];
-  const orgId = getActiveOrgIdForDocs();
-  if (!orgId) return docs;
-  const out = [];
-  for (const d of docs) {
-    try {
-      out.push(await uploadSupportingDocToCloud(d, { organizationId: orgId }));
-    } catch (_) {
-      out.push(d);
-    }
+async function uploadSupportingDocsBatch(docs,opts={}){
+  if(!Array.isArray(docs)||!docs.length)return docs||[];
+  const scope=opts.scope||lungyaDocScope();
+  if(!lungyaDocCurrent(scope))return [];
+  if(!scope[3])return docs;
+  const out=[];
+  for(const doc of docs){
+    if(!lungyaDocCurrent(scope))return [];
+    const result=await uploadSupportingDocToCloud(doc,{...opts,scope});
+    if(!lungyaDocCurrent(scope)||!result)return [];
+    out.push(result);
   }
   return out;
 }
 
-async function createSupportingDocSignedUrl(storagePath, expiresSec) {
-  const org=getActiveOrgIdForDocs();
-  if (!storagePath || !org || !String(storagePath).startsWith('org/'+org+'/supporting-docs/')) return null;
-  try {
-    const client = await getSupabase();
-    if (!client) return null;
-    const { data, error } = await client.storage
-      .from(SUPPORTING_DOCS_BUCKET)
-      .createSignedUrl(String(storagePath), expiresSec || 180);
-    if (error) {
-      console.warn('createSupportingDocSignedUrl', error.message || error);
-      return null;
-    }
-    return data && data.signedUrl ? data.signedUrl : null;
-  } catch (e) {
-    console.warn('createSupportingDocSignedUrl', e && e.message || e);
-    return null;
-  }
+async function createSupportingDocSignedUrl(storagePath,expiresSec,scope=lungyaDocScope()){
+  const org=scope?.[3],client=scope?.[1];
+  if(!client||!lungyaDocCurrent(scope)||!lungyaDocPathAllowed(storagePath,org))return null;
+  try{
+    const {data,error}=await client.storage.from(SUPPORTING_DOCS_BUCKET).createSignedUrl(storagePath,Math.min(300,Math.max(1,expiresSec||180)));
+    if(error||!lungyaDocCurrent(scope))return null;
+    return data?.signedUrl||null;
+  }catch(_){return null;}
 }
 
 /** Persist document bodies outside the main DB JSON (so prune can strip mirrors safely). */
@@ -11429,6 +11492,8 @@ function stashSupportingDocsBodies(docs) {
           data: o.dataUrl ? null : body,
           storage_path: o.storage_path || null,
           storage_bucket: o.storage_bucket || null,
+          storage_sha256: o.storage_sha256 || null,
+          storage_bytes: o.storage_bytes || null,
           at: o.at || new Date().toISOString()
         });
       } catch (_) {}
@@ -11437,22 +11502,37 @@ function stashSupportingDocsBodies(docs) {
   });
 }
 
-async function hydrateSupportingDoc(doc) {
-  if (!doc) return null;
-  if (doc.dataUrl && String(doc.dataUrl).length > 100) return doc;
-  if (doc.data && String(doc.data).length > 100 && String(doc.data).startsWith('data:')) {
-    doc.dataUrl = doc.data;
-    return doc;
+async function hydrateSupportingDoc(doc,scope=lungyaDocScope()){
+  if(!doc||!lungyaDocCurrent(scope))return null;
+  const out={...doc};
+  if(out.organization_id&&out.organization_id!==scope[3])return null;
+  const path=out.storage_path||out.storagePath;
+  if(path&&!lungyaDocPathAllowed(path,scope[3]))return null;
+  if(out.dataUrl&&String(out.dataUrl).length>100){
+    if(await lungyaDocBodyMatch(out,out.dataUrl,scope[3])){
+      return lungyaDocCurrent(scope)?out:null;
+    }
+    delete out.dataUrl;
   }
-  if (!doc.id) return doc;
-  const stored = await idbGetAttachment(doc.id);
-  if (stored && stored.dataUrl) {
-    doc.dataUrl = stored.dataUrl;
-    if (stored.type) doc.type = doc.type || stored.type;
-    if (stored.name) doc.name = doc.name || stored.name;
-    if (stored.storage_path && !doc.storage_path) doc.storage_path = stored.storage_path;
+  if(out.data&&String(out.data).length>100&&String(out.data).startsWith('data:')){
+    if(await lungyaDocBodyMatch(out,out.data,scope[3])){
+      out.dataUrl=out.data;return lungyaDocCurrent(scope)?out:null;
+    }
   }
-  return doc;
+  if(!lungyaDocCurrent(scope))return null;
+  if(!out.id)return out;
+  const stored=await idbGetAttachment(out.id);
+  if(!lungyaDocCurrent(scope))return null;
+  if(stored&&stored.dataUrl){
+    // For verified references, only use the exact version that was durably stored at upload.
+    if(lungyaIsVerifiedDocRef(out,scope[3])&&
+       (stored.storage_path!==out.storage_path||stored.storage_sha256!==out.storage_sha256))return out;
+    if(!(await lungyaDocBodyMatch(out,stored.dataUrl,scope[3])))return lungyaDocCurrent(scope)?out:null;
+    if(!lungyaDocCurrent(scope))return null;
+    out.dataUrl=stored.dataUrl;out.type=out.type||stored.type;out.name=out.name||stored.name;
+    if(stored.storage_path&&!out.storage_path&&lungyaDocPathAllowed(stored.storage_path,scope[3]))out.storage_path=stored.storage_path;
+  }
+  return out;
 }
 
 
@@ -11549,9 +11629,6 @@ function persistDb() {
       return docs.map(d => {
         if (!d || typeof d !== 'object') return d;
         const o = Object.assign({}, d);
-        if (o.dataUrl && String(o.dataUrl).length > 8000) o.dataUrl = null;
-        if (o.data && String(o.data).length > 8000) o.data = null;
-        if (o.base64 && String(o.base64).length > 8000) o.base64 = null;
         return o;
       });
     };
@@ -13154,7 +13231,7 @@ function setInventoryTab(tab) {
   try { saveNavState('inventory'); } catch (_) {}
 }
 
-function inventoryView(tab) {
+function inventoryView(tab,options={}) {
   ensurePosDb();
   ensureInventoryMounted();
   setInventoryTab(tab || _invTab || 'today');
@@ -13162,7 +13239,7 @@ function inventoryView(tab) {
   try {
     if (t === 'today') replenishView();
     else if (t === 'move') transfersView();
-    else if (t === 'buy') purchasesView();
+    else if (t === 'buy') purchasesView({renderOnly:!!options.purchasesFresh});
     else if (t === 'catalog') productsView();
     else if (t === 'count') {
       /* static panel */
@@ -16241,6 +16318,7 @@ function currentOrgRole() {
 function setCurrentOrgRole(role) {
   const r = String(role || '').toLowerCase().trim();
   const normalized = ORG_ROLES.includes(r) ? r : null;
+  if(cloud.memberRole!==normalized)lungyaClearLedgerMemo();
   cloud.memberRole = cloud.orgRole = normalized;
   cloud.verifiedRoleStamp = normalized ? orgRoleStamp() : null;
   db.myOrgRole = normalized; db.myOrgRoleFor = cloud.verifiedRoleStamp;
@@ -18481,7 +18559,7 @@ function arAlertDesktop(s,n){
   note.onclick=()=>{note.close();if(!arAlertCurrent(s)||!arAlertVisible(n,s))return;try{window.focus();arAlertOpen(n);}catch(_){}};
  }catch(_){/* Unsupported OS/browser: in-app centre remains available. */}
 }
-async function arAlertScan(force=false){
+async function arAlertScan(force=false,report){
  const s=arAlertScope();if(!s){refreshNotificationUi();return false;}
  if(arAlertFlight)return arAlertFlight.key===s.key?arAlertFlight.promise:false;
  if(!force&&arAlertLastScope===s.key&&Date.now()-arAlertLastAt<30000)return false;
@@ -18521,8 +18599,9 @@ async function arAlertScan(force=false){
   // Keep the active register updated by the existing approval retrieval path on real queue changes.
   const fingerprint=s.key+'|'+fresh.map(n=>n.key).sort().join('|');
   if(document.getElementById('approvals')?.classList.contains('active')&&flight.key===s.key&&arAlertRegisterFingerprint!==fingerprint){arAlertRegisterFingerprint=fingerprint;pullApprovalsSliceFromCloud().then(()=>{if(arAlertCurrent(s)&&document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();}).catch(()=>{});}
+  if(report)report.outcome=arAlertError?'failure':'success';
   return !arAlertError;
- })().catch(()=>{if(arAlertCurrent(s)){arAlertError='Could not refresh activity. Try again.';arAlertPending.clear();refreshNotificationUi();}return false;}).finally(()=>{if(arAlertFlight===flight)arAlertFlight=null;});
+ })().catch(()=>{if(report)report.outcome='failure';if(arAlertCurrent(s)){arAlertError='Could not refresh activity. Try again.';arAlertPending.clear();refreshNotificationUi();}return false;}).finally(()=>{if(arAlertFlight===flight)arAlertFlight=null;});
  return flight.promise;
 }
 let arAlertRegisterFingerprint='';
@@ -18612,8 +18691,8 @@ function refreshNotificationUi(){
 function startWorkspaceAlerts(){
  if(startWorkspaceAlerts.started)return;startWorkspaceAlerts.started=true;
  ensureNotifUiShell();try{chatInboxStart();}catch(_){}
- setInterval(()=>{const s=arAlertScope();if(!s){refreshNotificationUi();return;}if(document.visibilityState==='visible'||arAlertRead(s).enabled)arAlertSchedule();},30000);
- window.addEventListener('focus',arAlertSchedule);window.addEventListener('online',arAlertSchedule);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')arAlertSchedule();});
+ lungyaBackgroundRegister('alerts',5000,()=>{const s=arAlertScope();if(!s){refreshNotificationUi();return;}if(document.visibilityState==='visible'||arAlertRead(s).enabled)return lungyaBackgroundAlerts();});
+ window.addEventListener('focus',()=>lungyaBackgroundAlerts().catch(()=>{}));window.addEventListener('online',()=>lungyaBackgroundAlerts(true).catch(()=>{}));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')lungyaBackgroundAlerts().catch(()=>{});});
  window.addEventListener('storage',e=>{const s=arAlertScope();if(s&&e.key===arAlertKey(s))refreshNotificationUi();});
 }
 
@@ -19979,12 +20058,12 @@ function renderInventoryAuditList() {
   }).join('');
 }
 
-function purchasesView() {
+function purchasesView(options={}) {
   ensurePosDb();
   try { refreshCloudMemberRole(); } catch (_) {}
   try { applyRoleGates(); } catch (_) {}
   try { renderPurchasesList(); renderPurchaseGrniStrip(); renderSuppliersList(); } catch (_) {}
-  try {
+  if(!options.renderOnly)try {
     pullPurchasesBundleFromCloud()
       .then(() => {
         renderPurchasesList();
@@ -20506,7 +20585,7 @@ function purchaseThreeWaySupportingDocs(purchaseId, extraDocs) {
   const seen = new Set();
   const push = (d) => {
     if (!d) return;
-    const key = (d.role || '') + '|' + (d.name || '') + '|' + (d.dataUrl ? d.dataUrl.slice(0, 48) : '');
+    const key = d.storage_path||d.storagePath ? 'path:'+String(d.storage_path||d.storagePath) : d.id ? 'id:'+d.id : (d.role || '') + '|' + (d.name || '') + '|' + (d.dataUrl ? d.dataUrl.slice(0, 48) : '');
     if (seen.has(key)) return;
     seen.add(key);
     out.push(d);
@@ -21098,17 +21177,113 @@ async function pushSupplierPaymentToCloud(pay) {
   pay.cloudId = data.id;
 }
 
-async function pullSuppliersFromCloud() {
-  if (!cloud?.client || !cloud?.organizationId) return;
-  const { data, error } = await cloud.client.from('suppliers')
-    .select('*')
-    .eq('organization_id', cloud.organizationId)
-    .order('name');
-  if (error) throw error;
+/* Lungya P1C: verified purchasing reads; raw session-local memo for background only. */
+function lungyaSupplyScope(){
+ try{
+  if(!workspaceCacheCurrent()||!cloud?.client||!cloud.user?.id||!cloud.organizationId)return null;
+  const role=currentOrgRole();if(!role||role==='none')return null;
+  return [db,cloud.client,cloud.user.id,cloud.organizationId,role];
+ }catch(_){return null;}
+}
+function lungyaSupplySame(a,b){return !!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]);}
+function lungyaSupplyCheck(scope){
+ if(!lungyaSupplySame(scope,lungyaSupplyScope()))throw Error('Workspace access changed during inventory retrieval');
+}
+// Exact counts and stable keys prevent silent REST row-limit truncation. No deletes are inferred.
+async function lungyaReadSupplyPages({query,key,validate=()=>true,check=()=>{},pageSize=200,maxRows=100000}){
+ const rows=[],seen=new Set();let expected=null;
+ for(let offset=0;;offset+=pageSize){
+  check();
+  const {data,error,count}=await query(offset,pageSize);
+  check();
+  if(error)throw error;
+  if(!Array.isArray(data)||!Number.isSafeInteger(count)||count<0||count>maxRows)throw Error('Unverified inventory page count');
+  if(expected===null)expected=count;
+  if(count!==expected||data.length!==Math.min(pageSize,Math.max(0,expected-offset)))throw Error('Inventory rows changed during pagination');
+  for(const row of data){
+   const id=key(row);if(!id||seen.has(id)||!validate(row))throw Error('Unexpected or duplicate inventory row');
+   seen.add(id);rows.push(row);
+  }
+  if(rows.length===expected)return rows;
+ }
+}
+async function lungyaReadPurchaseSnapshot({client,org,check,stats={}}){
+ const tables=['suppliers','purchases','purchase_receipts','supplier_payments'];
+ const orders={suppliers:['name',true],purchases:['order_date',false],supplier_payments:['payment_date',false]};
+ const read=(table,cols='*')=>lungyaReadSupplyPages({
+  query:(offset,n)=>{stats.requests=(stats.requests||0)+1;let q=client.from(table).select(cols,{count:'exact'}).eq('organization_id',org);if(orders[table])q=q.order(orders[table][0],{ascending:orders[table][1]});return q.order('id').range(offset,offset+n-1);},
+  key:r=>r.id,validate:r=>r.organization_id===org,check
+ });
+ const [suppliers,purchases,receipts,payments]=await Promise.all(tables.map(t=>read(t)));
+ check();
+ const lines=[];
+ // Bounded parent batches avoid N+1 reads and oversized URL filters.
+ for(let i=0;i<purchases.length;i+=50){
+  const ids=purchases.slice(i,i+50).map(r=>r.id),allowed=new Set(ids);
+  const batch=await lungyaReadSupplyPages({
+   query:(offset,n)=>{stats.requests=(stats.requests||0)+1;return client.from('purchase_lines').select('id,purchase_id,product_id,product_name,qty,unit_cost,line_total,received_qty',{count:'exact'}).in('purchase_id',ids).order('id').range(offset,offset+n-1);},
+   key:r=>r.id,validate:r=>allowed.has(r.purchase_id),check
+  });
+  lines.push(...batch);
+ }
+ check();
+ return {suppliers,purchases,receipts,payments,lines};
+}
+function lungyaCreatePurchaseMemo(){
+ let entry=null,unsupported=null;
+ return {
+ clear(){entry=null;unsupported=null;},
+ async read({scope,background,check,read,probe,clock=()=>Date.now(),stats={}}){
+  const full=async()=>{const rows=await read();check();return rows;};
+  const valid=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+  const get=async()=>{
+   let r;try{r=await probe();}catch(_){check();return null;}check();
+   if(r?.error||!valid(r?.data)){
+    if(['PGRST202','42883'].includes(r?.error?.code))unsupported={scope:scope.slice(),until:clock()+600000};
+    return null;
+   }
+   return r.data;
+  };
+  check();
+  if(!lungyaSupplySame(entry?.scope,scope))entry=null;
+  if(!lungyaSupplySame(unsupported?.scope,scope))unsupported=null;
+  // Explicit requests and cold login always fetch the actual data.
+  if(!background){stats.memo='manual/full';return full();}
+  if(unsupported&&clock()<unsupported.until){entry=null;stats.memo='RPC unavailable/full';return full();}
+  const before=await get();
+  if(!before){entry=null;stats.memo='fingerprint unavailable/full';return full();}
+  if(entry&&entry.digest===before&&clock()>=entry.at&&clock()-entry.at<900000){
+   try{const result=structuredClone(entry.rows);check();stats.memo='verified reuse';return result;}
+   catch(e){check();entry=null;}
+  }
+  entry=null;
+  const result=await full(),after=await get();check();
+  if(after===before){
+   try{if(JSON.stringify(result).length<=8000000)entry={scope:scope.slice(),digest:after,at:clock(),rows:structuredClone(result)};}catch(_){}
+  }
+  // A concurrent database change prevents memoization, not normal full retrieval.
+  stats.memo=entry?'verified full':'full/no memo';
+  return result;
+ }
+ };
+}
+async function lungyaReadLocationStock(scope){
+ const [,client,,org]=scope,check=()=>lungyaSupplyCheck(scope);
+ return lungyaReadSupplyPages({
+  query:(offset,n)=>client.from('product_location_stock').select('organization_id,product_id,location_id,qty',{count:'exact'}).eq('organization_id',org).order('product_id').order('location_id').range(offset,offset+n-1),
+  key:r=>r.product_id&&r.location_id?r.product_id+':'+r.location_id:null,
+  validate:r=>r.organization_id===org,check
+ });
+}
+
+function lungyaMergePurchaseSnapshot(snapshot){
+ const linesByPurchase=new Map();
+ for(const line of snapshot.lines){if(!linesByPurchase.has(line.purchase_id))linesByPurchase.set(line.purchase_id,[]);linesByPurchase.get(line.purchase_id).push(line);}
+ {
   ensurePosDb();
   const byLocal = new Map(db.suppliers.map(s => [s.id, s]));
   const byCloud = new Map(db.suppliers.filter(s => s.cloudId).map(s => [s.cloudId, s]));
-  (data || []).forEach(row => {
+  snapshot.suppliers.forEach(row => {
     let s = byCloud.get(row.id) || (row.local_id && byLocal.get(row.local_id));
     if (!s) {
       s = { id: row.local_id || row.id, cloudId: row.id };
@@ -21124,22 +21299,15 @@ async function pullSuppliersFromCloud() {
       updated_at: row.updated_at
     });
   });
-  persistDb();
-}
 
-async function pullPurchasesFromCloud() {
-  if (!cloud?.client || !cloud?.organizationId) return;
-  const { data, error } = await cloud.client.from('purchases')
-    .select('*')
-    .eq('organization_id', cloud.organizationId)
-    .order('order_date', { ascending: false });
-  if (error) throw error;
-  ensurePosDb();
+
+ }
+ {
   const byLocal = new Map(db.purchases.map(p => [p.id, p]));
   const byCloud = new Map(db.purchases.filter(p => p.cloudId).map(p => [p.cloudId, p]));
   const supplierByCloud = new Map(db.suppliers.filter(s => s.cloudId).map(s => [s.cloudId, s]));
 
-  for (const row of (data || [])) {
+  for (const row of snapshot.purchases) {
     let po = byCloud.get(row.id) || (row.local_id && byLocal.get(row.local_id));
     if (!po) {
       po = { id: row.local_id || row.id, cloudId: row.id, lines: [] };
@@ -21159,11 +21327,7 @@ async function pullPurchasesFromCloud() {
       note: row.note,
       updated_at: row.updated_at
     });
-    // lines
-    try {
-      const { data: lines } = await cloud.client.from('purchase_lines')
-        .select('*')
-        .eq('purchase_id', row.id);
+    const lines=linesByPurchase.get(row.id)||[];
       if (lines && lines.length) {
         const productByCloud = new Map(db.products.filter(p => p.cloudId).map(p => [p.cloudId, p]));
         po.lines = lines.map(l => {
@@ -21179,39 +21343,27 @@ async function pullPurchasesFromCloud() {
           };
         });
       }
-    } catch (e) { console.warn('purchase lines pull', e); }
   }
-  persistDb();
-}
 
-async function pullPurchaseReceiptsFromCloud() {
- const org=cloud?.organizationId; if(!org||!cloud?.client)return;
- const rows=[]; for(let start=0;;start+=500){
- const {data,error}=await cloud.client.from('purchase_receipts').select('*').eq('organization_id',org).order('id').range(start,start+499);
- if(error)throw error; rows.push(...(data||[])); if(!data||data.length<500)break;
+
  }
- if(cloud.organizationId!==org)return;
+ {
  ensurePosDb();
- for(const row of rows){
+ for(const row of snapshot.receipts){
  const po=(db.purchases||[]).find(p=>p.cloudId===row.purchase_id||p.id===row.purchase_id); if(!po)continue;
  const old=db.purchaseReceipts.find(r=>r.cloudId===row.id||r.id===row.local_id||r.id===row.id);
  const next={id:row.local_id||row.id,cloudId:row.id,purchase_id:po.id,received_at:row.received_at,note:row.note,total_value:Number(row.total_value)||0,location_id:row.location_id,lines:(row.lines||[]).map(l=>({...l,product_id:(db.products||[]).find(p=>p.id===l.product_id||p.cloudId===l.product_id)?.id||l.product_id}))};
  if(old)Object.assign(old,next);else db.purchaseReceipts.push(next);
  }
- persistDb();
-}
-async function pullSupplierPaymentsFromCloud() {
-  if (!cloud?.client || !cloud?.organizationId) return;
-  const { data, error } = await cloud.client.from('supplier_payments')
-    .select('*')
-    .eq('organization_id', cloud.organizationId)
-    .order('payment_date', { ascending: false });
-  if (error) throw error;
+
+
+ }
+ {
   ensurePosDb();
   const byLocal = new Map(db.supplierPayments.map(p => [p.id, p]));
   const byCloud = new Map(db.supplierPayments.filter(p => p.cloudId).map(p => [p.cloudId, p]));
   const supplierByCloud = new Map(db.suppliers.filter(s => s.cloudId).map(s => [s.cloudId, s]));
-  (data || []).forEach(row => {
+  snapshot.payments.forEach(row => {
     let pay = byCloud.get(row.id) || (row.local_id && byLocal.get(row.local_id));
     if (!pay) {
       pay = { id: row.local_id || row.id, cloudId: row.id };
@@ -21229,14 +21381,40 @@ async function pullSupplierPaymentsFromCloud() {
       created_at: row.created_at
     });
   });
-  persistDb();
-}
 
-async function pullPurchasesBundleFromCloud() {
-  await pullSuppliersFromCloud();
-  await pullPurchasesFromCloud();
-  await pullPurchaseReceiptsFromCloud();
-  await pullSupplierPaymentsFromCloud();
+
+
+ }
+ persistDb();
+}
+async function pullPurchasesBundleFromCloud(opts={}){
+ const scope=lungyaSupplyScope();if(!scope)return false;
+ const [,client,,org]=scope;
+ const previous=pullPurchasesBundleFromCloud.flight;
+ // A full explicit read is never satisfied by a memo-only background read.
+ const background=!!opts.background&&cloud.hydrated;
+ if(previous&&lungyaSupplySame(previous.scope,scope)){
+  if(background||!previous.background)return previous.promise;
+  // Let the explicit caller run independently after the background request settles.
+  try{await previous.promise;}catch(_){}
+  lungyaSupplyCheck(scope);
+  return pullPurchasesBundleFromCloud(opts);
+ }
+ const flight={scope,background,promise:null};
+ pullPurchasesBundleFromCloud.flight=flight;
+ const check=()=>{lungyaSupplyCheck(scope);if(pullPurchasesBundleFromCloud.flight!==flight)throw Error('Purchasing read superseded');};
+ const memo=pullPurchasesBundleFromCloud.memo||(pullPurchasesBundleFromCloud.memo=lungyaCreatePurchaseMemo());
+ const stats={requests:0};
+ flight.promise=Promise.resolve().then(async()=>{
+  const rows=await memo.read({scope,background,check,stats,
+    read:()=>lungyaReadPurchaseSnapshot({client,org,check,stats}),
+    probe:()=>client.rpc('lungya_purchase_fingerprint_v1',{p_org:org})
+  });
+  check();lungyaMergePurchaseSnapshot(rows);
+  console.info('Lungya purchase retrieval',stats);
+  return true;
+ }).finally(()=>{if(pullPurchasesBundleFromCloud.flight===flight)pullPurchasesBundleFromCloud.flight=null;});
+ return flight.promise;
 }
 
 function renderSuppliersList() {
@@ -22311,12 +22489,13 @@ async function pushStockMovementToCloud(mov) {
 }
 
 async function pullProductsFromCloud() {
-  if (!cloud?.client || !cloud?.organizationId) return;
-  const { data, error } = await cloud.client.from('products')
-    .select('*')
-    .eq('organization_id', cloud.organizationId)
-    .order('name');
-  if (error) throw error;
+  const scope=lungyaSupplyScope();if(!scope)return;
+  const [,client,,org]=scope,check=()=>lungyaSupplyCheck(scope);
+  const data=await lungyaReadSupplyPages({
+    query:(offset,n)=>client.from('products').select('*',{count:'exact'}).eq('organization_id',org).order('name').order('id').range(offset,offset+n-1),
+    key:r=>r.id,validate:r=>r.organization_id===org,check
+  });
+  check();
   ensurePosDb();
   const byLocal = new Map(db.products.map(p => [p.id, p]));
   const byCloud = new Map(db.products.filter(p => p.cloudId).map(p => [p.cloudId, p]));
@@ -23060,14 +23239,10 @@ function resolveStockTargetLocationId() {
 async function syncStockLedgerFromCloud() {
   if (!cloud?.client || !cloud?.organizationId) return { ok: false, reason: 'auth' };
   ensurePosDb();
-  const { data: stockRows, error } = await cloud.client
-    .from('product_location_stock')
-    .select('*')
-    .eq('organization_id', cloud.organizationId);
-  if (error) {
-    console.warn('syncStockLedgerFromCloud', error.message || error);
-    return { ok: false, error: error.message || String(error) };
-  }
+  const scope=lungyaSupplyScope();if(!scope)return {ok:false,reason:'workspace'};
+  let stockRows;
+  try{stockRows=await lungyaReadLocationStock(scope);lungyaSupplyCheck(scope);}
+  catch(error){console.warn('syncStockLedgerFromCloud',error.message||error);return {ok:false,error:error.message||String(error)};}
   if (!stockRows || !stockRows.length) return { ok: true, rows: 0 };
 
   const productByCloud = new Map((db.products || []).filter(p => p.cloudId).map(p => [p.cloudId, p]));
@@ -25802,16 +25977,21 @@ async function pushLocationToCloud(loc) {
   }
 }
 
-async function pullLocationsFromCloud() {
-  if (!cloud?.client || !cloud?.organizationId) return;
+async function pullLocationsFromCloud(options={}) {
+  const scope=lungyaSupplyScope();if(!scope)return;
+  const [,client,,org]=scope,check=()=>lungyaSupplyCheck(scope);
   try {
-    await cloud.client.rpc('ensure_default_location_and_migrate', { p_org_id: cloud.organizationId });
+    await client.rpc('ensure_default_location_and_migrate', { p_org_id: org });
   } catch (e) { console.warn('ensure default location', e); }
-  const { data, error } = await cloud.client.from('locations')
-    .select('*')
-    .eq('organization_id', cloud.organizationId)
-    .order('name');
-  if (error) throw error;
+  check();
+  const data=await lungyaReadSupplyPages({
+    query:(offset,n)=>client.from('locations').select('*',{count:'exact'}).eq('organization_id',org).order('name').order('id').range(offset,offset+n-1),
+    key:r=>r.id,validate:r=>r.organization_id===org,check
+  });
+  // Get complete stock before mutating the local location mapping.
+  let stockRows=[],stockFailure=null;
+  try{stockRows=await lungyaReadLocationStock(scope);}catch(e){check();stockFailure=e;console.warn("location stock pull",e.message||e);}
+  check();
   ensurePosDb();
   const byLocal = new Map(db.locations.map(l => [l.id, l]));
   const byCloud = new Map(db.locations.filter(l => l.cloudId).map(l => [l.cloudId, l]));
@@ -25843,9 +26023,7 @@ async function pullLocationsFromCloud() {
   });
   // Pull location stock into locationStock AND product.stock_by_location (UI source of truth)
   try {
-    const { data: stockRows } = await cloud.client.from('product_location_stock')
-      .select('*')
-      .eq('organization_id', cloud.organizationId);
+    check();
     const productByCloud = new Map(db.products.filter(p => p.cloudId).map(p => [p.cloudId, p]));
     const locationByCloud = new Map(db.locations.filter(l => l.cloudId).map(l => [l.cloudId, l]));
     if (stockRows && stockRows.length) {
@@ -25877,6 +26055,7 @@ async function pullLocationsFromCloud() {
   if (def && !db.activeLocationId) db.activeLocationId = def.id;
   persistDb();
   try { await applyMemberLocationScope(); } catch (_) {}
+  check();if(stockFailure&&options.strictStock)throw stockFailure;
 }
 
 /**
@@ -28132,6 +28311,8 @@ function readSupportingDocsFromInput(inputId) {
   const input = document.getElementById(inputId);
   const listEl = document.getElementById(inputId + 'List') || document.getElementById(inputId.replace(/Docs$/, 'DocsList'));
   if (!input || !input.files || !input.files.length) return Promise.resolve([]);
+  const scope=lungyaDocScope();if(!scope)return Promise.resolve([]);
+  const compact=['jeDocs','billDocs','cashDocs'].includes(inputId);
   const files = Array.from(input.files).slice(0, 5);
   const maxBytes = (typeof SUPPORTING_DOCS_MAX_BYTES === 'number') ? SUPPORTING_DOCS_MAX_BYTES : (5 * 1024 * 1024);
   return Promise.all(files.map(f => new Promise((resolve) => {
@@ -28140,7 +28321,8 @@ function readSupportingDocsFromInput(inputId) {
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      if(!lungyaDocCurrent(scope)){resolve(null);return;}
       const doc = {
         id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('doc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8)),
         name: f.name,
@@ -28149,21 +28331,23 @@ function readSupportingDocsFromInput(inputId) {
         dataUrl: reader.result,
         at: new Date().toISOString()
       };
-      try { if (typeof stashSupportingDocsBodies === 'function') stashSupportingDocsBodies([doc]); } catch (_) {}
-      resolve(doc);
+      try{await idbPutAttachment(doc.id,doc);}catch(_){}
+      resolve(lungyaDocCurrent(scope)?doc:null);
     };
     reader.onerror = () => resolve({ name: f.name, type: f.type, size: f.size, note: 'read failed' });
     reader.readAsDataURL(f);
   }))).then(async (docs) => {
     // Upload to organisation storage so any team member / auditor can open later
+    if(!lungyaDocCurrent(scope))return [];
     let finalDocs = docs.filter(d => d && d.dataUrl);
     try {
       if (typeof uploadSupportingDocsBatch === 'function' && getActiveOrgIdForDocs()) {
-        finalDocs = await uploadSupportingDocsBatch(finalDocs);
+        finalDocs = await uploadSupportingDocsBatch(finalDocs,{scope,compact});
       }
     } catch (e) {
       console.warn('cloud upload supporting docs', e);
     }
+    if(!lungyaDocCurrent(scope))return [];
     if (listEl) {
       listEl.innerHTML = finalDocs.map(d =>
         '• ' + String(d.name).replace(/</g, '') +
@@ -28284,14 +28468,7 @@ function appendBooksAudit(action, entityType, entityId, summary, before, after, 
       null;
     if (docs && docs.length) {
       ev.meta = Object.assign({}, ev.meta, {
-        documents: docs.map(d => ({
-          name: d.name,
-          type: d.type,
-          size: d.size,
-          dataUrl: d.dataUrl,
-          at: d.at || null,
-          note: d.note || null
-        })),
+        documents: docs.map(lungyaAuditDocCopy),
         documentCount: docs.length
       });
     }
@@ -31874,7 +32051,7 @@ function supportingDocsHtml(docs, compact) {
   const items = docs.map((d, i) => {
     const label = String(d.name || ('File ' + (i + 1))).replace(/</g, '');
     const size = d.size ? (' · ' + Math.round(d.size / 1024) + ' KB') : '';
-    const canOpen = !!(d.dataUrl || d.id || d.url || d.cloudUrl);
+    const canOpen = !!(d.dataUrl || d.id || d.storage_path || d.storagePath || d.url || d.cloudUrl);
     return '<button type="button" class="button small" data-audit-doc-idx="' + i + '"' +
       (canOpen ? '' : ' disabled title="File data not stored"') +
       ' style="min-height:40px">' +
@@ -31903,8 +32080,10 @@ function dataUrlToBlob(dataUrl) {
   }
 }
 
-let _docViewerObjectUrl = null;
+let _docViewerObjectUrl = null, _docViewerRequest=0;
 function closeDocViewer() {
+  _docViewerRequest++;
+  const download=document.getElementById('docViewerDownload');if(download){download.removeAttribute('href');download.removeAttribute('download');}
   try {
     if (_docViewerObjectUrl) {
       URL.revokeObjectURL(_docViewerObjectUrl);
@@ -31922,20 +32101,31 @@ async function openSupportingDocument(doc) {
     toast('Document not available');
     return;
   }
-  try { doc = await hydrateSupportingDoc(doc); } catch (_) {}
+  const scope=lungyaDocScope(),request=++_docViewerRequest;
+  const current=()=>lungyaDocCurrent(scope)&&request===_docViewerRequest;
+  if(!scope)return;
+  try { doc = await hydrateSupportingDoc(doc,scope); } catch (_) {return;}
+  if(!current()||!doc)return;
 
   // Prefer organisation cloud storage (any authorised device)
   const cloudPath = doc.storage_path || doc.storagePath || null;
   if (cloudPath && !doc.dataUrl) {
     try {
-      const signed = await createSupportingDocSignedUrl(cloudPath, 300);
+      const signed = await createSupportingDocSignedUrl(cloudPath,300,scope);
+      if(!current())return;
       if (signed) {
-        doc.cloudUrl = signed;
         // For images/PDF try in-app viewer via fetch → blob; fall back to new tab
         try {
           const res = await fetch(signed);
+          if(!current())return;
           if (res.ok) {
             const blob = await res.blob();
+            if(!current())return;
+            if(lungyaIsVerifiedDocRef(doc,scope[3])){
+              const valid=await lungyaDocBytesMatch(doc,new Uint8Array(await blob.arrayBuffer()),scope[3]);
+              if(!current())return;
+              if(!valid){toast('Document integrity could not be verified. Please retry.');return;}
+            }
             const objectUrl = URL.createObjectURL(blob);
             if (_docViewerObjectUrl) {
               try { URL.revokeObjectURL(_docViewerObjectUrl); } catch (_) {}
@@ -31986,12 +32176,12 @@ async function openSupportingDocument(doc) {
                 modal.style.display = 'grid';
               }
             } else {
-              window.open(signed, '_blank');
+              if(current())window.open(signed, '_blank','noopener,noreferrer');
             }
             return;
           }
         } catch (_) {
-          window.open(signed, '_blank');
+          if(current()){if(lungyaIsVerifiedDocRef(doc,scope[3]))toast('Could not verify document download. Please retry.');else window.open(signed, '_blank','noopener,noreferrer');}
           return;
         }
       }
@@ -32000,15 +32190,16 @@ async function openSupportingDocument(doc) {
     }
   }
 
-  if (!doc.dataUrl && (doc.url || doc.cloudUrl)) {
-    try { window.open(doc.url || doc.cloudUrl, '_blank'); return; } catch (_) {}
+  if(!current())return;
+  if (!cloudPath&&!doc.dataUrl&&(doc.url||doc.cloudUrl)) {
+    try {const url=new URL(doc.url||doc.cloudUrl);if(['https:','http:'].includes(url.protocol)){window.open(url.href,'_blank','noopener,noreferrer');return;}}catch(_){}
   }
 
   // Best-effort: if we still have local body but no cloud path, upload for future org access
   if (doc.dataUrl && !doc.storage_path && getActiveOrgIdForDocs()) {
     try {
-      uploadSupportingDocToCloud(doc).then((updated) => {
-        if (updated && updated.storage_path) {
+      uploadSupportingDocToCloud(doc,{scope}).then((updated) => {
+        if (lungyaDocCurrent(scope)&&updated&&updated.storage_path) {
           // Persist path onto any in-memory bills/cash that reference this doc id
           try {
             const stamp = (list) => {
@@ -32033,8 +32224,9 @@ async function openSupportingDocument(doc) {
     } catch (_) {}
   }
 
+  if(!current())return;
   if (!doc.dataUrl) {
-    toast('Document file is not on this device — re-attach or open from the original request device');
+    toast(cloudPath?'Document could not be retrieved. Check your access and retry.':'Document file is not on this device — re-attach or open from the original request device');
     return;
   }
   let type = String(doc.type || '').toLowerCase();
@@ -39295,7 +39487,7 @@ function booksRecurringStatusText(){
 function repaintBooksRecurringIfVisible(){
   if(booksRecurringVisible())try{renderBooksRecurringJ();}catch(e){console.warn('recurring render',e.message||e);}
 }
-function refreshBooksRecurringSlice(force=false){
+function refreshBooksRecurringSlice(force=false,report){
   if(!booksRecurringReadAllowed())return Promise.resolve(false);
   if(booksRecurringReadScopeCurrent(booksRecurringReadFlight))return booksRecurringReadFlight.promise;
   const previous=booksRecurringReadState;
@@ -39319,13 +39511,13 @@ function refreshBooksRecurringSlice(force=false){
       }
       const changed=mergeBooksRecurringRows(rows);
       // Retain local drafts and local-only records; this read is not a deletion workflow.
-      flight.lastSuccess=Date.now();flight.status='fresh';
+      flight.lastSuccess=Date.now();flight.status='fresh';if(report)report.outcome='success';
       if(changed&&cloud.hydrated)persistDb();
       console.info('InvoiceDey recurring schedule refresh', {durationMs:flight.lastSuccess-flight.lastAttempt,count:rows.length});
       return true;
     }catch(e){
       if(booksRecurringReadScopeCurrent(flight)){
-        flight.status='error';console.warn('Recurring schedule refresh',e.message||e);
+        flight.status='error';if(report)report.outcome='failure';console.warn('Recurring schedule refresh',e.message||e);
       }
       return false;
     }finally{
@@ -39427,6 +39619,79 @@ function queueBooksCloudSync() {
  *  - Light poll while tab is open
  *  - Cross-tab: storage events from POS / other app tabs
  * ------------------------------------------------------------------ */
+// P1B: per-workspace, per-reader scheduling; write paths and explicit refreshes stay separate.
+function lungyaCreatePollKernel(now=()=>performance.now()){
+ const lanes=new Map();
+ const same=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>v===b[i]);
+ async function run(name,scope,interval,work,{online=false,current=()=>true}={}){
+  if(!scope||!current())return false;
+  let lane=lanes.get(name);
+  if(!lane||!same(lane.scope,scope)){
+   lane={scope:scope.slice(),last:-Infinity,lastOnline:-Infinity,until:-Infinity,failures:0,busy:false};
+   lanes.set(name,lane);
+  }
+  const t=now(), wake=online&&t-lane.lastOnline>=10000;
+  if(lane.busy||(!wake&&(t<lane.until||t-lane.last<interval)))return false;
+  lane.busy=true;lane.last=t;if(wake)lane.lastOnline=t;
+  const report={outcome:'skip'};
+  try{return await work(report,wake);}
+  catch(e){report.outcome='failure';throw e;}
+  finally{
+   lane.busy=false;
+   if(lanes.get(name)===lane&&current()){
+    if(report.outcome==='success'){lane.failures=0;lane.until=-Infinity;}
+    else if(report.outcome==='failure'){
+     lane.failures=Math.min(lane.failures+1,8);
+     lane.until=now()+Math.min(300000,interval*2**lane.failures);
+    }
+   }
+  }
+ }
+ return {run};
+}
+function lungyaPollScope(){
+ try{
+  if(!workspaceCacheCurrent()||!cloud?.hydrated||!cloud.client||!cloud.user?.id||!cloud.organizationId)return null;
+  const role=currentOrgRole();if(!role||role==='none')return null;
+  return [db,cloud.client,cloud.user.id,cloud.organizationId,role];
+ }catch(_){return null;}
+}
+function lungyaPollRun(name,interval,work,online=false){
+ const scope=lungyaPollScope();if(!scope)return Promise.resolve(false);
+ const kernel=lungyaPollRun.kernel||(lungyaPollRun.kernel=lungyaCreatePollKernel());
+ const current=()=>{const s=lungyaPollScope();return !!s&&scope.every((v,i)=>v===s[i]);};
+ return kernel.run(name,scope,interval,(report,wake)=>work(report,wake,current),{online,current});
+}
+function lungyaBackgroundRegister(name,interval,work){
+ const jobs=lungyaBackgroundRegister.jobs||(lungyaBackgroundRegister.jobs=new Map());
+ jobs.set(name,{interval,work,next:performance.now()+interval});
+ if(lungyaBackgroundRegister.timer!=null)return;
+ lungyaBackgroundRegister.timer=setInterval(()=>{
+  const t=performance.now();
+  for(const job of jobs.values()){
+   if(t<job.next)continue;
+   job.next=t+job.interval;
+   try{Promise.resolve(job.work()).catch(()=>{});}catch(_){}
+  }
+ },5000);
+}
+function lungyaBackgroundRecurring(online=false){
+ if(!booksRecurringVisible())return Promise.resolve(false);
+ return lungyaPollRun('recurring',10000,(r,w)=>refreshBooksRecurringSlice(w,r),online);
+}
+function lungyaBackgroundAlerts(online=false){
+ const s=arAlertScope();if(!s){refreshNotificationUi();return Promise.resolve(false);}
+ return lungyaPollRun('alerts',30000,(r,w)=>arAlertScan(w,r),online);
+}
+function lungyaBackgroundChat(online=false,wake=false){
+ const s=chatInboxResetIfNeeded();if(!s)return Promise.resolve(false);
+ if(document.visibilityState!=='visible'&&!arAlertRead(s).enabled)return Promise.resolve(false);
+ const realtime=chatInboxWatch?.ready&&chatSameScope(chatInboxWatch.scope,s)&&chatInboxSnapshot(s);
+ const panel=document.getElementById('notifPanel');
+ const interval=wake?12000:realtime&&!chatActive()&&(!panel||panel.hidden)?30000:15000;
+ return lungyaPollRun('chat',interval,(r,w)=>chatInboxScan(w,r),online);
+}
+
 const LIVE_SYNC = {
   lastPullAt: 0,
   lastUiAt: 0,
@@ -39436,7 +39701,7 @@ const LIVE_SYNC = {
   pollMs: 180000
 };
 
-function refreshActiveViewAfterSync(reason) {
+function refreshActiveViewAfterSync(reason,options={}) {
   try {
     const active = document.querySelector('section.view.active, section.view.books-shell.active, .view.active');
     const id = active && active.id;
@@ -39445,10 +39710,10 @@ function refreshActiveViewAfterSync(reason) {
       if (typeof booksTab === 'string' && booksTab === 'vat' && typeof renderVatSummary === 'function') renderVatSummary();
     }
     if (id === 'inventory' || document.getElementById('inventory')?.classList.contains('active')) {
-      if (typeof inventoryView === 'function') inventoryView(typeof _invTab !== 'undefined' ? _invTab : 'today');
+      if (typeof inventoryView === 'function') inventoryView(typeof _invTab !== 'undefined' ? _invTab : 'today',options);
     }
     if (id === 'purchases' || document.getElementById('purchases')?.classList.contains('active')) {
-      if (typeof purchasesView === 'function') purchasesView();
+      if (typeof purchasesView === 'function') purchasesView({renderOnly:!!options.purchasesFresh});
     }
     if (id === 'approvals' || document.getElementById('approvals')?.classList.contains('active')) {
       if (typeof approvalsView === 'function') approvalsView();
@@ -39495,21 +39760,21 @@ async function pullStockTransfersForApproval(org) {
 }
 let approvalPullFlight = null;
 let approvalPullLast = null;
-async function pullApprovalsSliceFromCloud(force=false) {
+async function pullApprovalsSliceFromCloud(force=false,report) {
   if (!arAlertScope() || !arAlertAllowed('approvals')) return false;
   const key = cloud.user?.id + ":" + cloud.organizationId;
   if (approvalPullFlight) return approvalPullFlight.key === key ? approvalPullFlight.promise : false;
   if (!force && approvalPullLast?.key === key && Date.now()-approvalPullLast.at < 15000) return false;
   const flight = {key, promise: null};
   approvalPullFlight = flight;
-  flight.promise = pullApprovalsSliceInner().finally(() => {
+  flight.promise = pullApprovalsSliceInner(report).finally(() => {
     approvalPullLast = {key, at:Date.now()};
     if (approvalPullFlight === flight) approvalPullFlight = null;
   });
   return flight.promise;
 }
 // Narrow approval reads, with user + org + cache + client checks across every await.
-async function pullApprovalsSliceInner(){
+async function pullApprovalsSliceInner(report){
  const s=arAlertScope();if(!s||!arAlertAllowed('approvals'))return false;
  const ensure=()=>{if(!arAlertCurrent(s))throw Error('Workspace changed during approval refresh');};
  const cutoff=new Date(Date.now()-7*86400000).toISOString();
@@ -39577,52 +39842,54 @@ async function pullApprovalsSliceInner(){
  }
  ensure();
  if(changed)persistDb();
+ if(report)report.outcome=failures?'failure':'success';
  const info=document.getElementById('approvalRefreshStatus');if(info)info.textContent=failures?'Some sources could not be verified. Refresh again.':'Updated '+new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
  return changed;
 }
 
 async function refreshFromCloudLive(opts) {
-  opts = opts || {};
-  if (!workspaceCacheCurrent()||!cloud?.client || !cloud?.user) return false;
-  if (!cloud.hydrated) return false;
-  if (LIVE_SYNC.inFlight) return false;
-  const now = Date.now();
-  if (!opts.force && (now - LIVE_SYNC.lastPullAt) < (opts.minMs != null ? opts.minMs : LIVE_SYNC.minPullMs)) {
-    return false;
-  }
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && !opts.force) {
-    return false;
-  }
-  LIVE_SYNC.inFlight = true;
-  try {
-    // Approvals-first: cheap slice, then heavier pulls in parallel
-    if (opts.approvalsOnly) {
-      await pullApprovalsSliceFromCloud();
-    } else {
-      await Promise.all([
-        pullStockTransfersForApproval(cloud.organizationId).catch(e => console.warn('live transfers', e.message || e)),
-        (typeof pullBooksFromCloud === 'function' ? pullBooksFromCloud() : Promise.resolve()).catch(e => console.warn('live books', e.message || e)),
-        (typeof pullProductsFromCloud === 'function' ? pullProductsFromCloud() : Promise.resolve()).catch(e => console.warn('live products', e.message || e)),
-        (typeof pullLocationsFromCloud === 'function' ? pullLocationsFromCloud() : Promise.resolve()).catch(e => console.warn('live locations', e.message || e)),
-        (typeof pullPurchasesBundleFromCloud === 'function' ? pullPurchasesBundleFromCloud() : Promise.resolve()).catch(e => console.warn('live purchases', e.message || e))
-      ]);
-    }
-    LIVE_SYNC.lastPullAt = Date.now();
-    if (opts.render !== false) refreshActiveViewAfterSync(opts.reason || 'cloud');
-    return true;
-  } finally {
-    LIVE_SYNC.inFlight = false;
-  }
+  opts=opts||{};
+  if(!lungyaPollScope()||LIVE_SYNC.inFlight)return false;
+  if(document.visibilityState==='hidden'&&!opts.force)return false;
+  const interval=opts.reason==='poll'?LIVE_SYNC.pollMs:(opts.minMs??LIVE_SYNC.minPullMs);
+  return lungyaPollRun(opts.approvalsOnly?'approvals':'full',interval,async(report,wake,current)=>{
+    if(LIVE_SYNC.inFlight||!current())return false;
+    LIVE_SYNC.inFlight=true;
+    try {
+      let failed=false,purchasesFresh=false;
+      if(opts.approvalsOnly){
+        const detail={outcome:'skip'};
+        await pullApprovalsSliceFromCloud(false,detail);
+        if(detail.outcome==='failure')failed=true;
+        if(detail.outcome==='skip')return false;
+      }else{
+        const inventory=(async()=>{let error=null;try{await pullProductsFromCloud();}catch(e){error=e;}if(!current())throw Error("Workspace changed during inventory refresh");try{await pullLocationsFromCloud({strictStock:true});}catch(e){error=error||e;}if(error)throw error;})();
+        const purchases=inventory.catch(()=>{}).then(()=>current()?pullPurchasesBundleFromCloud({background:!opts.force}):false);
+        const results=await Promise.allSettled([
+          pullStockTransfersForApproval(cloud.organizationId),
+          pullBooksFromCloud(),inventory,purchases
+        ]);
+        failed=results.some(x=>x.status==='rejected');
+        purchasesFresh=results[3]?.status==='fulfilled'&&results[3].value===true;
+        for(const result of results)if(result.status==='rejected')console.warn('live refresh',result.reason);
+      }
+      if(!current())return false;
+      report.outcome=failed?'failure':'success';
+      LIVE_SYNC.lastPullAt=Date.now();
+      if(opts.render!==false)refreshActiveViewAfterSync(opts.reason||'cloud',{purchasesFresh});
+      return !failed;
+    } finally {LIVE_SYNC.inFlight=false;}
+  },!!opts.force);
 }
 
-function onLiveTabVisible() {
+function onLiveTabVisible(reason='visibility') {
   const onAppr = document.getElementById('approvals')?.classList.contains('active');
   const onHome = document.getElementById('home')?.classList.contains('active')
     || document.getElementById('dashboard')?.classList.contains('active');
   if (onAppr || onHome) {
-    refreshFromCloudLive({ reason: 'visibility', approvalsOnly: true, minMs: 60000 }).catch(() => {});
+    refreshFromCloudLive({ reason, approvalsOnly: true, minMs: 60000 }).catch(() => {});
   } else {
-    refreshFromCloudLive({ reason: 'visibility' }).catch(() => {});
+    refreshFromCloudLive({ reason }).catch(() => {});
   }
 }
 
@@ -39633,7 +39900,7 @@ function startLiveSyncWatchers() {
     if (document.visibilityState === 'visible') onLiveTabVisible();
   });
   window.addEventListener('focus', () => {
-    refreshFromCloudLive({ reason: 'focus' }).catch(() => {});
+    onLiveTabVisible('focus');
   });
   window.addEventListener('online', () => {
     refreshFromCloudLive({ force: true, reason: 'online' }).catch(() => {});
@@ -39661,16 +39928,17 @@ function startLiveSyncWatchers() {
       if (typeof mergePosCreditArtifactsFromStorage === 'function') mergePosCreditArtifactsFromStorage();
     } catch (_) {}
   });
-  clearInterval(LIVE_SYNC.pollTimer);
-  setInterval(()=>{if(document.visibilityState==='visible'&&document.getElementById('books')?.classList.contains('active'))refreshBooksJournalSlice().catch(()=>{});},15000);
-  setInterval(()=>{if(booksRecurringVisible())refreshBooksRecurringSlice().catch(()=>{});},10000);
-  window.addEventListener('focus',()=>{if(booksRecurringVisible())refreshBooksRecurringSlice(true).catch(()=>{});});
-  window.addEventListener('online',()=>{if(booksRecurringVisible())refreshBooksRecurringSlice(true).catch(()=>{});});
-  document.addEventListener('visibilitychange',()=>{if(booksRecurringVisible())refreshBooksRecurringSlice(true).catch(()=>{});});
-  LIVE_SYNC.pollTimer = setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
-    refreshFromCloudLive({ reason: 'poll' }).catch(() => {});
-  }, LIVE_SYNC.pollMs);
+  lungyaBackgroundRegister('journal',5000,()=>{
+    if(document.visibilityState==='visible'&&document.getElementById('books')?.classList.contains('active'))
+      return lungyaPollRun('journal',15000,r=>refreshBooksJournalSlice(false,r));
+  });
+  lungyaBackgroundRegister('recurring',5000,()=>lungyaBackgroundRecurring());
+  window.addEventListener('focus',()=>lungyaBackgroundRecurring().catch(()=>{}));
+  window.addEventListener('online',()=>lungyaBackgroundRecurring(true).catch(()=>{}));
+  document.addEventListener('visibilitychange',()=>lungyaBackgroundRecurring().catch(()=>{}));
+  lungyaBackgroundRegister('full',5000,()=>{
+    if(document.visibilityState==='visible')return refreshFromCloudLive({reason:'poll'});
+  });
 }
 
 // Boot watchers once DOM is ready
@@ -40371,9 +40639,85 @@ function mergeBooksJournalRows(journals) {
   }
   return changed;
 }
+/* Lungya P1A: session-local verified ledger response memo, staging only.
+ * No new persistent storage, no changed merge logic, no query-time cursor.
+ * The full original retrieval is the fallback and the periodic safety net. */
+const LUNGYA_LEDGER_MEMO = {entry:null, unsupported:null, maxAgeMs:15*60*1000, maxSnapshotChars:8_000_000};
+function lungyaClearLedgerMemo(){
+  if(typeof lungyaPollRun==="function")lungyaPollRun.kernel=null;
+  try{if(typeof closeDocViewer==="function")closeDocViewer();}catch(_){}
+  if(typeof pullPurchasesBundleFromCloud==="function"){pullPurchasesBundleFromCloud.memo?.clear();pullPurchasesBundleFromCloud.memo=null;pullPurchasesBundleFromCloud.flight=null;}
+  // The role setter can run before this section initializes during boot.
+  try{LUNGYA_LEDGER_MEMO.entry=null;LUNGYA_LEDGER_MEMO.unsupported=null;}catch(_){}
+}
+async function lungyaLedgerMemoRead({client,org,scope,cacheDb,role,enabled,check,read,stats,clock=()=>Date.now()}) {
+  const memo=LUNGYA_LEDGER_MEMO;
+  const same=(x)=>!!x&&x.client===client&&x.org===org&&x.scope===scope&&x.cacheDb===cacheDb&&x.role===role;
+  const marker={client,org,scope,cacheDb,role};
+  const names=['books_journals','books_bills','books_cash_entries'];
+  const columns=['id,organization_id,local_id,entry_date,memo,source,source_key,currency,lines,created_at,updated_at','*','*'];
+  const full=async()=>{
+    const rows=await Promise.all(names.map((name,i)=>read(name,columns[i])));
+    check();
+    for(const result of rows)if(result?.error)throw result.error;
+    if(rows.some((r)=>!Array.isArray(r?.data)))throw Error('Invalid ledger response');
+    return rows;
+  };
+  const valid=(x)=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+  const probe=async()=>{
+    check();
+    let response;
+    try{response=await client.rpc('lungya_books_fingerprint_v1',{p_org:org});}
+    catch(_){check();stats.ledgerProbeFailures=(stats.ledgerProbeFailures||0)+1;return null;}
+    check();
+    stats.ledgerProbes=(stats.ledgerProbes||0)+1;
+    if(response?.error||!valid(response?.data)){
+      stats.ledgerProbeFailures=(stats.ledgerProbeFailures||0)+1;
+      if(['PGRST202','42883'].includes(response?.error?.code))memo.unsupported={...marker,until:clock()+10*60*1000};
+      return null;
+    }
+    return response.data;
+  };
+  check();
+  if(!same(memo.entry))memo.entry=null;
+  if(!same(memo.unsupported))memo.unsupported=null;
+  if(!enabled||(memo.unsupported&&clock()<memo.unsupported.until)){
+    memo.entry=null;stats.ledgerMemo='full (disabled or unavailable)';
+    return {rows:await full(),reused:false};
+  }
+  const before=await probe();
+  if(!before){
+    memo.entry=null;stats.ledgerMemo='full (fingerprint failed)';
+    return {rows:await full(),reused:false};
+  }
+  const prior=memo.entry;
+  if(same(prior)&&prior.digest===before&&clock()-prior.checkedAt<memo.maxAgeMs&&clock()>=prior.checkedAt){
+    // Return a private clone so UI merges cannot mutate the saved rows.
+    check();
+    try{
+      const rows=structuredClone(prior.rows);check();
+      stats.ledgerMemo='verified reuse';stats.ledgerRowsReused=rows.reduce((n,r)=>n+r.data.length,0);
+      return {rows,reused:true};
+    }catch(e){check();memo.entry=null;stats.ledgerMemo='full (clone unavailable)';return {rows:await full(),reused:false};}
+  }
+  memo.entry=null;
+  const rows=await full();
+  const after=await probe();check();
+  // Never memoize a read if data changed while the separate REST requests ran.
+  if(after&&before===after){
+    try{
+      // Keep a conservative memory guard on the additional in-memory snapshot.
+      if(JSON.stringify(rows).length>memo.maxSnapshotChars){stats.ledgerMemo='full (snapshot exceeds memory guard)';}
+      else {memo.entry={...marker,digest:after,checkedAt:clock(),rows:structuredClone(rows)};stats.ledgerMemo='full (verified baseline)';}
+    }
+    catch(_){memo.entry=null;stats.ledgerMemo='full (clone unavailable)';}
+  }else stats.ledgerMemo='full (concurrent change or unavailable)';
+  return {rows,reused:false};
+}
+
 let booksFastReadBaseline=null, booksFastReadFlight=null, booksFastReadLast=0;
 function booksReadScope(){return cloud?.user?.id&&cloud.organizationId?cloud.user.id+':'+cloud.organizationId:'';}
-async function refreshBooksJournalSlice(force=false){
+async function refreshBooksJournalSlice(force=false,report){
   const base=booksFastReadBaseline, scope=booksReadScope(), client=cloud?.client, org=cloud?.organizationId;
   if(!cloud?.hydrated||!scope||!client||!can('books.view')||!base||base.scope!==scope||base.db!==db||base.client!==client)return false;
   if(booksFastReadFlight||LIVE_SYNC.inFlight||(!force&&Date.now()-booksFastReadLast<12000))return false;
@@ -40404,8 +40748,9 @@ async function refreshBooksJournalSlice(force=false){
       }
     }
     if(check()&&document.getElementById('books')?.classList.contains('active'))processDueRecurringJournals().catch(()=>{});
+    if(report)report.outcome='success';
     return !!(changed||scheduleChanged);
-  }catch(e){console.warn('Books journal delta',e.message||e);return false;}
+  }catch(e){if(report)report.outcome='failure';console.warn('Books journal delta',e.message||e);return false;}
   finally{if(booksFastReadFlight===flight){booksFastReadFlight=null;booksFastReadLast=Date.now();}}
 }
 
@@ -40427,15 +40772,19 @@ async function pullBooksFromCloud() {
     timeRead('importMaps',()=>journalClient.from('books_import_maps').select('*').eq('organization_id',organizationId))
   ]);
   const read=(table,columns='*')=>timeRead(table,()=>booksVerifiedReadAll(table,organizationId,columns,check,stats));
-  const [journalResult,billResult,cashResult]=await Promise.all([
-    read('books_journals','id,organization_id,local_id,entry_date,memo,source,source_key,currency,lines,created_at,updated_at'),
-    read('books_bills'),read('books_cash_entries')
-  ]);check();
+  // P1A: only reusable within the verified, hydrated workspace. Login remains full.
+  const ledgerRole=currentOrgRole(), ledgerMemoEnabled=cloud.hydrated&&can('books.view');
+  const ledgerCheck=()=>{check();if(ledgerMemoEnabled&&(currentOrgRole()!==ledgerRole||!can('books.view')))throw Error('Books access changed during retrieval');};
+  const ledgerRead=await lungyaLedgerMemoRead({
+    client:journalClient,org:organizationId,scope:journalScope,cacheDb:journalDb,
+    role:ledgerRole,enabled:ledgerMemoEnabled,check:ledgerCheck,read,stats
+  });
+  const [journalResult,billResult,cashResult]=ledgerRead.rows;check();
   for(const result of [journalResult,billResult,cashResult])if(result.error)throw result.error;
   const mergeStarted=Date.now();
   const journals=journalResult.data;
   mergeBooksJournalRows(journals);
-  booksFastReadBaseline = {scope:booksReadScope(),db,client:cloud.client,from:journalReadStarted};
+  if(!ledgerRead.reused) booksFastReadBaseline = {scope:booksReadScope(),db,client:cloud.client,from:journalReadStarted};
   const bills=billResult.data;
   const billIndex=new Map();
   for(const b of db.bills||[])if(!billIndex.has(b.id))billIndex.set(b.id,b);
@@ -44376,7 +44725,7 @@ document.getElementById('jeCancel')?.addEventListener('click', closeJournalModal
 document.getElementById('jeAddLine')?.addEventListener('click', () => { jeLineCount++; jeRenderLines(true); });
 document.getElementById('jeSave')?.addEventListener('click', async () => {
   let jeDocs = [];
-  try { jeDocs = await readSupportingDocsFromInput('jeDocs'); } catch (_) {}
+  try { jeDocs = await lungyaReadBookEvidence('jeDocs'); } catch(e) { toast(e.message||'Unable to attach evidence. Retry.'); return; }
   const lines = [];
   document.querySelectorAll('#jeLines [data-je-row]').forEach(row => {
     const accountId = row.querySelector('.je-account')?.value;
@@ -44503,7 +44852,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   const amount = Number(document.getElementById('billAmount')?.value || 0);
   if (!(amount > 0)) { toast('Enter bill amount'); return; }
   let docs = [];
-  try { docs = await readSupportingDocsFromInput('billDocs'); } catch (_) {}
+  try { docs = await lungyaReadBookEvidence('billDocs'); } catch(e) { toast(e.message||'Unable to attach evidence. Retry.'); return; }
   const supplier = (document.getElementById('billSupplier')?.value || '').trim() || 'Supplier';
   const purchaseId = (document.getElementById('billPurchaseId')?.value || '').trim();
   if (purchaseId) {
@@ -44781,7 +45130,7 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
   const bankAccountId = document.getElementById('cashBankAccount')?.value || defaultCashAccountId() || '1000';
   const offsetAccountId = document.getElementById('cashOffsetAccount')?.value || '';
   let docs = [];
-  try { docs = await readSupportingDocsFromInput('cashDocs'); } catch (_) {}
+  try { docs = await lungyaReadBookEvidence('cashDocs'); } catch(e) { toast(e.message||'Unable to attach evidence. Retry.'); return; }
   const id = crypto.randomUUID();
   const actor = typeof expenseActorMeta === 'function' ? expenseActorMeta() : {};
   if (type === 'in' && !can('books.write')) { toast('Books posting permission required'); return; }
@@ -46236,6 +46585,7 @@ document.getElementById('logoFile')?.addEventListener('change', async (e) => {
  * paint signed-out UI, then hard-redirect so a cleared session cannot stick.
  */
 async function doLogout(opts) {
+  lungyaClearLedgerMemo();
   opts = opts || {};
   let client = opts.client || null;
   const prevUserId = (cloud && cloud.user && cloud.user.id) || activeUserId || null;
@@ -48232,15 +48582,15 @@ function chatInboxWatchRooms(s,x){
  // One filtered stream per verified workspace, with polling fallback for larger groups.
  const fingerprint=ids.join(',');if(chatInboxWatch&&chatSameScope(chatInboxWatch.scope,s)&&chatInboxWatch.fingerprint===fingerprint)return;
  chatInboxStopWatch();if(!ids.length||ids.length>100)return;
- const w={scope:s,fingerprint,channel:null};chatInboxWatch=w;const allowed=new Set(ids);
+ const w={scope:s,fingerprint,channel:null,ready:false};chatInboxWatch=w;const allowed=new Set(ids);
  try{w.channel=s.client.channel('team-inbox-'+s.org+'-'+Math.random().toString(36).slice(2)).on('postgres_changes',{event:'INSERT',schema:'public',table:'chat_messages',filter:'channel_id=in.('+ids.join(',')+')'},p=>{
   if(chatInboxWatch!==w||!chatInboxValid(s)||p?.new?.organization_id!==s.org||!allowed.has(p.new.channel_id)||p.new.user_id===s.uid)return;
   // The event is only a wake-up signal. A fresh membership-scoped snapshot confirms the alert.
   chatInboxScheduleSoon();
- }).subscribe(status=>{if(chatInboxWatch===w&&(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'))chatInboxStopWatch();});}catch(_){chatInboxStopWatch();}
+ }).subscribe(status=>{if(chatInboxWatch!==w)return;w.ready=status==='SUBSCRIBED';if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED')chatInboxStopWatch();});}catch(_){chatInboxStopWatch();}
 }
 function chatInboxScheduleSoon(){clearTimeout(chatInboxTimer);chatInboxTimer=setTimeout(()=>chatInboxScan(true).catch(()=>{}),600);}
-async function chatInboxScan(force=false){
+async function chatInboxScan(force=false,report){
  const s=chatInboxResetIfNeeded();if(!s)return false;
  if(chatInboxFlight&&chatSameScope(chatInboxFlight.scope,s)){if(force!=='roster')return chatInboxFlight.promise;await chatInboxFlight.promise;if(!chatInboxValid(s))return false;}
  if(!force&&Date.now()-chatInboxLastRequest<12000&&chatInboxSnapshot(s))return true;
@@ -48253,8 +48603,8 @@ async function chatInboxScan(force=false){
    const commit=()=>{if(chatInboxFlight===f&&chatInboxValid(s))chatInboxCommit(s,x,initial);};
    if(typeof navigator!=='undefined'&&navigator.locks?.request)await navigator.locks.request(chatInboxKey(s),commit);else commit();
    if(!chatInboxValid(s)||chatInboxFlight!==f)return false;
-   chatInboxWatchRooms(s,x);refreshNotificationUi();return true;
-  }catch(e){if(chatInboxValid(s)&&chatInboxFlight===f){chatInboxState=null;chatInboxStopWatch();chatInboxPaintBadge(0);
+   chatInboxWatchRooms(s,x);refreshNotificationUi();if(report)report.outcome='success';return true;
+  }catch(e){if(report)report.outcome='failure';if(chatInboxValid(s)&&chatInboxFlight===f){chatInboxState=null;chatInboxStopWatch();chatInboxPaintBadge(0);
    if(e?.code==='42501'||/active workspace membership required|access denied/i.test(String(e?.message||''))){
     if(chatCurrent(s)){chatReadSequence++;chatStopRealtime();chatDrafts.clear();chatState.channelId=null;chatState.messages=[];chatState.channels=[];chatState.dms=[];chatState.members=[];chatState.unreadByChannel={};chatReady=false;chatReading=false;chatHasEarlier=false;chatRestoreDraft();chatRenderRooms();renderChatMessages('bottom');chatSetStatus('Chat access is no longer verified.');chatControls();closeChatChannelModal();closeChatDmModal();}
    }refreshNotificationUi();}return false;}
@@ -48270,8 +48620,8 @@ async function chatInboxOpen(s,id){
 }
 function chatInboxStart(){
  if(chatInboxStart.started)return;chatInboxStart.started=true;
- const tick=()=>{const s=chatInboxResetIfNeeded();if(!s)return;try{if(document.visibilityState==='visible'||arAlertRead(s).enabled)chatInboxScan(false).catch(()=>{});}catch(_){}};
- tick();setInterval(tick,15000);window.addEventListener('focus',tick);window.addEventListener('online',tick);document.addEventListener('visibilitychange',tick);
+ const tick=()=>lungyaBackgroundChat().catch(()=>{});
+ tick();lungyaBackgroundRegister('chat',5000,tick);window.addEventListener('focus',()=>lungyaBackgroundChat(false,true).catch(()=>{}));window.addEventListener('online',()=>lungyaBackgroundChat(true,true).catch(()=>{}));document.addEventListener('visibilitychange',()=>lungyaBackgroundChat(false,true).catch(()=>{}));
  window.addEventListener('storage',e=>{const s=chatScopeNow();if(s&&e.key===chatInboxKey(s))refreshNotificationUi();});
 }
 
