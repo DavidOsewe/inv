@@ -10741,9 +10741,23 @@ function showStartupBooksDialog(){
   timer=setInterval(()=>{if(!startupBooksScopeCurrent(scope)){dialog.close();return;}startupBooksDialogStatus();if(!refresh.disabled&&!cloud.hydrated)load(true);},15000);
 }
 
+// Phase 9B: entering ready is an edge, not a render event. Home is also
+// rendered by each ten-second membership refresh. Never turn that render
+// into an unconditional inbox fetch. Keep scope/UI invalidation on EVERY
+// render; the scheduled lane, realtime and explicit actions own later reads.
+function lungya9bReadyInbox(phase,s){
+  if(phase!=='ready'||!s){lungya9bReadyInbox.marker=null;return;}
+  const role=currentOrgRole();
+  if(!role||role==='none'){lungya9bReadyInbox.marker=null;return;}
+  const previous=lungya9bReadyInbox.marker;
+  if(previous&&previous.role===role&&chatSameScope(previous.scope,s))return;
+  // Set before dispatch so synchronous re-render/overlapping startup is safe.
+  lungya9bReadyInbox.marker={scope:s,role};
+  chatInboxScan(true).catch(()=>{});
+}
 function setWorkspaceRestorePhase(phase){
   workspaceRestoreStatus=phase;
-  try{chatUiCheck();chatInboxResetIfNeeded();if(!arAlertScope()&&isNotifPanelOpen())closeNotifPanel();if(phase==='ready')chatInboxScan(true).catch(()=>{});}catch(_){}
+  try{chatUiCheck();const s=chatInboxResetIfNeeded();if(!arAlertScope()&&isNotifPanelOpen())closeNotifPanel();lungya9bReadyInbox(phase,s);}catch(_){}
   const el=document.getElementById('homeWorkspaceStatus');
   if(el){const text={verifying:'Verifying workspace access…',cache:'Workspace verified · opening browser cache…',restoring:'Workspace verified — loading workspace data…',books:'Workspace verified — loading complete Books registers…',failed:'Workspace restoration needs attention.',ready:'',idle:''}[phase]||'';el.textContent=text;el.hidden=!text;}
   startupBooksDialogStatus();
@@ -18530,26 +18544,167 @@ function arAlertEvent(kind,row,s){
  if(!action&&(!own||pending&&Number(entity.approval_level_index)===0||!pending&&!['open','posted','paid','approved','rejected','ordered','in_transit','received','cancelled'].includes(row.status)))return null;
  return {key,kind,entity_id:entity.id,title:action?'Needs your approval':pending?'Approval level completed':kind==='transfer'&&row.status==='received'?'Stock transfer received':kind==='transfer'&&row.status==='in_transit'?'Stock transfer dispatched':approvalRegisterStatusName(row.status,kind)+' — request update',body:approvalRegisterTitle(kind,entity),audience:action?'assigned':'self',pending:action};
 }
+// Phase 9A: safe same-table OR; UID and date are the only interpolated
+// values, both strictly validated. Kind and column names are fixed.
+// Return null rather than generate a raw filter from unverified values.
+function lungya9AlertUnion(kind,owner,uid,cutoff){
+ const owners={bill:'requested_by',cash:'requested_by',purchase:'submitted_by',transfer:'submitted_by'};
+ if(!Object.prototype.hasOwnProperty.call(owners,kind)||owners[kind]!==owner||
+    typeof uid!=='string'||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i).test(uid)||
+    typeof cutoff!=='string'||!(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/).test(cutoff)||
+    !Number.isFinite(Date.parse(cutoff)))return null;
+ const direct=kind==='bill'||kind==='cash',statuses=direct?['pending_approval','pending_review']:['pending_approval'];
+ const actor=uid.toLowerCase(),since=Date.parse(cutoff);
+ const pendingStatus='status.in.('+statuses.join(',')+')';
+ const pending=direct?pendingStatus:'and('+pendingStatus+',assigned_approver_id.eq.'+actor+')';
+ const own='and('+owner+'.eq.'+actor+',updated_at.gte."'+cutoff+'")';
+ const match=r=>({
+   pending:statuses.includes(r.status)&&(direct||String(r.assigned_approver_id||'').toLowerCase()===actor),
+   own:String(r[owner]||'').toLowerCase()===actor&&Date.parse(r.updated_at)>=since
+ });
+ return {filter:pending+','+own,match};
+}
 async function arAlertRows(s,kind,table,owner){
- // Scoped cloud reads: pending queue + recently changed personal requests, not the general ledger.
+ // Preserve existing per-branch bounds and same authorization/projection.
  const cutoff=new Date(Date.now()-arAlertWindow).toISOString(), rows=new Map();
- async function read(make){
-  const size=200;for(let start=0;start<2000;start+=size){
-   if(!arAlertCurrent(s))throw Error('Workspace changed');const {data,error}=await make().order('id').range(start,start+size-1);
+ let requests=0,mode='original';
+ async function read(make,{limit=2000,union=null}={}){
+  const size=200;let pending=0,own=0;
+  for(let start=0;start<limit;start+=size){
+   if(!arAlertCurrent(s))throw Error('Workspace changed');
+   requests++;const {data,error}=await make().order('id').range(start,start+size-1);
    if(!arAlertCurrent(s))throw Error('Workspace changed');if(error)throw error;
-   for(const r of data||[]){if(r.organization_id!==s.org||!r.id)throw Error('Unexpected workspace row');rows.set(r.id,r);}
+   if(union&&!Array.isArray(data))throw Error('Invalid combined activity response');
+   for(const r of data||[]){
+    if(r.organization_id!==s.org||!r.id)throw Error('Unexpected workspace row');
+    if(union){
+     const matched=union.match(r);
+     if(!matched.pending&&!matched.own||rows.has(r.id))throw Error('Unverified combined activity row');
+     pending+=Number(matched.pending);own+=Number(matched.own);
+     if(pending>=2000||own>=2000)throw Error('Activity branch exceeds safe read limit');
+    }
+    rows.set(r.id,r);
+   }
    if(!data||data.length<size)return;
   }
   throw Error('Activity window exceeds safe read limit');
  }
  const base=()=>s.client.from(table).select(kind==='invoice'?'id,organization_id,local_invoice_id,invoice_number,status,updated_at':kind==='bill'?'id,organization_id,local_id,status,requested_by,requested_by_email,supplier,amount,currency,approval_meta,updated_at':kind==='cash'?'id,organization_id,local_id,status,requested_by,requested_by_email,note,entry_type,amount,currency,approval_meta,updated_at':kind==='purchase'?'id,organization_id,local_id,status,submitted_by,assigned_approver_id,purchase_number,updated_at':'id,organization_id,local_id,status,submitted_by,assigned_approver_id,transfer_number,updated_at').eq('organization_id',s.org);
- if(kind==='invoice'){await read(()=>base().eq('status','paid').gte('updated_at',cutoff));}
- else{
-  const approve=kind==='bill'||kind==='cash'?can('expenses.approve')||can('expenses.review'):kind==='purchase'?can('purchases.approve'):can('transfers.approve');
-  if(approve)await read(()=>{let q=base().in('status',kind==='bill'||kind==='cash'?['pending_approval','pending_review']:['pending_approval']);if(kind==='purchase'||kind==='transfer')q=q.eq('assigned_approver_id',s.uid);return q;});
-  await read(()=>base().eq(owner,s.uid).gte('updated_at',cutoff));
+ try{
+  if(kind==='invoice'){await read(()=>base().eq('status','paid').gte('updated_at',cutoff));}
+  else{
+   const approve=kind==='bill'||kind==='cash'?can('expenses.approve')||can('expenses.review'):kind==='purchase'?can('purchases.approve'):can('transfers.approve');
+   const union=approve?lungya9AlertUnion(kind,owner,s.uid,cutoff):null;
+   if(union&&typeof base().or==='function'){
+    try{
+     mode='combined';
+     await read(()=>base().or(union.filter),{limit:4000,union});
+     // Preserve original pending-first ordering (overlap appears once).
+     const entries=[...rows.values()];
+     return [...entries.filter(r=>union.match(r).pending),...entries.filter(r=>!union.match(r).pending)];
+    }catch(e){
+     // Only a known filter parse error allows the original scoped split
+     // path. Permission denial, data/scope mismatch, quota and network
+     // errors propagate to the current alert failure handling.
+     if(e?.code!=='PGRST100'||!arAlertCurrent(s))throw e;
+     rows.clear();mode='syntax fallback';
+    }
+   }
+   if(approve)await read(()=>{let q=base().in('status',kind==='bill'||kind==='cash'?['pending_approval','pending_review']:['pending_approval']);if(kind==='purchase'||kind==='transfer')q=q.eq('assigned_approver_id',s.uid);return q;});
+   await read(()=>base().eq(owner,s.uid).gte('updated_at',cutoff));
+  }
+  return [...rows.values()];
+ }finally{
+  console.info('Lungya Phase9A alert reads',JSON.stringify({kind,mode,requests}));
  }
- return [...rows.values()];
+}
+// Phase 9C: all notification projections are the same as the 9A direct
+// reads. Server runs SECURITY INVOKER; no client flag grants privileges.
+// Only a missing RPC or explicit bounded overflow enables the legacy lane.
+const lungya9cColumns=Object.freeze({
+ bill:'id,organization_id,local_id,status,requested_by,requested_by_email,supplier,amount,currency,approval_meta,updated_at',
+ cash:'id,organization_id,local_id,status,requested_by,requested_by_email,note,entry_type,amount,currency,approval_meta,updated_at',
+ purchase:'id,organization_id,local_id,status,submitted_by,assigned_approver_id,purchase_number,updated_at',
+ transfer:'id,organization_id,local_id,status,submitted_by,assigned_approver_id,transfer_number,updated_at',
+ invoice:'id,organization_id,local_invoice_id,invoice_number,status,updated_at'
+});
+function lungya9cApprove(kind){
+ return kind==='bill'||kind==='cash'?can('expenses.approve')||can('expenses.review'):kind==='purchase'?can('purchases.approve'):kind==='transfer'?can('transfers.approve'):false;
+}
+function lungya9cMatch(kind,owner,s,cutoff,approve,row){
+ if(kind==='invoice')return {pending:false,own:row.status==='paid'&&Date.parse(row.updated_at)>=Date.parse(cutoff)};
+ const direct=kind==='bill'||kind==='cash',statuses=direct?['pending_approval','pending_review']:['pending_approval'];
+ return {pending:!!approve&&statuses.includes(row.status)&&(direct||row.assigned_approver_id===s.uid),
+  own:row[owner]===s.uid&&Date.parse(row.updated_at)>=Date.parse(cutoff)};
+}
+function lungya9cValidateRows(s,kind,owner,cutoff,approve,rows){
+ const columns=lungya9cColumns[kind].split(','), keys=new Set(columns), seen=new Set();
+ if(!Array.isArray(rows)||rows.length>200)throw Error('Invalid activity row bound');
+ let previous=null,wasOwn=false;
+ for(const row of rows){
+  if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).length!==keys.size||
+   Object.keys(row).some(k=>!keys.has(k))||row.organization_id!==s.org||
+   typeof row.id!=='string'||!(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/).test(row.id)||seen.has(row.id))throw Error('Unexpected activity row');
+  const m=lungya9cMatch(kind,owner,s,cutoff,approve,row);
+  if(!m.pending&&!m.own||m.pending&&wasOwn||previous&&previous.pending===m.pending&&previous.id>=row.id)throw Error('Unexpected activity predicate/order');
+  seen.add(row.id);if(!m.pending)wasOwn=true;previous={pending:m.pending,id:row.id};
+ }
+ return rows;
+}
+async function lungya9cAlertSources(s,specs){
+ const cutoff=new Date(Date.now()-arAlertWindow).toISOString();
+ const kinds=specs.map(([kind])=>kind), approvals=kinds.filter(lungya9cApprove), approved=new Set(approvals);
+ const current=()=>arAlertCurrent(s)&&specs.every(([k])=>arAlertCanKind(k)&&lungya9cApprove(k)===approved.has(k));
+ const failed=()=>({status:'rejected',reason:Error('Activity source unavailable')});
+ const legacy=async([kind,table,owner])=>{
+  if(!current())throw Error('Activity scope changed');
+  const rows=await arAlertRows(s,kind,table,owner);
+  if(!current())throw Error('Activity scope changed');
+  return {kind,rows};
+ };
+ if(!specs.length)return [];
+ if(!current())return specs.map(failed);
+ const legacyAll=async()=>{const out=await Promise.allSettled(specs.map(legacy));return current()?out:specs.map(failed);};
+ // Suppress only a known absent function for this exact page scope; a fresh
+ // reload re-probes. Never retry permission, quota, network or malformed data.
+ const missing=lungya9cAlertSources.missing;
+ if(missing&&missing.client===s.client&&missing.key===s.key&&missing.db===s.db)return legacyAll();
+ try{
+  const {data,error}=await s.client.rpc('lungya_alert_sources_v1',{p_org:s.org,p_cutoff:cutoff,p_kinds:kinds,p_approve:approvals});
+  if(!current())return specs.map(failed);
+  if(error){
+   if(error.code==='PGRST202'&&/lungya_alert_sources_v1/i.test(String(error.message||''))){
+    lungya9cAlertSources.missing={client:s.client,key:s.key,db:s.db};
+    console.info('Lungya Phase9C alert bundle',JSON.stringify({mode:'missing_rpc',sources:kinds.length}));
+    return legacyAll();
+   }
+   throw error;
+  }
+  const x=typeof data==='string'?JSON.parse(data):data;
+  if(!x||x.organization_id!==s.org||x.user_id!==s.uid||Date.parse(x.cutoff)!==Date.parse(cutoff)||
+     !x.sources||typeof x.sources!=='object'||Array.isArray(x.sources)||
+     Object.keys(x.sources).length!==kinds.length||Object.keys(x.sources).some(k=>!kinds.includes(k)))throw Error('Unverified activity bundle');
+  // Validate ALL entries before committing any results or attempting fallback.
+  const checked=specs.map(spec=>{
+   const [kind,,owner]=spec,source=x.sources[kind];
+   if(!source||typeof source!=='object'||Array.isArray(source)||Object.keys(source).length!==2||
+      !Object.hasOwn(source,'status')||!Object.hasOwn(source,'rows'))throw Error('Unverified activity source');
+   if(source.status==='ok')return {spec,status:'ok',rows:lungya9cValidateRows(s,kind,owner,cutoff,approved.has(kind),source.rows)};
+   if((source.status==='overflow'||source.status==='unavailable')&&source.rows===null)return {spec,status:source.status};
+   throw Error('Unverified activity source status');
+  });
+  if(!current())return specs.map(failed);
+  console.info('Lungya Phase9C alert bundle',JSON.stringify({mode:'bundle',sources:kinds.length,overflow:checked.filter(x=>x.status==='overflow').length,unavailable:checked.filter(x=>x.status==='unavailable').length}));
+  const out=await Promise.allSettled(checked.map(async c=>{
+   if(c.status==='overflow')return legacy(c.spec);
+   if(c.status!=='ok'||!current())throw Error('Activity source unavailable');
+   return {kind:c.spec[0],rows:c.rows};
+  }));
+  return current()?out:specs.map(failed);
+ }catch(_){
+  console.info('Lungya Phase9C alert bundle',JSON.stringify({mode:'failed_closed',sources:kinds.length}));
+  return specs.map(failed);
+ }
 }
 function arAlertDesktop(s,n){
  if(!arAlertCurrent(s)||!arAlertRead(s).enabled||!arAlertVisible(n,s)||typeof Notification==='undefined'||Notification.permission!=='granted'||document.visibilityState==='visible')return;
@@ -18567,7 +18722,7 @@ async function arAlertScan(force=false,report){
  const flight={key:s.key,promise:null};arAlertFlight=flight;
  flight.promise=(async()=>{
   const specs=[...arAlertTables,['invoice','invoices',null]].filter(([kind])=>arAlertCanKind(kind));
-  const results=await Promise.allSettled(specs.map(async([kind,table,owner])=>({kind,rows:await arAlertRows(s,kind,table,owner)})));
+  const results=await lungya9cAlertSources(s,specs);
   if(!arAlertCurrent(s))return false;
   if(arAlertResultScope!==s.key){arAlertResultScope=s.key;arAlertPending=new Set();arAlertLastSuccess=0;}
   const fresh=[], ok=results.filter(x=>x.status==='fulfilled').map(x=>x.value);
@@ -20280,36 +20435,20 @@ async function enablePurchasePublicLink(purchaseId) {
   ensurePosDb();
   const po = (db.purchases || []).find(p => p.id === purchaseId);
   if (!po) throw new Error('Purchase order not found');
-  const token = ensurePurchasePublicToken(po);
-  const payload = buildPublicPurchasePayload(po);
-  // Preserve any supplier feedback already on the link
-  try {
-    if (po.supplier_public_feedback) payload.supplier_feedback = po.supplier_public_feedback;
-  } catch (_) {}
-  savePublicPurchaseLocal(token, payload, true);
-  try { persistDb(); } catch (_) {}
-  try { save(); } catch (_) {}
-
-  let cloudOk = false;
-  try {
-    if (cloud?.client && cloud?.organizationId) {
-      const row = {
-        token,
-        organization_id: cloud.organizationId,
-        purchase_local_id: po.id,
-        purchase_cloud_id: po.cloudId || null,
-        payload,
-        enabled: true,
-        updated_at: new Date().toISOString()
-      };
-      const { error } = await cloud.client.from('public_purchase_links').upsert(row, { onConflict: 'token' });
-      if (error) throw error;
-      cloudOk = true;
-    }
-  } catch (e) {
-    console.warn('public_purchase_links upsert', e);
-  }
-  return { url: purchasePublicUrl(po), token, cloud: cloudOk, po };
+  if (!cloud?.client || !cloud?.organizationId || !po.cloudId) throw new Error('Sync the purchase order to your workspace before sharing.');
+  const oldToken=po.publicShareToken;
+  const token=/^[a-f0-9]{32}$/.test(oldToken||'') ? oldToken : crypto.randomUUID().replace(/-/g,'');
+  const payload=buildPublicPurchasePayload(po);
+  const row={token,organization_id:cloud.organizationId,purchase_local_id:po.id,purchase_cloud_id:po.cloudId,payload,enabled:true,updated_at:new Date().toISOString()};
+  const {data,error}=await cloud.client.from('public_purchase_links').upsert(row,{onConflict:'token'}).select('token,payload,enabled').single();
+  if (error||!data||data.token!==token||data.enabled!==true) throw new Error('Could not publish the supplier link. Check permissions and sync.');
+  po.publicShareToken=token; po.publicShareEnabled=true;
+  if(!po.public_shared_at)po.public_shared_at=new Date().toISOString();
+  if(data.payload?.supplier_feedback)po.supplier_public_feedback=data.payload.supplier_feedback;
+  savePublicPurchaseLocal(token,data.payload,true);
+  try{persistDb();}catch(_){}
+  try{save();}catch(_){}
+  return {url:purchasePublicUrl(po),token,cloud:true,po};
 }
 
 /** Re-publish snapshot if a public link is already enabled (after line/status changes). */
@@ -20326,37 +20465,16 @@ async function refreshPublicPurchaseLinkIfEnabled(purchaseId) {
 }
 
 async function revokePurchasePublicLink(purchaseId) {
-  ensurePosDb();
-  const po = (db.purchases || []).find(p => p.id === purchaseId);
-  if (!po) throw new Error('Purchase order not found');
-  const token = po.publicShareToken;
-  po.publicShareEnabled = false;
-  po.public_revoked_at = new Date().toISOString();
-  if (token) {
-    try {
-      let map = {};
-      try { map = JSON.parse(localStorage.getItem(PUBLIC_PO_LS_KEY) || '{}') || {}; } catch (_) { map = {}; }
-      if (map[token]) {
-        map[token].enabled = false;
-        map[token].updated_at = new Date().toISOString();
-        localStorage.setItem(PUBLIC_PO_LS_KEY, JSON.stringify(map));
-      }
-    } catch (_) {}
-    try {
-      if (cloud?.client) {
-        await cloud.client.from('public_purchase_links')
-          .update({ enabled: false, updated_at: new Date().toISOString() })
-          .eq('token', token);
-      }
-    } catch (e) {
-      console.warn('revoke cloud link', e);
-    }
-  }
-  try { persistDb(); } catch (_) {}
-  try { save(); } catch (_) {}
-  try {
-    logStockAudit('public_link_revoked', 'purchase', purchaseId, 'Revoked public link ' + (po.purchase_number || ''), {});
-  } catch (_) {}
+  ensurePosDb();const po=(db.purchases||[]).find(p=>p.id===purchaseId);
+  if(!po)throw new Error('Purchase order not found');
+  const token=po.publicShareToken;
+  if(!token||!cloud?.client||!cloud?.organizationId)throw new Error('Connect to your workspace to revoke the link.');
+  const {data,error}=await cloud.client.from('public_purchase_links').update({enabled:false,updated_at:new Date().toISOString()}).eq('organization_id',cloud.organizationId).eq('token',token).select('token,enabled').maybeSingle();
+  if(error||!data||data.enabled!==false)throw new Error('Revocation could not be verified; the link may still work.');
+  po.publicShareEnabled=false;po.public_revoked_at=new Date().toISOString();
+  try{const map=JSON.parse(localStorage.getItem(PUBLIC_PO_LS_KEY)||'{}')||{};if(map[token]){map[token].enabled=false;map[token].updated_at=new Date().toISOString();localStorage.setItem(PUBLIC_PO_LS_KEY,JSON.stringify(map));}}catch(_){}
+  try{persistDb();}catch(_){} try{save();}catch(_){}
+  try{logStockAudit('public_link_revoked','purchase',purchaseId,'Revoked public link '+(po.purchase_number||''),{});}catch(_){}
   return po;
 }
 
@@ -20719,9 +20837,7 @@ async function copyPurchasePublicLink(purchaseId) {
   const r = await enablePurchasePublicLink(purchaseId);
   try {
     await navigator.clipboard.writeText(r.url);
-    toast(r.cloud
-      ? 'Supplier link copied'
-      : 'Link copied (works on this browser; run public_purchase_links.sql for cloud)');
+    toast('Supplier link copied');
   } catch (_) {
     window.prompt('Supplier PO link:', r.url);
   }
@@ -39675,20 +39791,60 @@ function lungyaBackgroundRegister(name,interval,work){
   }
  },5000);
 }
+// Phase 9A: change only automatic read cadence. No timestamp is stored,
+// transmitted or used to determine permission. First interaction restores
+// the active cadence on the next scheduler tick (at most five seconds).
+function lungya9Activity(clock=()=>performance.now()){
+ const state=lungya9Activity.state||(lungya9Activity.state={last:clock()});
+ return Math.max(0,clock()-state.last);
+}
+function lungya9RecordActivity(clock=()=>performance.now()){
+ lungya9Activity.state={last:clock()};
+}
+function lungya9StartActivity(){
+ if(lungya9StartActivity.started)return;
+ lungya9StartActivity.started=true;lungya9RecordActivity();
+ const mark=e=>{if(e.isTrusted!==false)lungya9RecordActivity();};
+ for(const name of ['pointerdown','keydown','wheel','touchstart'])
+  document.addEventListener(name,mark,{passive:true,capture:true});
+ window.addEventListener('focus',mark);
+ document.addEventListener('visibilitychange',e=>{if(document.visibilityState==='visible')mark(e);});
+}
+function lungya9Intervals({idleMs=0,desktop=false,notificationsOpen=false,approvalsOpen=false,chatOpen=false,realtime=false,verifiedInbox=false,wake=false}={}){
+ const idle=idleMs>=60000;
+ return {
+  journal:idle?60000:15000,
+  full:idle?300000:180000,
+  alerts:idle&&!desktop&&!notificationsOpen&&!approvalsOpen?60000:30000,
+  // Existing 45-second verified inbox expiry is unchanged.
+  // Unavailable snapshots, active conversations and desktop alerts retain
+  // their existing fallback; realtime insert events still wake a fresh scan.
+  chat:wake?12000:(realtime&&!chatOpen&&!notificationsOpen)||(idle&&!desktop&&!chatOpen&&!notificationsOpen&&verifiedInbox)?30000:15000
+ };
+}
+function lungya9ReadCadence(s,extra={}){
+ return lungya9Intervals({
+  idleMs:lungya9Activity(),
+  desktop:!!(s&&arAlertRead(s).enabled),
+  notificationsOpen:isNotifPanelOpen(),
+  approvalsOpen:!!document.getElementById('approvals')?.classList.contains('active'),
+  ...extra
+ });
+}
 function lungyaBackgroundRecurring(online=false){
  if(!booksRecurringVisible())return Promise.resolve(false);
  return lungyaPollRun('recurring',10000,(r,w)=>refreshBooksRecurringSlice(w,r),online);
 }
 function lungyaBackgroundAlerts(online=false){
  const s=arAlertScope();if(!s){refreshNotificationUi();return Promise.resolve(false);}
- return lungyaPollRun('alerts',30000,(r,w)=>arAlertScan(w,r),online);
+ return lungyaPollRun('alerts',lungya9ReadCadence(s).alerts,(r,w)=>arAlertScan(w,r),online);
 }
 function lungyaBackgroundChat(online=false,wake=false){
  const s=chatInboxResetIfNeeded();if(!s)return Promise.resolve(false);
  if(document.visibilityState!=='visible'&&!arAlertRead(s).enabled)return Promise.resolve(false);
- const realtime=chatInboxWatch?.ready&&chatSameScope(chatInboxWatch.scope,s)&&chatInboxSnapshot(s);
- const panel=document.getElementById('notifPanel');
- const interval=wake?12000:realtime&&!chatActive()&&(!panel||panel.hidden)?30000:15000;
+ const snapshot=chatInboxSnapshot(s);
+ const realtime=!!(chatInboxWatch?.ready&&chatSameScope(chatInboxWatch.scope,s)&&snapshot);
+ const interval=lungya9ReadCadence(s,{wake,realtime,chatOpen:chatActive(),verifiedInbox:!!snapshot}).chat;
  return lungyaPollRun('chat',interval,(r,w)=>chatInboxScan(w,r),online);
 }
 
@@ -39851,7 +40007,7 @@ async function refreshFromCloudLive(opts) {
   opts=opts||{};
   if(!lungyaPollScope()||LIVE_SYNC.inFlight)return false;
   if(document.visibilityState==='hidden'&&!opts.force)return false;
-  const interval=opts.reason==='poll'?LIVE_SYNC.pollMs:(opts.minMs??LIVE_SYNC.minPullMs);
+  const interval=opts.reason==='poll'?lungya9Intervals({idleMs:lungya9Activity()}).full:(opts.minMs??LIVE_SYNC.minPullMs);
   return lungyaPollRun(opts.approvalsOnly?'approvals':'full',interval,async(report,wake,current)=>{
     if(LIVE_SYNC.inFlight||!current())return false;
     LIVE_SYNC.inFlight=true;
@@ -39896,6 +40052,7 @@ function onLiveTabVisible(reason='visibility') {
 function startLiveSyncWatchers() {
   if (LIVE_SYNC._started) return;
   LIVE_SYNC._started = true;
+  lungya9StartActivity();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') onLiveTabVisible();
   });
@@ -39930,7 +40087,7 @@ function startLiveSyncWatchers() {
   });
   lungyaBackgroundRegister('journal',5000,()=>{
     if(document.visibilityState==='visible'&&document.getElementById('books')?.classList.contains('active'))
-      return lungyaPollRun('journal',15000,r=>refreshBooksJournalSlice(false,r));
+      return lungyaPollRun('journal',lungya9Intervals({idleMs:lungya9Activity()}).journal,r=>refreshBooksJournalSlice(false,r));
   });
   lungyaBackgroundRegister('recurring',5000,()=>lungyaBackgroundRecurring());
   window.addEventListener('focus',()=>lungyaBackgroundRecurring().catch(()=>{}));
@@ -40642,8 +40799,119 @@ function mergeBooksJournalRows(journals) {
 /* Lungya P1A: session-local verified ledger response memo, staging only.
  * No new persistent storage, no changed merge logic, no query-time cursor.
  * The full original retrieval is the fallback and the periodic safety net. */
+// 8C: in-memory exact-response reuse; the server checks caller access and
+// computes digest+rows using one authorised snapshot on every refresh.
+const LUNGYA_AUDIT_MEMO={entry:null,unsupported:null,generation:0,maxAgeMs:15*60*1000,maxChars:4_000_000};
+function lungyaClearAuditMemo(){
+  LUNGYA_AUDIT_MEMO.entry=null;LUNGYA_AUDIT_MEMO.unsupported=null;LUNGYA_AUDIT_MEMO.generation++;
+}
+async function lungyaAuditSnapshotRead({client,org,scope,cacheDb,role,enabled,check,read,stats={},clock=()=>Date.now()}){
+  const memo=LUNGYA_AUDIT_MEMO;
+  const same=x=>!!x&&x.client===client&&x.org===org&&x.scope===scope&&x.cacheDb===cacheDb&&x.role===role;
+  const marker={client,org,scope,cacheDb,role};
+  check();
+  if((memo.entry&&!same(memo.entry))||(memo.unsupported&&!same(memo.unsupported)))lungyaClearAuditMemo();
+  const generation=memo.generation;
+  const verify=()=>{check();if(memo.generation!==generation)throw Error('Audit scope invalidated during read');};
+  const rowset=rows=>Array.isArray(rows)&&rows.length<=500&&rows.every(r=>r&&r.organization_id===org&&typeof r.id==='string'&&r.id)&&new Set(rows.map(r=>r.id)).size===rows.length;
+  const full=async(reason)=>{
+    verify();memo.entry=null;
+    const result=await read();verify();
+    stats.auditSnapshot=reason;
+    if(result?.error)return result;
+    if(!rowset(result?.data))return {data:null,error:Error('Invalid audit response')};
+    stats.auditRowsReceived=result.data.length;
+    return result;
+  };
+  if(!enabled||(memo.unsupported&&clock()<memo.unsupported.until))return full('direct read (disabled or unavailable)');
+  const prior=same(memo.entry)&&clock()>=memo.entry.at&&clock()-memo.entry.at<memo.maxAgeMs?memo.entry:null;
+  let result;
+  try{result=await client.rpc('lungya_books_audit_snapshot_v1',{p_org:org,p_known_digest:prior?.digest??null});}
+  catch(_){return full('direct read (snapshot unavailable)');}
+  verify();
+  if(result?.error){
+    // Explicit authorization denial is authoritative: do not try another endpoint.
+    if(['42501','28000','28P01','PGRST301','PGRST302','PGRST303'].includes(result.error.code)||[401,403].includes(result.status)){
+      memo.entry=null;stats.auditSnapshot='access denied';
+      return {data:null,error:result.error};
+    }
+    if(['PGRST202','42883'].includes(result.error.code))memo.unsupported={...marker,until:clock()+10*60*1000};
+    return full('direct read (snapshot error)');
+  }
+  const body=result?.data;
+  if(!body||typeof body.digest!=='string'||!/^[a-f0-9]{64}$/.test(body.digest))return full('direct read (invalid snapshot)');
+  // Only report decoded JSON size as a local diagnostic; not billed bytes.
+  try{stats.auditSnapshotJsonChars=JSON.stringify(body).length;}catch(_){}
+  if(body.unchanged===true){
+    if(!prior||body.digest!==prior.digest||body.rows!==null||!rowset(prior.rows))return full('direct read (unverified unchanged)');
+    try{
+      const rows=structuredClone(prior.rows);verify();
+      stats.auditSnapshot='verified unchanged';stats.auditRowsReceived=0;stats.auditRowsReused=rows.length;
+      return {data:rows,error:null};
+    }catch(_){return full('direct read (snapshot clone unavailable)');}
+  }
+  if(body.unchanged!==false||!rowset(body.rows))return full('direct read (invalid rows)');
+  verify();memo.entry=null;stats.auditSnapshot='full verified snapshot';stats.auditRowsReceived=body.rows.length;
+  try{
+    if(JSON.stringify(body.rows).length<=memo.maxChars)memo.entry={...marker,digest:body.digest,rows:structuredClone(body.rows),at:clock()};
+  }catch(_){memo.entry=null;}
+  verify();return {data:body.rows,error:null};
+}
+
+// 10A1: send only records the existing append-only merge would add.
+ // Never substitute summaries for full audit events or change existing rows.
+function lungyaAuditKnownIds(cacheDb){
+  return [...new Set((cacheDb.auditEvents||[]).map(e=>e?.id)
+    .filter(id=>typeof id==='string'&&id.length>0&&id.length<=512))].slice(-2000);
+}
+function lungyaAuditDeltaRowsValid(rows,org){
+  return Array.isArray(rows)&&rows.length<=500&&rows.every(r=>r&&r.organization_id===org&&typeof r.id==='string'&&r.id&&(r.local_id==null||typeof r.local_id==='string'))
+    &&new Set(rows.map(r=>r.id)).size===rows.length;
+}
+async function lungyaAuditDeltaRead({client,org,cacheDb,enabled,check,legacy,stats={}}){
+  check();
+  if(!enabled)return legacy();
+  const ids=lungyaAuditKnownIds(cacheDb),known=new Set(ids);
+  let r;
+  try{r=await client.rpc('lungya_books_audit_missing_v1',{p_org:org,p_known_ids:ids});}
+  catch(e){check();return {data:null,error:e};}
+  check();
+  if(r?.error){
+    // Only an absent version can use the already-tested prior read path.
+    if(['PGRST202','42883'].includes(r.error.code))return legacy();
+    return {data:null,error:r.error};
+  }
+  const b=r?.data;
+  if(!b||!Number.isInteger(b.window_count)||b.window_count<0||b.window_count>500||
+     !lungyaAuditDeltaRowsValid(b.rows,org)||!Array.isArray(b.omitted)||
+     b.rows.length+b.omitted.length!==b.window_count||
+     b.omitted.some(id=>typeof id!=='string'||!known.has(id))||
+     b.rows.some(row=>known.has(row.local_id||row.id))){
+    return {data:null,error:Error('Invalid audit delta response')};
+  }
+  stats.auditDelta={mode:'missing only',received:b.rows.length,omitted:b.omitted.length,window:b.window_count};
+  console.info('Lungya Phase10A1 audit delta',JSON.stringify(stats.auditDelta));
+  return {data:b.rows,error:null,auditOmitted:b.omitted};
+}
+// The metadata read can finish before the ledger and settings merge. Check the
+// skipped identities again immediately before applying the original audit merge.
+async function lungyaAuditDeltaAtMerge({result,org,cacheDb,check,read}){
+  check();
+  if(!result||result.error||!Array.isArray(result.auditOmitted))return result;
+  const have=new Set((cacheDb.auditEvents||[]).map(e=>e.id));
+  if(result.auditOmitted.every(id=>have.has(id)))return result;
+  // A concurrent local prune/replacement removed a skipped record. Reconcile
+  // once using the original fully authorized query; never trust stale omissions.
+  const full=await read();check();
+  if(full?.error)return full;
+  if(!lungyaAuditDeltaRowsValid(full?.data,org))return {data:null,error:Error('Invalid audit reconciliation')};
+  console.info('Lungya Phase10A1 audit delta',JSON.stringify({mode:'cache changed; reconciled',received:full.data.length}));
+  return full;
+}
+
 const LUNGYA_LEDGER_MEMO = {entry:null, unsupported:null, maxAgeMs:15*60*1000, maxSnapshotChars:8_000_000};
 function lungyaClearLedgerMemo(){
+  try{lungyaClearAuditMemo();}catch(_){}
   if(typeof lungyaPollRun==="function")lungyaPollRun.kernel=null;
   try{if(typeof closeDocViewer==="function")closeDocViewer();}catch(_){}
   if(typeof pullPurchasesBundleFromCloud==="function"){pullPurchasesBundleFromCloud.memo?.clear();pullPurchasesBundleFromCloud.memo=null;pullPurchasesBundleFromCloud.flight=null;}
@@ -40764,17 +41032,24 @@ async function pullBooksFromCloud() {
   check();
   const stats={},configRevision=accountingConfigRevision,bankRevision=bankCfgRevision;
   const timeRead=async(name,fn)=>{const started=Date.now();try{return await fn();}finally{stats[name]={...(stats[name]||{}),ms:Date.now()-started};}};
+  const ledgerRole=currentOrgRole(), ledgerMemoEnabled=cloud.hydrated&&can('books.view');
+  const ledgerCheck=()=>{check();if(ledgerMemoEnabled&&(currentOrgRole()!==ledgerRole||!can('books.view')))throw Error('Books access changed during retrieval');};
+  const auditDirectRead=()=>journalClient.from('books_audit_events').select('*').eq('organization_id',organizationId).order('at',{ascending:false}).order('id',{ascending:false}).limit(500);
   const metadata=Promise.allSettled([
     timeRead('settings',()=>journalClient.from('books_coa_settings').select('*').eq('organization_id',organizationId).maybeSingle()),
     timeRead('accounts',()=>journalClient.from('books_coa_extra').select('*').eq('organization_id',organizationId)),
-    timeRead('audit',()=>journalClient.from('books_audit_events').select('*').eq('organization_id',organizationId).order('at',{ascending:false}).limit(500)),
+    timeRead('audit',()=>lungyaAuditDeltaRead({
+      client:journalClient,org:organizationId,cacheDb:journalDb,enabled:ledgerMemoEnabled,check:ledgerCheck,stats,
+      legacy:()=>lungyaAuditSnapshotRead({
+        client:journalClient,org:organizationId,scope:journalScope,cacheDb:journalDb,role:ledgerRole,
+        enabled:ledgerMemoEnabled,check:ledgerCheck,stats,read:auditDirectRead
+      })
+    })),
     timeRead('bankRules',()=>journalClient.from('books_bank_rules').select('*').eq('organization_id',organizationId)),
     timeRead('importMaps',()=>journalClient.from('books_import_maps').select('*').eq('organization_id',organizationId))
   ]);
   const read=(table,columns='*')=>timeRead(table,()=>booksVerifiedReadAll(table,organizationId,columns,check,stats));
   // P1A: only reusable within the verified, hydrated workspace. Login remains full.
-  const ledgerRole=currentOrgRole(), ledgerMemoEnabled=cloud.hydrated&&can('books.view');
-  const ledgerCheck=()=>{check();if(ledgerMemoEnabled&&(currentOrgRole()!==ledgerRole||!can('books.view')))throw Error('Books access changed during retrieval');};
   const ledgerRead=await lungyaLedgerMemoRead({
     client:journalClient,org:organizationId,scope:journalScope,cacheDb:journalDb,
     role:ledgerRole,enabled:ledgerMemoEnabled,check:ledgerCheck,read,stats
@@ -40865,7 +41140,7 @@ async function pullBooksFromCloud() {
     }
   } catch (e) { throw e; }
   stats.mergeLedgerMs=Date.now()-mergeStarted;
-  const [settingsResult,coaResult,auditResult,rulesResult,mapsResult]=await metadata;check();
+  const [settingsResult,coaResult,auditResult,rulesResult,mapsResult]=await metadata;ledgerCheck();
   const optionalResult=r=>{
     const result=r.status==='fulfilled'?r.value:{data:null,error:r.reason};
     if(Array.isArray(result?.data)&&result.data.some(row=>row.organization_id!==organizationId))return {data:null,error:Error('Unexpected metadata workspace')};
@@ -40897,7 +41172,18 @@ async function pullBooksFromCloud() {
   // Do not issue a slower duplicate schedule read here; the independent reader started first.
   // Audit events (append-only merge)
   try {
-    const {data:audits,error:aErr}=optionalResult(auditResult);
+    let auditMerged=await lungyaAuditDeltaAtMerge({
+      result:optionalResult(auditResult),org:organizationId,cacheDb:journalDb,check:ledgerCheck,read:auditDirectRead
+    });ledgerCheck();
+    // Recheck after the await boundary itself, before the synchronous merge.
+    if(Array.isArray(auditMerged?.auditOmitted)){
+      const liveIds=new Set((journalDb.auditEvents||[]).map(e=>e.id));
+      if(auditMerged.auditOmitted.some(id=>!liveIds.has(id))){
+        auditMerged=await auditDirectRead();ledgerCheck();
+        if(!auditMerged?.error&&!lungyaAuditDeltaRowsValid(auditMerged?.data,organizationId))auditMerged={data:null,error:Error('Invalid audit reconciliation')};
+      }
+    }
+    const {data:audits,error:aErr}=auditMerged||{data:null,error:Error('Missing audit response')};
     if (!aErr && audits) {
       ensureBooksDb();
       const have = new Set((db.auditEvents || []).map(e => e.id));
@@ -45510,8 +45796,7 @@ document.getElementById('purchaseDetailModal')?.addEventListener('click', (e) =>
 document.getElementById('purchaseDetailShare')?.addEventListener('click', async () => {
   const id = document.getElementById('purchaseDetailId')?.value;
   if (!id) return;
-  try { await enablePurchasePublicLink(id); } catch (_) {}
-  sharePurchaseOrder(id, 'share');
+  try { await enablePurchasePublicLink(id); sharePurchaseOrder(id, 'share'); } catch (e) { toast(e.message || 'Could not publish link'); }
 });
 document.getElementById('purchaseDetailCopy')?.addEventListener('click', () => {
   const id = document.getElementById('purchaseDetailId')?.value;

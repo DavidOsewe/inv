@@ -201,61 +201,23 @@ async function loadSupabase() {
 }
 
 async function loadFromCloud(token) {
-  if (!SUPABASE_PUBLISHABLE_KEY || SUPABASE_PUBLISHABLE_KEY.includes('PASTE_YOUR')) return null;
-  try {
-    const client = await loadSupabase();
-    const { data, error } = await client.rpc('get_public_purchase', { p_token: token });
-    if (error) throw error;
-    if (data) return typeof data === 'string' ? JSON.parse(data) : data;
-  } catch (e) {
-    console.warn('get_public_purchase', e);
-  }
-  try {
-    const client = await loadSupabase();
-    const { data, error } = await client
-      .from('public_purchase_links')
-      .select('payload, enabled')
-      .eq('token', token)
-      .maybeSingle();
-    if (error) throw error;
-    if (data && data.enabled !== false && data.payload) return data.payload;
-  } catch (e) {
-    console.warn('public_purchase_links', e);
-  }
-  return null;
+  if(!/^[a-f0-9]{32}$/.test(token||''))return null;
+  try { const client=await loadSupabase();const {data,error}=await client.rpc('get_public_purchase',{p_token:token});
+    if(error)throw error;return data||null;
+  }catch(e){ console.warn('Purchase link unavailable');return null; }
 }
 
 async function submitFeedback(feedback) {
-  saveLocalFeedback(currentToken, feedback);
-  if (currentPayload) currentPayload.supplier_feedback = feedback;
-  try {
-    const client = await loadSupabase();
-    // Prefer RPC if available
-    try {
-      const { error } = await client.rpc('submit_public_purchase_feedback', {
-        p_token: currentToken,
-        p_confirmed: !!feedback.confirmed,
-        p_note: feedback.note || '',
-        p_invoice_name: feedback.invoice_name || '',
-        p_invoice_mime: feedback.invoice_mime || '',
-        p_invoice_data_url: feedback.invoice_data_url || null
-      });
-      if (!error) return true;
-    } catch (_) {}
-    // Fallback: read-modify-write payload (needs update policy for anon — may fail)
-    const { data } = await client.from('public_purchase_links').select('payload').eq('token', currentToken).maybeSingle();
-    if (data && data.payload) {
-      const next = Object.assign({}, data.payload, { supplier_feedback: feedback });
-      const { error } = await client.from('public_purchase_links')
-        .update({ payload: next, updated_at: new Date().toISOString() })
-        .eq('token', currentToken)
-        .eq('enabled', true);
-      if (!error) return true;
-    }
-  } catch (e) {
-    console.warn('submit feedback cloud', e);
-  }
-  return true; // local always saved
+  const client=await loadSupabase();
+  const {data,error}=await client.rpc('submit_public_purchase_feedback',{
+    p_token:currentToken,p_confirmed:!!feedback.confirmed,p_note:feedback.note||'',
+    p_invoice_name:feedback.invoice_name||'',p_invoice_mime:feedback.invoice_mime||'',
+    p_invoice_data_url:feedback.invoice_data_url||null
+  });
+  if(error||!data)throw new Error('Response was not saved. The link may be revoked or unavailable; check the connection.');
+  saveLocalFeedback(currentToken,data);
+  if(currentPayload)currentPayload.supplier_feedback=data;
+  return data;
 }
 
 function renderResponseForm(payload) {
@@ -273,7 +235,7 @@ function renderResponseForm(payload) {
   body +=
     '<div class="field"><label><input type="checkbox" id="supConfirm"' + (fb.confirmed ? ' checked' : '') + '> I confirm this purchase order</label></div>' +
     '<div class="field"><label>Note to buyer (optional)</label><textarea id="supNote" placeholder="Lead time, substitutions, bank details…">' + escapeHtml(fb.note || '') + '</textarea></div>' +
-    '<div class="field"><label>Upload invoice (PDF or image, max ~1.5 MB)</label><input type="file" id="supInvoice" accept="image/*,.pdf,application/pdf"></div>' +
+    '<div class="field"><label>Upload invoice (PDF or image, max ~1.5 MB)</label><input type="file" id="supInvoice" accept="image/png,image/jpeg,image/webp,image/gif,.pdf,application/pdf"></div>' +
     '<button type="button" class="button primary" id="supSubmit">Send to buyer</button>' +
     '<div id="supMsg"></div></div>';
   return body;
@@ -380,9 +342,9 @@ async function onSubmitFeedback() {
       invoice_data_url,
       submitted_at: new Date().toISOString()
     };
-    await submitFeedback(feedback);
+    const saved = await submitFeedback(feedback);
     if (msg) { msg.className = 'ok'; msg.textContent = 'Sent — the buyer will see this on the purchase order.'; }
-    render(Object.assign({}, currentPayload, { supplier_feedback: feedback }));
+    render(Object.assign({}, currentPayload, { supplier_feedback: saved }));
   } catch (e) {
     if (msg) { msg.className = 'err'; msg.textContent = e.message || 'Could not send response'; }
   } finally {
@@ -395,8 +357,7 @@ async function onSubmitFeedback() {
   currentToken = token || '';
   if (!token) { renderNotFound('No purchase order token was provided.'); return; }
 
-  let payload = loadLocalSnapshot(token);
-  if (!payload) payload = await loadFromCloud(token);
+  const payload = await loadFromCloud(token);
   if (!payload) {
     renderNotFound('We could not load this purchase order. The link may be disabled, or cloud sharing is not set up yet.');
     return;
