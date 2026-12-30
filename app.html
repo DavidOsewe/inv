@@ -49745,7 +49745,7 @@ html[data-id-brand-surface="workspace"] #notifPanel{width:min(480px,calc(100vw -
  const title=document.getElementById('lungyaEmailTitle'),message=document.getElementById('lungyaEmailStatus'),details=document.getElementById('lungyaEmailDetails'),send=document.getElementById('lungyaEmailSend'),cancel=document.getElementById('lungyaEmailCancel');
  let scope=null,pending=false,serial=0,confirmed=null;
  function current(s){return s&&workspaceCacheCurrent()&&cloud.user?.id===s.uid&&cloud.organizationId===s.organization_id&&can('invoices.write');}
- function snapshot(inv){return JSON.stringify([inv.number,inv.client,inv.issue,inv.due,inv.currency,inv.tax,inv.status,inv.lines]);}
+ function snapshot(inv){return JSON.stringify([inv.number,inv.client,inv.issue,inv.due,inv.currency,inv.tax,inv.status,inv.lines],(_key,value)=>value&&typeof value==='object'&&!Array.isArray(value)?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value);}
  function clear(){confirmed=null;send.disabled=true;send.hidden=true;details.hidden=true;details.replaceChildren();}
  function setMessage(s){message.textContent=s;}
  function showDetails(p){
