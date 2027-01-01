@@ -18,6 +18,10 @@
       "dest": "/terms.html"
     },
     {
+      "src": "^/app$",
+      "dest": "/app.html"
+    },
+    {
       "src": "/app.html",
       "dest": "/app.html"
     },
