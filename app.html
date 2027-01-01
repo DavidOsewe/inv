@@ -16653,15 +16653,19 @@ async function approvalV2Load(){
 }
 async function approvalV2Publish(enabled){
  const c=approvalV2Context();if(!c||currentOrgRole()!=='owner')return toast('Active workspace owner required');
- const prev=await approvalV2Load();if(!prev||!c.current()||prev.release_allowed!==true)return toast('Approval email rollout not enabled for this workspace.');
- // Read the current editor, not the restored prior values.
+ const host=document.getElementById('expenseMatrixLevels');
+ if(!host||host.dataset.mxScope!==c.key)return toast('Open this workspace approval ladder first.');
+ // Snapshot the intended routing before any asynchronous refresh.
  const levels=readExpenseMatrixFromEditor().map(l=>({...l,approver_user_ids:l.approver_user_ids||[],approver_type:l.approver_type||'role'}));
  const pyramid=document.getElementById('expensePyramidLineManager')?.checked??pyramidLineManagerEnabled();
+ const stillSameDraft=()=>c.current()&&host.dataset.mxScope===c.key&&JSON.stringify(readExpenseMatrixFromEditor())===JSON.stringify(levels)&&(document.getElementById('expensePyramidLineManager')?.checked??pyramidLineManagerEnabled())===pyramid;
+ const prev=await approvalV2Load();if(!prev||!c.current()||prev.release_allowed!==true)return toast('Approval email rollout not enabled for this workspace.');
+ if(!stillSameDraft())return toast('Routing changed while loading. Review and publish again.');
  if(!confirm(enabled?'Publish this approval routing for the workspace and enable new approval email events? Existing pending requests are excluded.':'Pause new approval email routing for this workspace? Existing tracked approval decisions remain protected.'))return;
  const {data,error}=await c.client.rpc('lungya_approval_routing_save_v2',{p_org:c.org,p_revision:prev.revision,p_enabled:enabled,p_levels:levels,p_pyramid:pyramid});
  if(error||!c.current())return toast(error?.message||'Workspace changed');
  approvalV2Config=data;approvalV2Scope=c.key;if(data.enabled){db.profile.expenseMatrixLevels=data.levels;db.profile.expensePyramidLineManager=data.pyramid;}
- try{persistDb();renderExpenseMatrixEditor();}catch(_){}
+ try{persistDb();if(stillSameDraft())renderExpenseMatrixEditor(true);else renderExpenseMatrixEditor();}catch(_){}
  toast(enabled?'Workspace approval routing published':'New approval email routing paused');await approvalV2Load();
 }
 async function approvalV2Wake(manual=false){
@@ -16801,10 +16805,24 @@ function levelApproverSummary(l) {
   return 'Member + above';
 }
 
-function renderExpenseMatrixEditor() {
+// Keep unsaved ladder edits in the editor, never in the published routing cache.
+function renderExpenseMatrixEditor(force=false, draftLevels=null) {
   const host = document.getElementById('expenseMatrixLevels');
   if (!host) return;
-  const levels = getExpenseMatrixLevels();
+  const scope = approvalDirectoryScope();
+  if (!force && scope && host.dataset.mxScope===scope && host.dataset.mxDirty==='1') return;
+  const levels = draftLevels || getExpenseMatrixLevels();
+  host.dataset.mxScope = scope;
+  host.dataset.mxDirty = draftLevels && scope ? '1' : '0';
+  if (host.dataset.mxDraftWired!=='1') {
+    const markDirty = e => {
+      if (host.dataset.mxScope && host.dataset.mxScope===approvalDirectoryScope() &&
+          e.target?.closest('[data-matrix-row]')) host.dataset.mxDirty='1';
+    };
+    host.addEventListener('input', markDirty);
+    host.addEventListener('change', markDirty);
+    host.dataset.mxDraftWired='1';
+  }
   const team = getTeamMembersForApprovals();
   host.innerHTML = levels.map((l, i) => {
     const isUser = l.approver_type === 'user';
@@ -16866,8 +16884,8 @@ function renderExpenseMatrixEditor() {
       const idx = Number(btn.getAttribute('data-mx-remove'));
       levelsNow.splice(idx, 1);
       db.profile.expenseMatrixLevels = levelsNow.length ? levelsNow : defaultExpenseMatrixLevels();
+      renderExpenseMatrixEditor(true, db.profile.expenseMatrixLevels);
       try { persistApprovalSettingsFromForm(); } catch (_) {}
-      renderExpenseMatrixEditor();
       save();
     });
   });
@@ -16875,7 +16893,7 @@ function renderExpenseMatrixEditor() {
 
 function readExpenseMatrixFromEditor() {
   const host = document.getElementById('expenseMatrixLevels');
-  if (!host) return getExpenseMatrixLevels();
+  if (!host || host.dataset.mxScope!==approvalDirectoryScope()) return getExpenseMatrixLevels();
   const rows = [...host.querySelectorAll('[data-matrix-row]')];
   return rows.map((row, i) => {
     const rawType = row.querySelector('[data-mx="approver_type"]')?.value || 'role';
@@ -46811,7 +46829,14 @@ document.addEventListener('input', (e) => {
   }
 });
 
-document.getElementById('approvalV2Get')?.addEventListener('click',async()=>{if(await approvalV2Load())renderExpenseMatrixEditor();else toast('Could not read shared routing');});
+document.getElementById('approvalV2Get')?.addEventListener('click',async()=>{
+  const c=approvalV2Context(),host=document.getElementById('expenseMatrixLevels');
+  if(!c||!host||host.dataset.mxScope!==c.key)return toast('Open this workspace approval ladder first.');
+  if(host.dataset.mxDirty==='1'&&!confirm('Discard your unsaved ladder edits and load the published routing?'))return;
+  const before=JSON.stringify(readExpenseMatrixFromEditor());
+  if(!await approvalV2Load()||!c.current())return toast('Could not read shared routing');
+  if(host.dataset.mxScope===c.key&&before===JSON.stringify(readExpenseMatrixFromEditor()))renderExpenseMatrixEditor(true);
+});
 document.getElementById('approvalV2Publish')?.addEventListener('click',()=>approvalV2Publish(true));
 document.getElementById('approvalV2Pause')?.addEventListener('click',()=>approvalV2Publish(false));
 document.getElementById('approvalV2Wake')?.addEventListener('click',()=>approvalV2Wake(true));
@@ -46826,7 +46851,7 @@ document.getElementById('expenseMatrixAddLevel')?.addEventListener('click', () =
     label: next > 1 ? 'Owner / accountant posts' : 'Manager review'
   });
   db.profile.expenseMatrixLevels = levels;
-  renderExpenseMatrixEditor();
+  renderExpenseMatrixEditor(true, levels);
   try { saveExpenseMatrixFromEditor(); save(); } catch (_) {}
 });
 
