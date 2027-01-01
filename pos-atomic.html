@@ -1987,7 +1987,7 @@ function printSaleReceipt(sale) {
     lines + '</table>' +
     '<div style="display:flex;justify-content:space-between;font-weight:800"><span>TOTAL</span><span>' +
     money(sale.total, sale.currency) + '</span></div>' +
-    '<div style="margin-top:6px">Paid: ' + escapeHtml(sale.payment_method) + '</div>' +
+    '<div style="margin-top:6px">' + (sale.payment_method==='account'?'Payment: On account — unpaid':'Paid: '+escapeHtml(sale.payment_method)) + '</div>' +
     (sale.payment_method === 'cash' ? '<div>Tendered: ' + money(sale.amount_tendered) +
       '<br>Change: ' + money(sale.change_given) + '</div>' : '') +
     (sale.payment_note ? '<div style="margin-top:4px">' + escapeHtml(sale.payment_note) + '</div>' : '') +
@@ -2095,7 +2095,7 @@ function renderCart() {
   const disabled = count === 0;
   ['payCash', 'payTransfer', 'payOther', 'payAccount'].forEach(id => {
     const el = document.getElementById(id);
-    if (el) el.disabled = disabled || (!atomicLegacy() && ((id==="payCash"?!atomicCashReady():id==="payTransfer"||id==="payOther"?!atomicPaidReady():true)));
+    if (el) el.disabled = disabled || (!atomicLegacy() && ((id==="payCash"?!atomicCashReady():id==="payTransfer"||id==="payOther"?!atomicPaidReady():!atomicCreditReady())));
   });
   const lines = document.getElementById('cartLines');
   if (!db.posCart.length) {
@@ -3410,7 +3410,7 @@ function p3Method(r){return r.payment_method===undefined?'cash':r.payment_method
 function p3Tax(r){return r.taxRate===undefined?0:r.taxRate;}
 function p3TaxAmount(total,rate){const gross=BigInt(Math.round(total*100)),d=1000000n+BigInt(Math.round(rate*10000));return Number(gross-(gross*2000000n+d)/(2n*d))/100;}
 function p3SettlementValid(a){return typeof a==='string'&&/^[A-Za-z0-9_.-]{1,80}$/.test(a)&&a!=='1000';}
-function p3PaymentValid(r){const m=p3Method(r),rate=p3Tax(r),note=r.paymentNote??null;return ['cash','transfer','other'].includes(m)&&(r.settlementAccount==null||(m!=='cash'&&p3SettlementValid(r.settlementAccount)))&&p3Rate(rate)&&(note===null||(typeof note==='string'&&note===note.trim()&&note.length<=500))&&(m==='cash'?p3Money(r.tendered)&&r.tendered>=r.total&&note===null:r.tendered===null&&(m!=='other'||!!note));}
+function p3PaymentValid(r){const m=p3Method(r),rate=p3Tax(r),note=r.paymentNote??null;return ['cash','transfer','other','account'].includes(m)&&(m==='account'?(r.settlementAccount==null&&atomicUuid.test(r.clientId||'')&&Number.isInteger(r.dueDays)&&r.dueDays>=0&&r.dueDays<=365):r.clientId==null&&r.dueDays==null)&&(r.settlementAccount==null||(m!=='cash'&&p3SettlementValid(r.settlementAccount)))&&p3Rate(rate)&&(note===null||(typeof note==='string'&&note===note.trim()&&note.length<=500))&&(m==='cash'?p3Money(r.tendered)&&r.tendered>=r.total&&note===null:r.tendered===null&&(m!=='other'||!!note));}
 function p3QuoteValid(p,c){
   return !!p&&atomicUuid.test(p.id)&&atomicUuid.test(p.location)&&Number.isSafeInteger(p.at)&&p.at>=0&&p.at<=Date.now()+60000&&p3Rate(p.taxRate??0)&&
     Array.isArray(p.entries)&&p.entries.length<=999&&new Set(p.entries.map(e=>e?.[0])).size===p.entries.length&&
@@ -3526,7 +3526,7 @@ function p3Print(op){
   const c=atomicContext();if(!p3Own(c))return;
   try{const r=p3Read(c)?.receipts.find(x=>x.op===op);if(!r)throw Error('Receipt not found on this register.');
     printSaleReceipt({sale_number:r.receipt,sold_at:r.soldAt,location_name:r.locationName,total:r.total,currency:'NGN',payment_method:p3Method(r),tax_rate:p3Tax(r),tax_amount:p3TaxAmount(r.total,p3Tax(r)),net_amount:r.total-p3TaxAmount(r.total,p3Tax(r)),tax_inclusive:p3Tax(r)>0,
-      amount_tendered:r.tendered,change_given:p3Method(r)==='cash'?r.tendered-r.total:null,payment_note:[r.paymentNote,r.state==='confirmed'?'Confirmed in cloud':'PROVISIONAL — cloud confirmation pending; do not repay'].filter(Boolean).join(' · '),
+      amount_tendered:r.tendered,change_given:p3Method(r)==='cash'?r.tendered-r.total:null,payment_note:[r.paymentNote,r.state==='confirmed'?(p3Method(r)==='account'?'Unpaid invoice: POS-CREDIT-'+r.op.toUpperCase():'Confirmed in cloud'):'PROVISIONAL — cloud confirmation pending; do not repeat checkout'].filter(Boolean).join(' · '),
       lines:r.lines.map((l,i)=>({name:r.labels[i],qty:l.qty,total:l.qty*l.price}))});
   }catch(e){toast(e.message);}
 }
@@ -3602,9 +3602,13 @@ async function p3Checkout(c,args){
     p3Require(c);atomicPaused(c);
     const q=p3Read(c),p=p3Quote(q),m=p3StockMap(q);
     if(!q||!p||!m||q.clear||p3Review(q)||p3Pending(q).length>=P3_MAX_PENDING||q.receipts.length>=1000)throw Error('Prepare register or resolve pending/review receipts first.');
-    const method=args.payment_method,rate=p.taxRate??0,note=String(args.payment_note||'').trim()||null,settlement=method==='cash'?null:args.settlement_account;
-    if(!['cash','transfer','other'].includes(method)||db.profile?.reporting!=='NGN'||Number(db.profile?.defaultTax||0)!==rate||!p3Rate(rate))throw Error('Payment method or tax rate changed; refresh register.');
-    if(method!=='cash'&&(!isOnline()||!p3SettlementValid(settlement)||!window.confirm('Confirm payment was received into ledger '+settlement+' outside Lungya. This records payment; it does not initiate a transfer.')))throw Error('Online confirmation and a verified settlement ledger are required.');
+    const method=args.payment_method,rate=p.taxRate??0,note=String(args.payment_note||'').trim()||null,settlement=method==='cash'||method==='account'?null:args.settlement_account;
+    const credit=method==='account', customer=credit?creditCustomer(args.client_id):null;
+    const days=Number(db.profile?.defaultDueDays??7);
+    const dueDays=Number.isInteger(days)&&days>=0&&days<=365?days:7;
+    if(credit&&(!c||c.org!==CREDIT_VALIDATION_ORG||atomicPosMode!=='atomic_owner'||!isOnline()||!customer))throw Error('Credit checkout requires an online validation owner and a synced customer.');
+    if(!['cash','transfer','other','account'].includes(method)||db.profile?.reporting!=='NGN'||Number(db.profile?.defaultTax||0)!==rate||!p3Rate(rate))throw Error('Payment method or tax rate changed; refresh register.');
+    if(method!=='cash'&&!credit&&(!isOnline()||!p3SettlementValid(settlement)||!window.confirm('Confirm payment was received into ledger '+settlement+' outside Lungya. This records payment; it does not initiate a transfer.')))throw Error('Online confirmation and a verified settlement ledger are required.');
     const cart=db.posCart||[];if(cart.length<1||cart.length>20)throw Error('Select one to twenty tracked product lines.');
     const seen=new Set(),lines=[],labels=[];let total=0,cost=0;
     for(const item of cart){
@@ -3614,14 +3618,14 @@ async function p3Checkout(c,args){
       seen.add(id);lines.push({product_id:id,qty:n,price:x.price,cost:x.cost});labels.push(String(product.name||id).slice(0,300));
       total+=Math.round(n*x.price*100);cost+=Math.round(n*x.cost*100);
     }
-    const tendered=method==='cash'?Number(args.amount_tendered):null;if(!p3Money(total/100)||!p3Money(cost/100)||!p3PaymentValid({payment_method:method,taxRate:rate,paymentNote:note,tendered,total:total/100,settlementAccount:settlement}))throw Error('Invalid payment details.');
+    const tendered=method==='cash'?Number(args.amount_tendered):null;if(!p3Money(total/100)||!p3Money(cost/100)||!p3PaymentValid({payment_method:method,taxRate:rate,paymentNote:note,tendered,total:total/100,settlementAccount:settlement,...(credit?{clientId:customer.cloudId,dueDays}: {})}))throw Error('Invalid payment details.');
     const id=crypto.randomUUID(),r={uid:c.uid,org:c.org,epoch:p.id,seq:q.next++,op:id,receipt:'POS-OFF-'+id.toUpperCase(),location:p.location,
-      locationName:String(getActiveLocation()?.name||'Store').slice(0,200),soldAt:new Date().toISOString(),lines,labels,total:total/100,cost:cost/100,tendered,payment_method:method,taxRate:rate,paymentNote:note,...(settlement?{settlementAccount:settlement}:{}),state:'pending'};
+      locationName:String(getActiveLocation()?.name||'Store').slice(0,200),soldAt:new Date().toISOString(),lines,labels,total:total/100,cost:cost/100,tendered,payment_method:method,taxRate:rate,paymentNote:note,...(settlement?{settlementAccount:settlement}:{}),...(credit?{clientId:customer.cloudId,dueDays}:{}),state:'pending'};
     if(!p3ReceiptValid(r,c)||q.receipts.some(x=>x.op===id))throw Error('Invalid or duplicate operation identity.');
     q.receipts.push(r);q.clear={op:id,cart:p3CartSignature(cart)};
     p3Save(c,q);op=id; // receipt and stock projection committed together, before clearing cart
     p3ClearSavedCart(c,q);
-    closeModal('cashModal');closeModal('noteModal');toast('Saved locally: '+r.receipt+'. Continue selling.');
+    closeModal('cashModal');closeModal('noteModal');closeModal('creditModal');toast('Saved locally: '+r.receipt+'. Continue selling.');
   });}catch(e){p3Note=e.message;toast(p3Note);}
   finally{atomicSaleFlight=false;renderProducts();renderCart();}
   if(op){closeModal('cashModal');if(typeof getAutoPrint==='function'&&getAutoPrint())p3Print(op);p3Kick(c);}
@@ -3640,11 +3644,11 @@ async function p3Sync(c,manual=false){
       const q=p3Read(c),r=p3Pending(q)[0];if(!r||q.clear||(!manual&&r.state==='review'))break;
       // No long UI write lock during transport: cashier can queue more sales.
       let timer;
-      const paid=p3Method(r)!=='cash'||p3Tax(r)>0,mapped=paid&&p3SettlementValid(r.settlementAccount);
+      const credit=p3Method(r)==='account',paid=p3Method(r)!=='cash'||p3Tax(r)>0,mapped=paid&&p3SettlementValid(r.settlementAccount);
       const args={p_org:c.org,p_operation:r.op,p_location:r.location,p_sold_at:r.soldAt,p_lines:r.lines,p_tendered:r.tendered};
-      const {data,error}=await Promise.race([Promise.resolve(c.client.rpc(mapped?'lungya_post_paid_sale_v3':paid?'lungya_post_paid_sale_v2':'lungya_post_cash_sale_v1',paid?{...args,p_method:p3Method(r),p_tax_rate:p3Tax(r),p_note:r.paymentNote??null,...(mapped?{p_settlement_account:r.settlementAccount}:{})}:args)),
+      const {data,error}=await Promise.race([Promise.resolve(c.client.rpc(credit?'lungya_post_credit_sale_v1':mapped?'lungya_post_paid_sale_v3':paid?'lungya_post_paid_sale_v2':'lungya_post_cash_sale_v1',credit?{p_org:c.org,p_operation:r.op,p_location:r.location,p_sold_at:r.soldAt,p_lines:r.lines,p_client:r.clientId,p_due_days:r.dueDays,p_tax_rate:p3Tax(r),p_note:r.paymentNote??null}:paid?{...args,p_method:p3Method(r),p_tax_rate:p3Tax(r),p_note:r.paymentNote??null,...(mapped?{p_settlement_account:r.settlementAccount}:{})}:args)),
         new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Sync timed out; retry same receipt only.')),15000);})]).finally(()=>clearTimeout(timer));
-      const valid=!error&&data&&['posted','already_posted'].includes(data.status)&&data.organization_id===c.org&&data.operation_id===r.op&&data.receipt===r.receipt&&Number(data.amount)===r.total&&Number(data.cost_total)===r.cost&&data.currency==='NGN'&&(!paid||(data.method===p3Method(r)&&Number(data.tax_rate)===p3Tax(r)&&Number(data.tax_amount)===p3TaxAmount(r.total,p3Tax(r))&&(!mapped||data.settlement_account===r.settlementAccount)));
+      const valid=!error&&data&&['posted','already_posted'].includes(data.status)&&data.organization_id===c.org&&data.operation_id===r.op&&data.receipt===r.receipt&&Number(data.amount)===r.total&&Number(data.cost_total)===r.cost&&data.currency==='NGN'&&(!paid||(data.method===p3Method(r)&&Number(data.tax_rate)===p3Tax(r)&&Number(data.tax_amount)===p3TaxAmount(r.total,p3Tax(r))&&(!mapped||data.settlement_account===r.settlementAccount)))&&(!credit||(data.client_id===r.clientId&&atomicUuid.test(data.invoice_id||'')&&data.invoice_number==='POS-CREDIT-'+r.op.toUpperCase()));
       const review=!!error&&/^(22023|42501|P0001|P0002|21000|23505|23514)$/.test(String(error.code||''))||!error&&!valid;
       if(valid||review){
         await navigator.locks.request(p3Lock(c),{},async lock=>{
@@ -3675,6 +3679,9 @@ async function p3Toggle(c){
 // Dispatch only the enrolled staging-lab workspace; all other workspaces keep P2 behaviour.
 function atomicCashReady(){const c=atomicContext();return atomicLab(c)?p3CashReady(c):p2CashReady();}
 function atomicPaidReady(){const c=atomicContext();return !!c&&atomicLab(c)&&isOnline()&&p3CashReady(c);}
+const CREDIT_VALIDATION_ORG='52bc8df2-c7b7-4e8a-a09a-e651e641abe2';
+function atomicCreditReady(){const c=atomicContext();return !!c&&c.org===CREDIT_VALIDATION_ORG&&atomicPosMode==='atomic_owner'&&atomicPaidReady();}
+function creditCustomer(id){return (db.clients||[]).find(x=>x.id===id&&x.organization_id===organizationId&&x.active!==false&&atomicUuid.test(x.cloudId||''));}
 function atomicPending(){const c=atomicContext();if(!atomicLab(c))return p2Pending();try{return p3Pending(p3Read(c)).length>0||p2Pending()||p3SyncFlight;}catch(_){return true;}}
 function atomicShow(note){const c=atomicContext();if(!atomicLab(c)){const list=document.getElementById('p3ReceiptList');if(list)list.textContent='';return p2Show(note);}return p3Show(note);}
 async function atomicResolveMode(){await p2ResolveMode();const c=atomicContext();if(p3Own(c)){await p3Acquire(c);await p3Recover(c);}atomicShow();}
@@ -4091,7 +4098,7 @@ document.getElementById('cartHandle').onclick = () => {
 function fillCreditClientSelect() {
   const sel = document.getElementById('creditClient');
   if (!sel) return;
-  const clients = (db.clients || []).filter(c => c && c.id && c.active !== false);
+  const clients = (db.clients || []).filter(c => c && c.id && c.active !== false && (atomicLegacy()||!!creditCustomer(c.id)));
   clients.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
   const prev = sel.value;
   sel.innerHTML = '<option value="">Select customer…</option>' +
@@ -4105,7 +4112,7 @@ function fillCreditClientSelect() {
 }
 
 function openCredit() {
-  if (!db.posCart.length) return;
+  if (!db.posCart.length || (!atomicLegacy()&&!atomicCreditReady())) return;
   fillCreditClientSelect();
   const due = cartTotal();
   document.getElementById('creditDue').textContent = money(due);
