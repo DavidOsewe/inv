@@ -15964,6 +15964,34 @@ function lungyaSupplyIntent(s){
  return r;
 }
 function lungyaSupplyStore(s,r){const key=lungyaSupplyIntentKey(s),raw=JSON.stringify(r);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Saved intent not verified; no request sent.');}
+// Decision state is independently readable even when the larger inventory snapshot fails.
+function lungyaSupplyOlderRow(row,old){
+ const incoming=Date.parse(row?.updated_at||''),existing=Date.parse(old?.updated_at||'');
+ return Number.isFinite(incoming)&&Number.isFinite(existing)&&incoming<existing;
+}
+async function lungyaSupplyReadDecisionState(s,kind,id){
+ lungyaSupplyCheck(s);
+ const table=kind==='purchase'?'purchases':kind==='transfer'?'stock_transfers':null;
+ if(!table||!lungyaInventoryUuid.test(id||''))throw Error('Invalid approval document');
+ const {data:row,error}=await s[1].from(table).select('*').eq('organization_id',s[3]).eq('id',id).single();
+ lungyaSupplyCheck(s);
+ if(error||!row||row.id!==id||row.organization_id!==s[3]||typeof row.status!=='string')throw Error('Could not verify current approval status. Refresh and retry.');
+ const list=kind==='purchase'?s[0].purchases:s[0].stockTransfers;
+ const matches=(list||[]).filter(p=>p.cloudId===id&&workspaceRowBelongs(p,s[3]));
+ if(matches.length>1)throw Error('Duplicate local approval record. Refresh and retry.');
+ if(matches.length===1){
+  const old=matches[0];
+  if(lungyaSupplyOlderRow(row,{updated_at:old._rc6VerifiedDecisionAt}))throw Error('Approval record changed during refresh. Try again.');
+  for(const k of ['status','updated_at','submitted_by','submitted_at','assigned_approver_id','assigned_at','approved_by','approved_at','approval_note','rejected_by','rejected_at','rejection_reason']){
+   if(Object.prototype.hasOwnProperty.call(row,k))old[k]=row[k];
+  }
+  old.organization_id=s[3];
+  old._rc6VerifiedDecisionAt=row.updated_at;
+  persistDb();
+ }
+ if(document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();
+ return row;
+}
 async function lungyaSupplyRefresh(s,kind,id){
  await pullProductsFromCloud();lungyaSupplyCheck(s);
  if(kind==='purchase'){await pullPurchasesBundleFromCloud({background:false});lungyaSupplyCheck(s);}else{await pullStockTransfersForApproval(s[3],id);lungyaSupplyCheck(s);}
@@ -15995,7 +16023,14 @@ async function lungyaSupplyCommand(kind,action,prepare){
    if(error){
     // Retain uncertain transport failures; only a first explicit SQL rejection proves rollback.
     // PostgREST missing-function response also proves no operation was executed.
-    if(attempts===0&&/^(22023|42501|P0001|P0002|21000|23505|23514|PGRST202)$/.test(String(error.code||'')))localStorage.removeItem(lungyaSupplyIntentKey(s));
+    const explicit=attempts===0&&/^(22023|42501|P0001|P0002|21000|23505|23514|PGRST202)$/.test(String(error.code||''));
+    if(explicit)localStorage.removeItem(lungyaSupplyIntentKey(s));
+    // A concurrent decision can close the request between preflight and the RPC.
+    // Refresh only after an explicit first-attempt rejection; uncertain intents stay intact.
+    if(explicit&&String(error.code)==='42501'&&['approve','reject'].includes(r.action)&&r.rpc==='lungya_supply_document_v1'){
+     let row;try{row=await lungyaSupplyReadDecisionState(s,r.kind,r.args.p_document);}catch(_){}
+     if(row&&row.status!=='pending_approval'){toast('Request is now '+row.status.replace(/_/g,' ')+'. Updated from cloud; no new decision posted.');return;}
+    }
     throw Error(error.message||'Supply transaction not confirmed; retry saved request.');
    }
    const id=r.args.p_document||r.args.p_purchase||r.args.p_transfer||r.op;
@@ -16006,7 +16041,12 @@ async function lungyaSupplyCommand(kind,action,prepare){
    localStorage.removeItem(lungyaSupplyIntentKey(s));if(localStorage.getItem(lungyaSupplyIntentKey(s))!==null)throw Error('Cloud posted but pending intent retained; retry original ID.');
    closePurchaseModal();closeReceiveModal();closeStockTransferModal();closeTransferReceiveModal();
    toast(r.kind+' '+data.status+' — confirmed in cloud.');
+   if(r.rpc==='lungya_supply_document_v1'&&['approve','reject','submit','issue','cancel'].includes(r.action)){
+    try{await lungyaSupplyReadDecisionState(s,r.kind,id);}catch(_){}
+   }
    try{await lungyaSupplyRefresh(s,r.kind,id);}catch(e){toast('Confirmed in cloud; reload inventory to refresh. Do not submit again.');}
+   lungyaSupplyCheck(s);
+   if(document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();
   });}finally{lungyaSupplyCommandBusy=false;}
  }catch(e){toast(e.message||'Supply action stopped.');}
  return true;
@@ -16037,9 +16077,15 @@ function lungyaSupplyPurchaseReceive(){
  });
 }
 function lungyaSupplyTransition(kind,action,id,note=null){
- return lungyaSupplyCommand(kind,action,()=>{
+ return lungyaSupplyCommand(kind,action,async()=>{
   const d=(kind==='purchase'?db.purchases:db.stockTransfers).find(x=>x.id===id);
   if(!d?.cloudId)throw Error('Synchronize document first.');
+  if(['approve','reject'].includes(action)){
+   const row=await lungyaSupplyReadDecisionState(lungyaSupplyScope(),kind,d.cloudId);
+   if(row.status!=='pending_approval'){
+    toast('Request is already '+row.status.replace(/_/g,' ')+'. Updated from cloud.');return null;
+   }
+  }
   if(action==='cancel'&&!window.confirm('Cancel '+(d.purchase_number||d.transfer_number)+'?'))return null;
   return lungyaSupplyDoc(kind,action,d.cloudId,{note:note||null});
  });
@@ -21670,6 +21716,8 @@ function lungyaMergePurchaseSnapshot(snapshot){
       po = { id: row.local_id || row.id, cloudId: row.id, lines: [] };
       db.purchases.push(po);
     }
+    // An older in-flight snapshot must not undo a newer verified cloud status.
+    if(lungyaSupplyOlderRow(row,{updated_at:po._rc6VerifiedDecisionAt}))continue;
     const sup = row.supplier_id ? supplierByCloud.get(row.supplier_id) : null;
     Object.assign(po, {
       cloudId: row.id,
@@ -40265,6 +40313,7 @@ async function pullStockTransfersForApproval(org,exactId=null) {
   ensurePosDb(); let changed=false;
   for(const row of rows) {
     const old=db.stockTransfers.find(t=>t.cloudId===row.id || t.id===(row.local_id||row.id));
+    if(lungyaSupplyOlderRow(row,{updated_at:old?._rc6VerifiedDecisionAt}))continue;
     const from=db.locations.find(l=>l.cloudId===row.from_location_id || l.id===row.from_location_id);
     const to=db.locations.find(l=>l.cloudId===row.to_location_id || l.id===row.to_location_id);
     const mapped=(lines||[]).filter(l=>l.transfer_id===row.id).map(l=>({id:l.id,product_id:db.products.find(p=>p.cloudId===l.product_id || p.id===l.product_id)?.id || l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0}));
@@ -40337,7 +40386,7 @@ async function pullApprovalsSliceInner(report){
     const e=kind==='bill'?{...common,supplier:row.supplier,purchase_id:meta.purchase_id||null,supplier_id:meta.supplier_id||null,tax:Number(row.tax)||0,date:row.bill_date,due:row.due_date,paidAt:row.paid_at}:{...common,type:row.entry_type,date:row.entry_date,source:row.source,bankAccountId:row.bank_account_id,offsetAccountId:row.offset_account_id};
     list.push(e);changed=true;continue;
    }
-   if(old&&String(old.updated_at||'')>String(row.updated_at||''))continue;
+   if(old&&lungyaSupplyOlderRow(row,old))continue;
    // A complete receipt / inventory sync remains the responsibility of the original module.
    const sourceLines=lineMap.get(row.id), lines=sourceLines?sourceLines.map(l=>{
     const product=(db.products||[]).find(p=>p.cloudId===l.product_id||p.id===l.product_id);
