@@ -26,6 +26,10 @@
       "dest": "/pos.html"
     },
     {
+      "src": "/pos-atomic.html",
+      "dest": "/pos-atomic.html"
+    },
+    {
       "src": "/pos-sw.js",
       "dest": "/pos-sw.js"
     },
