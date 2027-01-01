@@ -5571,7 +5571,7 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
 #startupBooksScheduleList article p{margin:4px 0}
 @media(max-width:640px){#startupBooksDialog{padding:16px;max-height:90dvh}.startup-books-tabs button{flex:1 1 42%;min-height:44px}.startup-books-actions button{min-height:44px}}
 </style>
-</head>
+<style>#approvalV2Rollout[hidden],#approvalV2Wake[hidden]{display:none!important}</style></head>
 <body>
 <div class="app">
   <aside class="side" id="appSide" title="Lungya">
@@ -7498,7 +7498,7 @@ html[data-id-brand-surface="workspace"] :is(#workspaceUtility,#approvals,#notifP
             </div>
             <div style="font-size:12px;font-weight:700;margin:4px 0 8px">Amount levels (after line manager)</div>
             <div id="expenseMatrixLevels" style="display:flex;flex-direction:column;gap:8px"></div>
-            <button type="button" class="button small" id="expenseMatrixAddLevel" style="margin-top:8px">+ Add level</button>
+            <button type="button" class="button small" id="expenseMatrixAddLevel" style="margin-top:8px">+ Add level</button><div id="approvalV2Rollout" hidden style="margin-top:12px"><p id="approvalV2Status" class="section-sub" role="status">Verify shared approval routing</p><button class="button small" type="button" id="approvalV2Get">Load published routing</button> <button class="button small" type="button" id="approvalV2Publish">Publish routing & enable emails</button> <button class="button small" type="button" id="approvalV2Pause">Pause new emails</button> <button class="button small" type="button" id="approvalV2Wake" hidden>Check queued emails</button></div>
             <p class="section-sub" style="margin:10px 0 0">
               Example for 5 departments: L1 <b>Line manager</b> · L2 named <b>GM</b> · L3 named <b>Accountant</b> (posts).
               Amount mins still work (e.g. GM only above ₦50k) — leave min 0 for always-on steps.
@@ -14263,7 +14263,8 @@ function openEcoApp(tile) {
     return;
   }
   if (tile.href) {
-    window.location.href = tile.href==='/pos.html'?workspaceUrl(tile.href,cloud.organizationId):tile.href;
+    if(tile.href==='/pos.html'){void lungyaRC6OpenPos();return;}
+    window.location.href = tile.href;
     return;
   }
   if (tile.view === 'books' && tile.booksTab) {
@@ -14361,6 +14362,7 @@ function renderHomeIdentity() {
   if(legacyButton){legacyButton.hidden=!workspaceCacheCurrent()||!cloud.hydrated||!legacyRecoveryDetected;legacyButton.onclick=showLegacyCacheReview;}
   if(workspaceCacheCurrent()){
     document.querySelectorAll('a[href="/pos.html"],a[data-workspace-pos]').forEach(a=>{a.dataset.workspacePos='1';a.href=workspaceUrl('/pos.html',cloud.organizationId);});
+    void lungyaRC6RefreshPosLinks();
   }
   const allowed=(id,perm)=>ready && (!u||(cloud.hydrated&&workspaceCacheCurrent())) && isAppInstalled(id) && appRoleVisible(appRegistryEntry(id)) && (!perm || can(perm));
   const actions=[['homeNewInvoice',allowed('invoices','invoices.write'),()=>newInvoice()],['homeNewSale',allowed('pos','pos.sell'),()=>switchTo('pos')],['homeExpenseRequestBtn',allowed('approvals','expenses.request') && canRequestExpense(),()=>openBillModal()],['homePurchase',allowed('suppliers','purchases.create'),()=>openPurchaseModal()]];
@@ -15949,7 +15951,128 @@ function closePurchaseModal() {
   document.getElementById('purchaseModal')?.classList.remove('show');
 }
 
+// Supply transactions are scoped, durable, and use stable document / line identities.
+// Old workspaces still use the old paths; unavailable mode never writes stale stock.
+let lungyaSupplyCommandBusy=false;
+function lungyaSupplyIntentKey(s){return 'lungya-supply-op-v1:'+s[2]+':'+s[3];}
+function lungyaSupplyIntent(s){
+ const raw=localStorage.getItem(lungyaSupplyIntentKey(s));if(raw===null)return null;
+ const r=JSON.parse(raw);
+ if(r?.uid!==s[2]||r?.org!==s[3]||!lungyaInventoryUuid.test(r?.op||'')||!['lungya_supply_document_v1','lungya_supply_receive_v1','lungya_supply_transfer_stock_v1'].includes(r.rpc)||r.args?.p_org!==r.org||r.args?.p_operation!==r.op||
+    !['purchase','transfer'].includes(r.kind)||typeof r.action!=='string'||!Number.isSafeInteger(r.attempts)||r.attempts<0)
+   throw Error('Saved supply operation is unreadable. Preserve browser data.');
+ return r;
+}
+function lungyaSupplyStore(s,r){const key=lungyaSupplyIntentKey(s),raw=JSON.stringify(r);localStorage.setItem(key,raw);if(localStorage.getItem(key)!==raw)throw Error('Saved intent not verified; no request sent.');}
+async function lungyaSupplyRefresh(s,kind,id){
+ await pullProductsFromCloud();lungyaSupplyCheck(s);
+ if(kind==='purchase'){await pullPurchasesBundleFromCloud({background:false});lungyaSupplyCheck(s);}else{await pullStockTransfersForApproval(s[3],id);lungyaSupplyCheck(s);}
+ const stock=await syncStockLedgerFromCloud();lungyaSupplyCheck(s);if(!stock?.ok)throw Error('Stock refresh incomplete');
+ await pullBooksFromCloud();lungyaSupplyCheck(s);persistDb();
+ if(kind==='purchase')purchasesView({renderOnly:true});else transfersView();
+}
+async function lungyaSupplyCommand(kind,action,prepare){
+ const s=lungyaSupplyScope();
+ if(!s){if(cloud?.user||activeUserId){toast('Verify the signed-in workspace.');return true;}return false;}
+ try{
+  const mode=await lungyaInventoryMode(s);const prior=lungyaSupplyIntent(s);
+  if(mode==='legacy'&&!prior)return false;
+  if(!['atomic_owner','atomic_cashier','atomic_read_only'].includes(mode)||!navigator.onLine||!navigator.locks)throw Error('Connect to verified atomic workspace.');
+  if(lungyaSupplyCommandBusy)return true;
+  lungyaSupplyCommandBusy=true;
+  try{await navigator.locks.request('lungya-supply-op:'+s[2]+':'+s[3],{ifAvailable:true},async lock=>{
+   if(!lock)throw Error('Another supply action is active in this browser.');lungyaSupplyCheck(s);
+   let r=lungyaSupplyIntent(s);
+   if(r){
+    if(!window.confirm('Retry saved '+r.kind+' '+r.action+'? This retries the prior operation, NOT the current form.'))return;
+   }else{
+    const p=await prepare();lungyaSupplyCheck(s);if(!p)return;
+    const op=crypto.randomUUID(),rpc=p.rpc||'lungya_supply_document_v1';
+    r={uid:s[2],org:s[3],op,kind,action,rpc,args:{...p.args,p_org:s[3],p_operation:op},attempts:0};
+   }
+   const attempts=r.attempts;r={...r,attempts:attempts+1};lungyaSupplyStore(s,r);
+   const {data,error}=await s[1].rpc(r.rpc,r.args);lungyaSupplyCheck(s);
+   if(error){
+    // Retain uncertain transport failures; only a first explicit SQL rejection proves rollback.
+    // PostgREST missing-function response also proves no operation was executed.
+    if(attempts===0&&/^(22023|42501|P0001|P0002|21000|23505|23514|PGRST202)$/.test(String(error.code||'')))localStorage.removeItem(lungyaSupplyIntentKey(s));
+    throw Error(error.message||'Supply transaction not confirmed; retry saved request.');
+   }
+   const id=r.args.p_document||r.args.p_purchase||r.args.p_transfer||r.op;
+   if(!data||data.organization_id!==r.org||data.operation_id!==r.op||data.document_id!==id||data.kind!==r.kind||data.action!==r.action||
+      !['draft','pending_approval','ordered','approved','rejected','partial','received','in_transit','cancelled'].includes(data.status))throw Error('Invalid acknowledgement; retry exact saved operation.');
+   const archive=lungyaSupplyIntentKey(s)+':confirmed:'+r.op,raw=JSON.stringify({...r,result:data});localStorage.setItem(archive,raw);
+   if(localStorage.getItem(archive)!==raw)throw Error('Cloud posted but archive not verified; retry original ID.');
+   localStorage.removeItem(lungyaSupplyIntentKey(s));if(localStorage.getItem(lungyaSupplyIntentKey(s))!==null)throw Error('Cloud posted but pending intent retained; retry original ID.');
+   closePurchaseModal();closeReceiveModal();closeStockTransferModal();closeTransferReceiveModal();
+   toast(r.kind+' '+data.status+' — confirmed in cloud.');
+   try{await lungyaSupplyRefresh(s,r.kind,id);}catch(e){toast('Confirmed in cloud; reload inventory to refresh. Do not submit again.');}
+  });}finally{lungyaSupplyCommandBusy=false;}
+ }catch(e){toast(e.message||'Supply action stopped.');}
+ return true;
+}
+function lungyaSupplyDoc(kind,action,document,payload={}){
+ return {args:{p_kind:kind,p_action:action,p_document:document,p_payload:payload}};
+}
+function lungyaSupplyPurchaseCreate(status){
+ return lungyaSupplyCommand('purchase','create',()=>{
+  if(document.getElementById('purchaseEditId')?.value)throw Error('Existing draft edits require cancellation and a new order in this atomic pilot.');
+  const supplier=db.suppliers.find(x=>x.id===document.getElementById('purchaseSupplier').value);
+  const loc=db.locations.find(x=>x.id===document.getElementById('purchaseLocation').value);
+  const lines=readPurchaseLinesFromEditor().filter(x=>x.product_id).map(x=>({product_id:db.products.find(p=>p.id===x.product_id)?.cloudId,qty:Number(x.qty),unit_cost:Number(x.unit_cost)}));
+  if(!supplier?.cloudId||!loc?.cloudId||!lines.length||lines.some(l=>!lungyaInventoryUuid.test(l.product_id||'')))throw Error('Synchronize supplier, location and products first.');
+  return lungyaSupplyDoc('purchase','create',null,{supplier:supplier.cloudId,location:loc.cloudId,status:status==='ordered'?'ordered':'draft',order_date:document.getElementById('purchaseOrderDate').value||new Date().toISOString().slice(0,10),expected_date:document.getElementById('purchaseExpectedDate').value||null,note:document.getElementById('purchaseNote').value.trim()||null,lines});
+ });
+}
+function lungyaSupplyPurchaseReceive(){
+ return lungyaSupplyCommand('purchase','receive',()=>{
+  const po=db.purchases.find(x=>x.id===document.getElementById('receivePurchaseId').value);
+  const loc=db.locations.find(x=>x.id===document.getElementById('receiveLocation').value);
+  if(!po?.cloudId||!loc?.cloudId)throw Error('Order and receiving store must be synchronized.');
+  if(!document.getElementById('receivePostBooks')?.checked)throw Error('Books posting is mandatory for atomic inventory.');
+  const lines=[...document.querySelectorAll('#receiveLinesEditor .receive-line')].map((row,i)=>({line_id:po.lines[i]?.id,qty:Number(row.querySelector('[data-recv-qty]').value)}));
+  if(lines.some((l,i)=>!lungyaInventoryUuid.test(l.line_id||'')||!lungyaInventoryQty(l.qty)||l.qty>Number(po.lines[i].qty)-Number(po.lines[i].received_qty||0)))throw Error('Invalid or stale receipt quantity. Refresh purchase.');
+  const positive=lines.filter(l=>l.qty>0);if(!positive.length)throw Error('Enter receipt quantities.');
+  return {rpc:'lungya_supply_receive_v1',args:{p_purchase:po.cloudId,p_location:loc.cloudId,p_mode:document.getElementById('receivePayMode')?.value==='cash'?'cash':'grni',p_note:document.getElementById('receiveNote').value.trim()||null,p_lines:positive}};
+ });
+}
+function lungyaSupplyTransition(kind,action,id,note=null){
+ return lungyaSupplyCommand(kind,action,()=>{
+  const d=(kind==='purchase'?db.purchases:db.stockTransfers).find(x=>x.id===id);
+  if(!d?.cloudId)throw Error('Synchronize document first.');
+  if(action==='cancel'&&!window.confirm('Cancel '+(d.purchase_number||d.transfer_number)+'?'))return null;
+  return lungyaSupplyDoc(kind,action,d.cloudId,{note:note||null});
+ });
+}
+function lungyaSupplyTransferCreate(){
+ return lungyaSupplyCommand('transfer','create',()=>{
+  const from=db.locations.find(x=>x.id===document.getElementById('transferFrom').value),to=db.locations.find(x=>x.id===document.getElementById('transferTo').value);
+  const lines=readTransferLinesFromEditor().map(x=>({product_id:db.products.find(p=>p.id===x.product_id)?.cloudId,qty:Number(x.qty_sent)}));
+  if(!from?.cloudId||!to?.cloudId||!lines.length||lines.some(l=>!lungyaInventoryUuid.test(l.product_id||'')))throw Error('Synchronize both locations and products.');
+  if(!window.confirm('Submit for independent approval? Stock moves only after dispatch and receipt.'))return null;
+  return lungyaSupplyDoc('transfer','create',null,{location:from.cloudId,destination:to.cloudId,note:document.getElementById('transferNote').value.trim()||null,lines});
+ });
+}
+function lungyaSupplyTransferMovement(action,id){
+ return lungyaSupplyCommand('transfer',action,()=>{
+  const tr=db.stockTransfers.find(t=>t.id===id);if(!tr?.cloudId)throw Error('Synchronize transfer first.');
+  let lines=[],note=null;
+  if(action==='receive'){
+   lines=[...document.querySelectorAll('#transferReceiveLines .tr-recv-line')].map((row,i)=>({line_id:tr.lines[i]?.id,qty:Number(row.querySelector('[data-tr-recv-qty]').value)}));
+   if(lines.some((l,i)=>!lungyaInventoryUuid.test(l.line_id||'')||!lungyaInventoryQty(l.qty)||l.qty>Number(tr.lines[i].qty_sent)-Number(tr.lines[i].qty_received||0)))throw Error('Invalid receipt quantity. Refresh transfer.');
+   lines=lines.filter(x=>x.qty>0);if(!lines.length)throw Error('Enter receipt quantities.');
+   note=document.getElementById('transferReceiveNote').value.trim()||null;
+  }else if(action==='return_to_source'){
+   if(!window.confirm('Confirm ALL unreceived goods have physically returned to the source store. Cancel transfer and restore those units?'))return null;
+   note='Operator confirmed physical return to source';
+  }
+  return {rpc:'lungya_supply_transfer_stock_v1',args:{p_transfer:tr.cloudId,p_action:action,p_note:note,p_lines:lines}};
+ });
+}
+
 async function savePurchase(status) {
+  if(await lungyaSupplyPurchaseCreate(status))return;
+
   ensurePosDb();
   const supplier_id = document.getElementById('purchaseSupplier').value;
   if (!supplier_id) { toast('Choose a supplier'); return; }
@@ -16069,6 +16192,8 @@ function closeReceiveModal() {
 }
 
 async function confirmReceiveGoods() {
+  if(await lungyaSupplyPurchaseReceive())return;
+
   ensurePosDb();
   const purchaseId = document.getElementById('receivePurchaseId').value;
   const po = db.purchases.find(p => p.id === purchaseId);
@@ -16279,7 +16404,9 @@ async function updatePurchaseCloudStatus(po) {
   }).eq('id', po.cloudId).eq('organization_id',cloud.organizationId); if(error) throw error;
 }
 
-function cancelPurchaseOrder(purchaseId) {
+async function cancelPurchaseOrder(purchaseId) {
+  if(await lungyaSupplyTransition('purchase','cancel',purchaseId))return;
+
   ensurePosDb();
   const po = db.purchases.find(p => p.id === purchaseId);
   if (!po) return;
@@ -16299,6 +16426,8 @@ function cancelPurchaseOrder(purchaseId) {
 }
 
 async function markPurchaseOrdered(purchaseId) {
+  if(await lungyaSupplyTransition('purchase','issue',purchaseId))return;
+
   ensurePosDb();
   const po = db.purchases.find(p => p.id === purchaseId);
   if (!po || !can('purchases.create')) return;
@@ -16475,9 +16604,77 @@ function defaultExpenseMatrixLevels() {
   ];
 }
 
+// RC6 production: default checkout retains the original file and cache.
+let lungyaRC6PosScope=null,lungyaRC6PosFlight=null;
+async function lungyaRC6PosPath(){
+ const c=approvalV2Context();
+ if(!c)return '/pos.html';
+ if(!navigator.onLine){return lungyaRC6PosScope?.key===c.key?lungyaRC6PosScope.path:'/pos.html';}
+ if(lungyaRC6PosScope?.key===c.key&&Date.now()-lungyaRC6PosScope.at<60000)return lungyaRC6PosScope.path;
+ if(lungyaRC6PosFlight?.key===c.key)return lungyaRC6PosFlight.promise;
+ const promise=(async()=>{
+  try{const {data,error}=await c.client.rpc('lungya_pos_workspace_mode_v1',{p_org:c.org});
+   if(!c.current())return null;
+   if(error||!['legacy','atomic_owner','atomic_cashier','atomic_read_only','unavailable'].includes(data))return null;
+   if(data==='unavailable')return null;
+   const path=data==='legacy'?'/pos.html':'/pos-atomic.html';
+   lungyaRC6PosScope={key:c.key,path,at:Date.now()};return path;
+  }catch(_){return null;}
+ })().finally(()=>{if(lungyaRC6PosFlight?.promise===promise)lungyaRC6PosFlight=null;});
+ lungyaRC6PosFlight={key:c.key,promise};return promise;
+}
+async function lungyaRC6RefreshPosLinks(){
+ const c=approvalV2Context();if(!c)return;
+ const path=await lungyaRC6PosPath();if(!path||!c.current())return;
+ document.querySelectorAll('a[data-workspace-pos]').forEach(a=>{a.href=workspaceUrl(path,c.org);});
+}
+async function lungyaRC6OpenPos(){
+ const c=approvalV2Context();if(!c)return toast('Verify your workspace first.');
+ const path=await lungyaRC6PosPath();if(!c.current()||!path)return toast('Could not verify register mode. Reconnect and try again.');
+ location.href=workspaceUrl(path,c.org);
+}
+
+let approvalV2Scope=null,approvalV2Config=null,approvalV2Flight=null,approvalV2LastWake=0;
+function approvalV2Context(){const org=cloud?.organizationId,uid=cloud?.user?.id,client=cloud?.client,cache=db;
+ if(!org||!uid||!client||!workspaceCacheCurrent())return null;
+ return {org,uid,client,cache,key:uid+':'+org,current:()=>db===cache&&cloud?.organizationId===org&&cloud?.user?.id===uid&&cloud?.client===client&&workspaceCacheCurrent()};}
+async function approvalV2Load(){
+ const c=approvalV2Context();if(!c)return null;
+ if(approvalV2Scope!==c.key){const panel=document.getElementById('approvalV2Rollout');if(panel)panel.hidden=true;}
+ if(approvalV2Flight?.key===c.key)return approvalV2Flight.promise;
+ const promise=(async()=>{const {data,error}=await c.client.rpc('lungya_approval_routing_get_v2',{p_org:c.org});
+ if(error||!c.current()||!data||!Array.isArray(data.levels)||!Number.isInteger(data.revision))return null;
+ approvalV2Scope=c.key;approvalV2Config=data;
+ const panel=document.getElementById('approvalV2Rollout');if(panel)panel.hidden=data.release_allowed!==true||currentOrgRole()!=='owner';
+ if(data.enabled){db.profile.expenseMatrixLevels=data.levels;db.profile.expensePyramidLineManager=data.pyramid;try{persistDb();}catch(_){}}
+ const info=document.getElementById('approvalV2Status');if(info){info.textContent=data.enabled?'Published routing active · revision '+data.revision+' · automatic delivery every five minutes':'Email routing not enabled';}
+ return data;})().finally(()=>{if(approvalV2Flight?.promise===promise)approvalV2Flight=null;});
+ approvalV2Flight={key:c.key,promise};return promise;
+}
+async function approvalV2Publish(enabled){
+ const c=approvalV2Context();if(!c||currentOrgRole()!=='owner')return toast('Active workspace owner required');
+ const prev=await approvalV2Load();if(!prev||!c.current()||prev.release_allowed!==true)return toast('Approval email rollout not enabled for this workspace.');
+ // Read the current editor, not the restored prior values.
+ const levels=readExpenseMatrixFromEditor().map(l=>({...l,approver_user_ids:l.approver_user_ids||[],approver_type:l.approver_type||'role'}));
+ const pyramid=document.getElementById('expensePyramidLineManager')?.checked??pyramidLineManagerEnabled();
+ if(!confirm(enabled?'Publish this approval routing for the workspace and enable new approval email events? Existing pending requests are excluded.':'Pause new approval email routing for this workspace? Existing tracked approval decisions remain protected.'))return;
+ const {data,error}=await c.client.rpc('lungya_approval_routing_save_v2',{p_org:c.org,p_revision:prev.revision,p_enabled:enabled,p_levels:levels,p_pyramid:pyramid});
+ if(error||!c.current())return toast(error?.message||'Workspace changed');
+ approvalV2Config=data;approvalV2Scope=c.key;if(data.enabled){db.profile.expenseMatrixLevels=data.levels;db.profile.expensePyramidLineManager=data.pyramid;}
+ try{persistDb();renderExpenseMatrixEditor();}catch(_){}
+ toast(enabled?'Workspace approval routing published':'New approval email routing paused');await approvalV2Load();
+}
+async function approvalV2Wake(manual=false){
+ const c=approvalV2Context();if(!c||!c.current())return false;
+ const data=await approvalV2Load();
+ if(manual&&c.current())toast(data?.enabled?'Automatic approval email delivery is checked every five minutes.':'Approval email routing is not enabled.');
+ return !!data?.enabled;
+}
+
 function getExpenseMatrixLevels() {
   restoreApprovalSettingsMirror();
-  let levels = db.profile && db.profile.expenseMatrixLevels;
+  const shared=approvalV2Context();
+  let levels = shared&&approvalV2Scope===shared.key&&approvalV2Config?.enabled?approvalV2Config.levels:db.profile&&db.profile.expenseMatrixLevels;
   if (!Array.isArray(levels) || !levels.length) {
     // Migrate legacy single-threshold + reviewer/approver roles
     const thr = Number(db.profile && db.profile.expenseApprovalThreshold) || 0;
@@ -16550,6 +16747,7 @@ function cacheApprovalDirectory(members, org, uid, generation=approvalDirectoryG
   return JSON.stringify(prev) !== JSON.stringify(rows);
 }
 async function refreshApprovalDirectory(force=false) {
+  const ctx=approvalV2Context();if(ctx&&approvalV2Scope!==ctx.key)approvalV2Load().catch(()=>{});
   const org=cloud?.organizationId, uid=cloud?.user?.id, client=cloud?.client, scope=approvalDirectoryScope();
   if (!scope || !client) return false;
   if (!force && approvalDirectoryState?.scope===scope && Date.now()-approvalDirectoryState.at<60000) return false;
@@ -18997,6 +19195,8 @@ function closeStockTransferModal() {
 }
 
 async function saveStockTransfer() {
+  if(await lungyaSupplyTransferCreate())return;
+
   ensurePosDb();
   try { migrateProductStockToLocations(); } catch (_) {}
   const fromId = document.getElementById('transferFrom').value;
@@ -19271,6 +19471,8 @@ function closeTransferReceiveModal() {
 }
 
 async function confirmTransferReceive() {
+  if(await lungyaSupplyTransferMovement('receive',document.getElementById('transferReceiveId').value))return;
+
   ensurePosDb();
   const id = document.getElementById('transferReceiveId').value;
   const tr = db.stockTransfers.find(t => t.id === id);
@@ -19343,7 +19545,9 @@ async function confirmTransferReceive() {
   }
 }
 
-function cancelStockTransfer(transferId) {
+async function cancelStockTransfer(transferId) {
+  const target=db.stockTransfers.find(t=>t.id===transferId);if(target?.status==='in_transit'){if(await lungyaSupplyTransferMovement('return_to_source',transferId))return;}else if(await lungyaSupplyTransition('transfer','cancel',transferId))return;
+
   ensurePosDb();
   const tr = db.stockTransfers.find(t => t.id === transferId);
   if (!tr) return;
@@ -19396,6 +19600,8 @@ async function executeTransferShip(tr) {
 }
 
 async function approveStockTransfer(transferId, note) {
+  if(await lungyaSupplyTransition('transfer','approve',transferId,note))return;
+
   ensurePosDb();
   if (!requireCan('transfers.approve', 'Only owners and managers can approve')) return;
   const tr = db.stockTransfers.find(x => x.id === transferId);
@@ -19419,6 +19625,8 @@ function canDispatchStockTransfer(t){
 }
 const coreDispatchBusy=new Set();
 async function dispatchCoreStockTransfer(id){
+  if(await lungyaSupplyTransferMovement('dispatch',id))return;
+
   const t=db.stockTransfers.find(x=>x.id===id);
   if(!canDispatchStockTransfer(t)||coreDispatchBusy.has(id))return;
   coreDispatchBusy.add(id);
@@ -19435,6 +19643,8 @@ async function dispatchCoreStockTransfer(id){
 }
 
 async function rejectStockTransfer(transferId, note) {
+  if(await lungyaSupplyTransition('transfer','reject',transferId,note))return;
+
   ensurePosDb();
   if (!requireCan('transfers.approve', 'Only owners and managers can reject transfers')) return;
   const tr = db.stockTransfers.find(x => x.id === transferId);
@@ -19461,9 +19671,15 @@ async function purchaseTransition(po, patch, expected){
  const {data,error}=await cloud.client.from('purchases').update({...patch,updated_at:new Date().toISOString()}).eq('organization_id',cloud.organizationId).eq('id',po.cloudId).eq('status',expected).select('*').single();
  if(error || !data) throw new Error(error?.message || 'Order changed; refresh and retry'); Object.assign(po,data,{id:po.id,cloudId:data.id,supplier_id:po.supplier_id});persistDb();
 }
-async function approvePurchaseOrder(id,note){const po=db.purchases.find(x=>x.id===id);if(!po || po.status!=='pending_approval'||!canActOnPurchase(po))return toast('Assigned independent manager required');try{await purchaseTransition(po,{status:'approved',approved_by:cloud.user.id,approved_at:new Date().toISOString(),approval_note:note||null},'pending_approval');logStockAudit('approve','purchase',id,'Authorized '+po.purchase_number,{});toast('Authorized — awaiting issue');purchasesView();}catch(e){toast(e.message);}}
-async function rejectPurchaseOrder(id,note){const po=db.purchases.find(x=>x.id===id);if(!po || po.status!=='pending_approval'||!canActOnPurchase(po)||!String(note||'').trim())return toast('Assigned manager and rejection reason required');try{await purchaseTransition(po,{status:'draft',approval_note:note,approved_by:null,approved_at:null},'pending_approval');logStockAudit('reject','purchase',id,'Rejected '+po.purchase_number,{note});toast('Returned to draft');purchasesView();}catch(e){toast(e.message);}}
-async function submitPurchaseForApproval(id){const po=db.purchases.find(x=>x.id===id);if(!po||po.status!=='draft'||!can('purchases.create'))return;try{const manager=await resolveStockTransferManager();await purchaseTransition(po,{status:'pending_approval',submitted_by:cloud.user.id,assigned_approver_id:manager,submitted_at:new Date().toISOString(),approved_by:null,approved_at:null,approval_note:null},'draft');toast('Submitted for approval');purchasesView();}catch(e){toast(e.message);}}
+async function approvePurchaseOrder(id,note){
+  if(await lungyaSupplyTransition('purchase','approve',id,note))return;
+const po=db.purchases.find(x=>x.id===id);if(!po || po.status!=='pending_approval'||!canActOnPurchase(po))return toast('Assigned independent manager required');try{await purchaseTransition(po,{status:'approved',approved_by:cloud.user.id,approved_at:new Date().toISOString(),approval_note:note||null},'pending_approval');logStockAudit('approve','purchase',id,'Authorized '+po.purchase_number,{});toast('Authorized — awaiting issue');purchasesView();}catch(e){toast(e.message);}}
+async function rejectPurchaseOrder(id,note){
+  if(await lungyaSupplyTransition('purchase','reject',id,note))return;
+const po=db.purchases.find(x=>x.id===id);if(!po || po.status!=='pending_approval'||!canActOnPurchase(po)||!String(note||'').trim())return toast('Assigned manager and rejection reason required');try{await purchaseTransition(po,{status:'draft',approval_note:note,approved_by:null,approved_at:null},'pending_approval');logStockAudit('reject','purchase',id,'Rejected '+po.purchase_number,{note});toast('Returned to draft');purchasesView();}catch(e){toast(e.message);}}
+async function submitPurchaseForApproval(id){
+  if(await lungyaSupplyTransition('purchase','submit',id))return;
+const po=db.purchases.find(x=>x.id===id);if(!po||po.status!=='draft'||!can('purchases.create'))return;try{const manager=await resolveStockTransferManager();await purchaseTransition(po,{status:'pending_approval',submitted_by:cloud.user.id,assigned_approver_id:manager,submitted_at:new Date().toISOString(),approved_by:null,approved_at:null,approval_note:null},'draft');toast('Submitted for approval');purchasesView();}catch(e){toast(e.message);}}
 
 
 function transfersView() {
@@ -21443,6 +21659,8 @@ function lungyaMergePurchaseSnapshot(snapshot){
       purchase_number: row.purchase_number,
       submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,
       status: row.status,
+      location_id: db.locations.find(l=>l.cloudId===row.location_id)?.id||row.location_id||null,
+      submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,
       order_date: row.order_date,
       expected_date: row.expected_date,
       currency: row.currency,
@@ -22086,7 +22304,107 @@ function closeStockAdjustModal() {
   document.getElementById('stockAdjustModal')?.classList.remove('show');
 }
 
+// Atomic inventory operations: legacy workspaces retain their existing workflows.
+// Unknown modes fail closed, and an unresolved operation can only retry its exact payload.
+let lungyaInventoryAdjustBusy=false,lungyaInventoryModeCache=null;
+const lungyaInventoryUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function lungyaInventoryIntentKey(s){return 'lungya-inventory-adjust-v1:'+s[2]+':'+s[3];}
+function lungyaInventoryIntent(s){
+ const raw=localStorage.getItem(lungyaInventoryIntentKey(s));if(raw===null)return null;
+ const r=JSON.parse(raw),a=r?.args;
+ if(r?.uid!==s[2]||r?.org!==s[3]||!lungyaInventoryUuid.test(r?.op||'')||a?.p_operation!==r.op||a?.p_org!==s[3]||
+   !lungyaInventoryUuid.test(a?.p_location||'')||!['adjustment','stock_count'].includes(a?.p_kind)||!Array.isArray(a?.p_lines)||a.p_lines.length<1||a.p_lines.length>100||
+   a.p_lines.some(l=>!lungyaInventoryUuid.test(l.product_id||'')||!lungyaInventoryQty(l.expected_qty)||!lungyaInventoryQty(l.new_qty)||l.expected_qty===l.new_qty)||
+   (a.p_note!==null&&(typeof a.p_note!=='string'||a.p_note.length>500))||!Number.isSafeInteger(r.attempts)||r.attempts<0)throw Error('Saved stock adjustment is invalid; preserve browser data.');
+ return r;
+}
+function lungyaInventoryQty(n){return Number.isFinite(n)&&n>=0&&n<=1e9&&Math.abs(n*10000-Math.round(n*10000))<0.00001;}
+function lungyaInventoryStore(s,r){
+ const k=lungyaInventoryIntentKey(s),raw=JSON.stringify(r);localStorage.setItem(k,raw);
+ if(localStorage.getItem(k)!==raw)throw Error('Could not save stock operation; no new request sent.');
+}
+async function lungyaInventoryMode(s){
+ lungyaSupplyCheck(s);
+ // No RPC in old backends; only this explicit missing-function response is legacy.
+ // Offline known legacy workspaces keep their existing behavior.
+ if(!navigator.onLine&&lungyaInventoryModeCache&&lungyaSupplySame(s,lungyaInventoryModeCache.scope)&&lungyaInventoryModeCache.mode==='legacy')return 'legacy';
+ if(!navigator.onLine)throw Error('Connect to verify stock posting mode.');
+ const {data,error}=await s[1].rpc('lungya_pos_workspace_mode_v1',{p_org:s[3]});
+ lungyaSupplyCheck(s);
+ const mode=error?.code==='PGRST202'?'legacy':data;
+ if((error&&error.code!=='PGRST202')||!['legacy','atomic_owner','atomic_cashier','atomic_read_only','unavailable'].includes(mode))throw Error('Unable to verify stock posting mode.');
+ lungyaInventoryModeCache={scope:s,mode};return mode;
+}
+async function lungyaInventoryPost(kind,makeArgs){
+ // This branch runs before any existing local stock or GL mutation.
+ const s=lungyaSupplyScope();if(!s){
+  if(cloud?.user||activeUserId){toast('Verify your workspace before changing stock.');return true;}
+  return false;
+ }
+ try{
+  const mode=await lungyaInventoryMode(s);
+  const prior=lungyaInventoryIntent(s);
+  if(mode==='legacy'&&!prior)return false;
+  if(mode!=='atomic_owner'||!navigator.onLine||!navigator.locks)throw Error('Active owner, online workspace and supported browser required for atomic stock updates.');
+  if(lungyaInventoryAdjustBusy)return true;
+  lungyaInventoryAdjustBusy=true;
+  try{
+   await navigator.locks.request('lungya-inventory-adjust:'+s[2]+':'+s[3],{ifAvailable:true},async lock=>{
+    if(!lock)throw Error('Another inventory action is in progress.');
+    lungyaSupplyCheck(s);
+    let r=lungyaInventoryIntent(s);
+    if(r){
+     if(!window.confirm('An unresolved '+r.args.p_kind+' is saved ('+r.args.p_lines.length+' line(s)). Retry that exact operation, NOT the currently entered count?'))return;
+    }else{
+     const args=makeArgs();if(!args)return;
+     if(!lungyaInventoryUuid.test(args.p_location||'')||!Array.isArray(args.p_lines)||!args.p_lines.length||args.p_lines.length>100||new Set(args.p_lines.map(l=>l.product_id)).size!==args.p_lines.length||
+       args.p_lines.some(l=>!lungyaInventoryUuid.test(l.product_id||'')||!lungyaInventoryQty(l.expected_qty)||!lungyaInventoryQty(l.new_qty)||l.expected_qty===l.new_qty)||
+       (args.p_note!==null&&(typeof args.p_note!=='string'||args.p_note.length>500)))throw Error('Invalid or unsupported stock quantity, location or note.');
+     if(String(stockInventoryAccountId())!=='1300'||String(stockAdjustmentAccountId())!=='5000')throw Error('Custom adjustment account mapping needs review.');
+     if(!window.confirm('Post '+args.p_lines.length+' stock adjustment(s) to inventory and Books?'))return;
+     const op=crypto.randomUUID();r={uid:s[2],org:s[3],op,args:{...args,p_org:s[3],p_operation:op,p_kind:kind},attempts:0};
+    }
+    const attempts=r.attempts;r={...r,attempts:attempts+1};lungyaInventoryStore(s,r);
+    const {data,error}=await s[1].rpc('lungya_post_inventory_adjustment_v1',r.args);
+    lungyaSupplyCheck(s);
+    if(error){
+     // Only a known first-attempt database rejection proves no transaction committed.
+     if(attempts===0&&/^(22023|42501|P0001|P0002|21000|23505|23514)$/.test(String(error.code||'')))localStorage.removeItem(lungyaInventoryIntentKey(s));
+     throw Error(error.message||'Stock update not confirmed; retry exact saved operation.');
+    }
+    if(!data||!['posted','already_posted'].includes(data.status)||data.organization_id!==s[3]||data.operation_id!==r.op||Number(data.count)!==r.args.p_lines.length)
+     throw Error('Stock update confirmation not verified; retry exact saved operation.');
+    // Keep the intent until exact cloud confirmation is durably archived.
+    const archive=lungyaInventoryIntentKey(s)+':confirmed:'+r.op,raw=JSON.stringify({...r,confirmed:true});
+    localStorage.setItem(archive,raw);if(localStorage.getItem(archive)!==raw)throw Error('Confirmed but local archive failed; retry same ID.');
+    localStorage.removeItem(lungyaInventoryIntentKey(s));
+    if(localStorage.getItem(lungyaInventoryIntentKey(s))!==null)throw Error('Confirmed but pending marker remains; retry exact operation.');
+    closeStockAdjustModal();closeStockCountModal();
+    toast('Stock and Books posted in cloud. '+data.count+' line(s).');
+    try{
+     await pullProductsFromCloud();lungyaSupplyCheck(s);
+     const stock=await syncStockLedgerFromCloud();lungyaSupplyCheck(s);
+     if(!stock?.ok)throw Error('Stock refresh incomplete.');
+     await pullBooksFromCloud();lungyaSupplyCheck(s);
+     renderProductsList();refreshInventoryOpsPanels();
+    }catch(e){toast('Posting confirmed; reload inventory to refresh. Do not post a second adjustment.');}
+   });
+  }finally{lungyaInventoryAdjustBusy=false;}
+ }catch(e){toast(e.message||'Stock adjustment stopped.');}
+ return true;
+}
+
 async function saveStockAdjust() {
+  if(await lungyaInventoryPost('adjustment',()=>{
+    const id=document.getElementById('stockAdjustProductId').value,p=db.products.find(x=>x.id===id);
+    const locId=document.getElementById('stockAdjustLocation')?.value||resolveStockTargetLocationId(),loc=db.locations.find(l=>l.id===locId);
+    if(!p||!loc)throw Error('Select a cloud product and store.');
+    const input=document.getElementById('stockAdjustQty').value;if(!input.trim())throw Error('Enter quantity.');
+    const qty=Number(input),prev=locationStockQty(id,loc.id),next=document.getElementById('stockAdjustType').value==='add'?prev+qty:qty;
+    if(next===prev){closeStockAdjustModal();return null;}
+    return {p_location:loc.cloudId,p_lines:[{product_id:p.cloudId,expected_qty:prev,new_qty:next}],p_note:document.getElementById('stockAdjustNote').value.trim()||null};
+  }))return;
+
   ensurePosDb();
   try { migrateProductStockToLocations(); } catch (_) {}
   const id = document.getElementById('stockAdjustProductId').value;
@@ -22419,6 +22737,14 @@ function onStockCountQtyInput(productId, value) {
 }
 
 async function postStockCountSession() {
+  if(await lungyaInventoryPost('stock_count',()=>{
+    const session=_stockCountSession,loc=db.locations.find(l=>l.id===session?.locationId);
+    if(!session||!loc)throw Error('Open a stock count and select the store.');
+    const rows=session.lines.filter(l=>l.counted_qty!==null&&l.counted_qty!==undefined&&l.counted_qty!=='').map(l=>({product_id:db.products.find(p=>p.id===l.product_id)?.cloudId,expected_qty:Number(l.system_qty),new_qty:Number(l.counted_qty)})).filter(l=>l.expected_qty!==l.new_qty);
+    if(!rows.length){toast('No differences to post.');return null;}
+    return {p_location:loc.cloudId,p_lines:rows,p_note:(session.note||'').trim()||null};
+  }))return;
+
   ensurePosDb();
   const session = _stockCountSession;
   if (!session) return;
@@ -23625,6 +23951,11 @@ async function pullPosSalesFromCloud() {
         cost_total: row.cost_total != null ? Number(row.cost_total) : s.cost_total,
         currency: row.currency || s.currency,
         payment_method: row.payment_method || s.payment_method,
+        settlement_account_id: row.settlement_account_id || null,
+        atomic_receipt_version: row.atomic_receipt_version ?? null,
+        tax_rate: row.tax_rate ?? null,
+        tax_amount: row.tax_amount ?? null,
+        net_amount: row.net_amount ?? null,
         amount_tendered: row.amount_tendered,
         change_given: row.change_given,
         payment_note: row.payment_note,
@@ -26971,6 +27302,7 @@ function backfillPosSalesToBooks() {
   });
   (db.posSales || []).forEach(sale => {
     if (!sale || !sale.id) return;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(sale.id)) && String(sale.sale_number)==='POS-OFF-'+String(sale.id).toUpperCase()) return;
     const key = 'pos:' + sale.id;
     const jKey = 'j:' + key;
     if (db.journals.some(j => j.sourceKey === jKey)) return;
@@ -39902,9 +40234,11 @@ function refreshActiveViewAfterSync(reason,options={}) {
 }
 
 /** Fast path: bills + cash only — what Approvals / dashboard badges need. */
-async function pullStockTransfersForApproval(org) {
+async function pullStockTransfersForApproval(org,exactId=null) {
   const originDb=db,originUser=cloud.user?.id,originClient=cloud.client;const current=()=>db===originDb&&cloud.user?.id===originUser&&cloud.client===originClient&&cloud.organizationId===org&&workspaceCacheCurrent();if(!current())return false;
-  const {data:rows,error}=await originClient.from('stock_transfers').select('*').eq('organization_id',org).order('created_at',{ascending:false}).limit(500);
+  let query=originClient.from('stock_transfers').select('*').eq('organization_id',org);
+  if(exactId)query=query.eq('id',exactId);else query=query.order('created_at',{ascending:false}).limit(500);
+  const {data:rows,error}=await query;
   if(error) throw error;
   if(!rows?.length||!current()) return false;
   const {data:lines,error:le}=await originClient.from('stock_transfer_lines').select('*').eq('organization_id',org).in('transfer_id',rows.map(r=>r.id));
@@ -39915,7 +40249,7 @@ async function pullStockTransfersForApproval(org) {
     const old=db.stockTransfers.find(t=>t.cloudId===row.id || t.id===(row.local_id||row.id));
     const from=db.locations.find(l=>l.cloudId===row.from_location_id || l.id===row.from_location_id);
     const to=db.locations.find(l=>l.cloudId===row.to_location_id || l.id===row.to_location_id);
-    const mapped=(lines||[]).filter(l=>l.transfer_id===row.id).map(l=>({product_id:db.products.find(p=>p.cloudId===l.product_id || p.id===l.product_id)?.id || l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0}));
+    const mapped=(lines||[]).filter(l=>l.transfer_id===row.id).map(l=>({id:l.id,product_id:db.products.find(p=>p.cloudId===l.product_id || p.id===l.product_id)?.id || l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0}));
     const next={...old,...row,id:row.local_id||row.id,cloudId:row.id,from_location_id:from?.id||row.from_location_id,to_location_id:to?.id||row.to_location_id,lines:mapped,_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
     if(JSON.stringify(old)!==JSON.stringify(next)) { if(old) Object.assign(old,next); else db.stockTransfers.push(next); changed=true; }
   }
@@ -39989,7 +40323,7 @@ async function pullApprovalsSliceInner(report){
    // A complete receipt / inventory sync remains the responsibility of the original module.
    const sourceLines=lineMap.get(row.id), lines=sourceLines?sourceLines.map(l=>{
     const product=(db.products||[]).find(p=>p.cloudId===l.product_id||p.id===l.product_id);
-    return kind==='purchase'?{id:l.id,product_id:product?.id||null,product_name:l.product_name,qty:Number(l.qty)||0,unit_cost:Number(l.unit_cost)||0,line_total:Number(l.line_total)||0,received_qty:Number(l.received_qty)||0}:{product_id:product?.id||l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0};
+    return kind==='purchase'?{id:l.id,product_id:product?.id||null,product_name:l.product_name,qty:Number(l.qty)||0,unit_cost:Number(l.unit_cost)||0,line_total:Number(l.line_total)||0,received_qty:Number(l.received_qty)||0}:{id:l.id,product_id:product?.id||l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0};
    }):old?.lines||[];
    if(approvalRegisterPending(row)&&!lines.length){failures++;continue;}
    let next;
@@ -46118,7 +46452,7 @@ document.getElementById('locationsList')?.addEventListener('click', (e) => {
     toast('Default location updated');
   }
 });
-document.getElementById('btnOpenPosFromProducts')?.addEventListener('click', () => { location.href = workspaceUrl('/pos.html',cloud.organizationId); });
+document.getElementById('btnOpenPosFromProducts')?.addEventListener('click', () => { void lungyaRC6OpenPos(); });
 document.getElementById('btnPosToProducts')?.addEventListener('click', () => { _invTab = 'catalog'; switchTo('inventory'); });
 document.getElementById('btnPosClearCart')?.addEventListener('click', () => {
   ensurePosDb();
@@ -46477,6 +46811,10 @@ document.addEventListener('input', (e) => {
   }
 });
 
+document.getElementById('approvalV2Get')?.addEventListener('click',async()=>{if(await approvalV2Load())renderExpenseMatrixEditor();else toast('Could not read shared routing');});
+document.getElementById('approvalV2Publish')?.addEventListener('click',()=>approvalV2Publish(true));
+document.getElementById('approvalV2Pause')?.addEventListener('click',()=>approvalV2Publish(false));
+document.getElementById('approvalV2Wake')?.addEventListener('click',()=>approvalV2Wake(true));
 document.getElementById('expenseMatrixAddLevel')?.addEventListener('click', () => {
   if (!db.profile) db.profile = {};
   const levels = readExpenseMatrixFromEditor();
