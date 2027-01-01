@@ -15969,6 +15969,46 @@ function lungyaSupplyOlderRow(row,old){
  const incoming=Date.parse(row?.updated_at||''),existing=Date.parse(old?.updated_at||'');
  return Number.isFinite(incoming)&&Number.isFinite(existing)&&incoming<existing;
 }
+// Resolve mirrors by verified remote identity, not the local UI identifier.
+// No cache records, receipt references or operation IDs are deleted or renamed.
+function lungyaSupplyAliases(list,row,org){
+ if(!org||row?.organization_id!==org||!lungyaInventoryUuid.test(row.id||''))throw Error('Unexpected supply document identity');
+ const localId=row.local_id||row.id;
+ const scoped=(list||[]).filter(e=>workspaceRowBelongs(e,org));
+ if(scoped.some(e=>e.id===localId&&e.cloudId&&e.cloudId!==row.id))throw Error('Conflicting supply document identity. Refresh and review.');
+ return scoped.filter(e=>e.cloudId===row.id||(!e.cloudId&&e.id===localId));
+}
+function lungyaSupplyNewest(rows){
+ return rows.reduce((best,e)=>{
+  if(!best)return e;
+  const stamp=x=>Math.max(Date.parse(x.updated_at||'')||0,Date.parse(x._rc6VerifiedDecisionAt||'')||0);
+  const a=stamp(e),b=stamp(best);
+  if(a!==b)return a>b?e:best;
+  const verified=x=>Date.parse(x._rc6VerifiedDecisionAt||'')||0;
+  if(verified(e)!==verified(best))return verified(e)>verified(best)?e:best;
+  return !best.lines?.length&&e.lines?.length?e:best;
+ },null);
+}
+function lungyaSupplyUniqueDocuments(list,org){
+ if(!org)return list||[];
+ const entries=[],groups=new Map();
+ for(const e of list||[]){
+  if(!workspaceRowBelongs(e,org))continue;
+  if(!lungyaInventoryUuid.test(e.cloudId||'')){entries.push({local:e});continue;}
+  if(!groups.has(e.cloudId)){groups.set(e.cloudId,[]);entries.push({cloud:e.cloudId});}
+  groups.get(e.cloudId).push(e);
+ }
+ return entries.map(e=>e.local||lungyaSupplyNewest(groups.get(e.cloud)));
+}
+function lungyaSupplyResolveLocal(list,id,org){
+ const matches=(list||[]).filter(e=>e.id===id&&workspaceRowBelongs(e,org));
+ if(!matches.length||matches.some(e=>!lungyaInventoryUuid.test(e.cloudId||'')))throw Error('Synchronize document first.');
+ if(new Set(matches.map(e=>e.cloudId)).size!==1)throw Error('Conflicting supply document identity. No action sent.');
+ return lungyaSupplyNewest(matches);
+}
+function lungyaSupplyIsOlder(row,aliases){
+ return aliases.some(e=>lungyaSupplyOlderRow(row,e)||lungyaSupplyOlderRow(row,{updated_at:e._rc6VerifiedDecisionAt}));
+}
 async function lungyaSupplyReadDecisionState(s,kind,id){
  lungyaSupplyCheck(s);
  const table=kind==='purchase'?'purchases':kind==='transfer'?'stock_transfers':null;
@@ -15977,18 +16017,16 @@ async function lungyaSupplyReadDecisionState(s,kind,id){
  lungyaSupplyCheck(s);
  if(error||!row||row.id!==id||row.organization_id!==s[3]||typeof row.status!=='string')throw Error('Could not verify current approval status. Refresh and retry.');
  const list=kind==='purchase'?s[0].purchases:s[0].stockTransfers;
- const matches=(list||[]).filter(p=>p.cloudId===id&&workspaceRowBelongs(p,s[3]));
- if(matches.length>1)throw Error('Duplicate local approval record. Refresh and retry.');
- if(matches.length===1){
-  const old=matches[0];
-  if(lungyaSupplyOlderRow(row,{updated_at:old._rc6VerifiedDecisionAt}))throw Error('Approval record changed during refresh. Try again.');
+ const matches=lungyaSupplyAliases(list,row,s[3]);
+ if(lungyaSupplyIsOlder(row,matches))throw Error('Approval record changed during refresh. Try again.');
+ // Update every verified mirror atomically in memory. Keep all local IDs and lines.
+ for(const old of matches){
   for(const k of ['status','updated_at','submitted_by','submitted_at','assigned_approver_id','assigned_at','approved_by','approved_at','approval_note','rejected_by','rejected_at','rejection_reason']){
    if(Object.prototype.hasOwnProperty.call(row,k))old[k]=row[k];
   }
-  old.organization_id=s[3];
-  old._rc6VerifiedDecisionAt=row.updated_at;
-  persistDb();
+  old.cloudId=id;old.organization_id=s[3];old._rc6VerifiedDecisionAt=row.updated_at;
  }
+ if(matches.length)persistDb();
  if(document.getElementById('approvals')?.classList.contains('active'))renderApprovalsWorkspace();
  return row;
 }
@@ -16078,10 +16116,10 @@ function lungyaSupplyPurchaseReceive(){
 }
 function lungyaSupplyTransition(kind,action,id,note=null){
  return lungyaSupplyCommand(kind,action,async()=>{
-  const d=(kind==='purchase'?db.purchases:db.stockTransfers).find(x=>x.id===id);
-  if(!d?.cloudId)throw Error('Synchronize document first.');
+  const scope=lungyaSupplyScope();lungyaSupplyCheck(scope);
+  const d=lungyaSupplyResolveLocal(kind==='purchase'?db.purchases:db.stockTransfers,id,scope[3]);
   if(['approve','reject'].includes(action)){
-   const row=await lungyaSupplyReadDecisionState(lungyaSupplyScope(),kind,d.cloudId);
+   const row=await lungyaSupplyReadDecisionState(scope,kind,d.cloudId);
    if(row.status!=='pending_approval'){
     toast('Request is already '+row.status.replace(/_/g,' ')+'. Updated from cloud.');return null;
    }
@@ -17937,7 +17975,7 @@ function openTransferApprovalSettings() { document.getElementById('stockTransfer
 function listPendingApprovalItems() {
   const items = [];
   try {
-    (db.stockTransfers || []).forEach(t => {
+    lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId).forEach(t => {
       if (t.status === 'pending_approval') {
         items.push({
           kind: 'transfer',
@@ -17952,7 +17990,7 @@ function listPendingApprovalItems() {
     });
   } catch (_) {}
   try {
-    (db.purchases || []).forEach(p => {
+    lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId).forEach(p => {
       if (p.status === 'pending_approval') {
         items.push({
           kind: 'purchase',
@@ -18056,7 +18094,7 @@ function listMyExpenseRequests() {
       push('cash', c, c.note || 'Cash expense');
     });
   } catch (_) {}
-  (db.stockTransfers || []).filter(isInventoryRequester).forEach(t => mine.push({kind:'transfer',id:t.id,status:t.status,title:t.transfer_number || 'Stock transfer',entity:null,at:t.created_at || ''}));
+  lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId).filter(isInventoryRequester).forEach(t => mine.push({kind:'transfer',id:t.id,status:t.status,title:t.transfer_number || 'Stock transfer',entity:null,at:t.created_at || ''}));
   return mine.sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 12);
 }
 
@@ -18149,7 +18187,7 @@ function listApprovalHistoryItems() {
     });
   } catch (_) {}
   try {
-    (db.purchases || []).forEach(p => {
+    lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId).forEach(p => {
       if (p.status === 'pending_approval' || p.status === 'draft') return;
       if (p.approval_chain || p.approved_at || p.status === 'ordered' || p.status === 'received' || p.status === 'rejected') {
         push('purchase', p, p.purchase_number || 'Purchase order');
@@ -18157,7 +18195,7 @@ function listApprovalHistoryItems() {
     });
   } catch (_) {}
   try {
-    (db.stockTransfers || []).forEach(t => {
+    lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId).forEach(t => {
       if (t.status === 'pending_approval') return;
       if (!(t.approved_at || t.status === 'in_transit' || t.status === 'received' ||
             t.status === 'cancelled' || t.status === 'rejected')) return;
@@ -18378,7 +18416,7 @@ function approvalRegisterLabel(r){return approvalKindNames[stage8dApprovalModule
 function approvalRegisterTitle(kind,e){return kind==='bill'?e.supplier||'Supplier bill':kind==='cash'?e.note||'Cash expense':kind==='purchase'?e.purchase_number||'Purchase order':e.transfer_number||'Stock transfer';}
 function approvalRegisterAllOwn(){
  const rows=[];
- for(const [kind,list] of [['bill',db.bills],['cash',db.cashEntries],['purchase',db.purchases],['transfer',db.stockTransfers]]) for(const e of list||[]){
+ for(const [kind,list] of [['bill',db.bills],['cash',db.cashEntries],['purchase',lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId)],['transfer',lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId)]]) for(const e of list||[]){
   if(kind==='cash'&&e.type!=='out'||!approvalRegisterOwn(kind,e)||!approvalRegisterRequest(e))continue;
   rows.push({kind,id:e.id,entity:e,status:e.status,title:approvalRegisterTitle(kind,e),amount:kind==='purchase'?e.total:kind==='transfer'?null:e.amount,currency:e.currency,at:e.updated_at||e.requested_at||e.submitted_at||e.created_at||e.date||e.order_date||''});
  }
@@ -19768,7 +19806,7 @@ function transfersView() {
 
 function transferNeedsAttentionCounts() {
   ensurePosDb();
-  const list = db.stockTransfers || [];
+  const list = lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId);
   const pending = list.filter(t => t.status === 'pending_approval').length;
   const toReceive = list.filter(t => t.status === 'in_transit').length;
   const canAp = typeof canApproveApprovals === 'function' ? canApproveApprovals() : true;
@@ -19779,7 +19817,7 @@ function renderTransferNeedsAttention() {
   const el = document.getElementById('transferNeedsAttention');
   if (!el) return;
   const { pending, toReceive, canAp } = transferNeedsAttentionCounts();
-  const awaitingDispatch=(db.stockTransfers||[]).filter(t=>t.status==='approved').length;
+  const awaitingDispatch=lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId).filter(t=>t.status==='approved').length;
   if (!pending && !toReceive && !awaitingDispatch) {
     el.innerHTML = '';
     return;
@@ -20320,7 +20358,8 @@ function renderTransfersList() {
   ensurePosDb();
   const q = (document.getElementById('transferSearch')?.value || '').trim().toLowerCase();
   const st = document.getElementById('transferStatusFilter')?.value || 'all';
-  let list = (db.stockTransfers || []).slice();
+  const documents=lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId);
+  let list = documents.slice();
   if (st !== 'all') list = list.filter(t => t.status === st);
   if (q) {
     list = list.filter(t => {
@@ -20333,15 +20372,15 @@ function renderTransfersList() {
   list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
   const el = document.getElementById('transferList');
   const countEl = document.getElementById('transferCount');
-  const inTransit = (db.stockTransfers || []).filter(t => t.status === 'in_transit').length;
-  const pendingAp = (db.stockTransfers || []).filter(t => t.status === 'pending_approval').length;
+  const inTransit = documents.filter(t => t.status === 'in_transit').length;
+  const pendingAp = documents.filter(t => t.status === 'pending_approval').length;
   if (countEl) {
-    countEl.textContent = db.stockTransfers.length + ' transfer' + (db.stockTransfers.length === 1 ? '' : 's') +
+    countEl.textContent = documents.length + ' transfer' + (documents.length === 1 ? '' : 's') +
       (pendingAp ? ' · ' + pendingAp + ' pending approval' : '') +
       (inTransit ? ' · ' + inTransit + ' in transit' : '');
   }
   if (!el) return;
-  if (!db.stockTransfers.length) {
+  if (!documents.length) {
     const apprOn = typeof approvalsEnabledTransfers === 'function' && approvalsEnabledTransfers();
     el.innerHTML = `<div class="empty"><div class="empty-icon">⇄</div>
       <h3>No transfers yet</h3>
@@ -21397,7 +21436,8 @@ function renderPurchasesList() {
   ensurePosDb();
   const q = (document.getElementById('purchaseSearch')?.value || '').trim().toLowerCase();
   const st = document.getElementById('purchaseStatusFilter')?.value || 'all';
-  let list = db.purchases.slice();
+  const documents=lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId);
+  let list = documents.slice();
   if (st !== 'all') list = list.filter(p => p.status === st);
   if (q) {
     list = list.filter(p => {
@@ -21406,12 +21446,12 @@ function renderPurchasesList() {
     });
   }
   list.sort((a, b) => String(b.order_date || '').localeCompare(String(a.order_date || '')));
-  const overview=document.getElementById('purchaseOverview'); if(overview)overview.innerHTML=[['Awaiting approval','pending_approval'],['Awaiting issue','approved'],['Awaiting delivery','ordered'],['Part received','partial']].map(([label,status])=>`<button class="button" style="text-align:left;display:block;padding:14px;border:1px solid var(--line);background:var(--panel)" onclick="document.getElementById('purchaseStatusFilter').value='${status}';renderPurchasesList()"><span class="client-meta">${label}</span><br><strong style="font-size:24px">${db.purchases.filter(p=>p.status===status).length}</strong></button>`).join('');
+  const overview=document.getElementById('purchaseOverview'); if(overview)overview.innerHTML=[['Awaiting approval','pending_approval'],['Awaiting issue','approved'],['Awaiting delivery','ordered'],['Part received','partial']].map(([label,status])=>`<button class="button" style="text-align:left;display:block;padding:14px;border:1px solid var(--line);background:var(--panel)" onclick="document.getElementById('purchaseStatusFilter').value='${status}';renderPurchasesList()"><span class="client-meta">${label}</span><br><strong style="font-size:24px">${documents.filter(p=>p.status===status).length}</strong></button>`).join('');
   const el = document.getElementById('purchaseList');
   const countEl = document.getElementById('purchaseCount');
-  if (countEl) countEl.textContent = db.purchases.length + ' purchase order' + (db.purchases.length === 1 ? '' : 's');
+  if (countEl) countEl.textContent = documents.length + ' purchase order' + (documents.length === 1 ? '' : 's');
   if (!el) return;
-  if (!db.purchases.length) {
+  if (!documents.length) {
     el.innerHTML = `<div class="empty"><div class="empty-icon">□</div>
       <h3>No purchase orders</h3>
       <p>Create a PO, mark it ordered, then receive goods to increase stock.</p>
@@ -21706,21 +21746,17 @@ function lungyaMergePurchaseSnapshot(snapshot){
 
  }
  {
-  const byLocal = new Map(db.purchases.map(p => [p.id, p]));
-  const byCloud = new Map(db.purchases.filter(p => p.cloudId).map(p => [p.cloudId, p]));
+  const org=cloud.organizationId;
   const supplierByCloud = new Map(db.suppliers.filter(s => s.cloudId).map(s => [s.cloudId, s]));
 
   for (const row of snapshot.purchases) {
-    let po = byCloud.get(row.id) || (row.local_id && byLocal.get(row.local_id));
-    if (!po) {
-      po = { id: row.local_id || row.id, cloudId: row.id, lines: [] };
-      db.purchases.push(po);
-    }
-    // An older in-flight snapshot must not undo a newer verified cloud status.
-    if(lungyaSupplyOlderRow(row,{updated_at:po._rc6VerifiedDecisionAt}))continue;
+    const aliases=lungyaSupplyAliases(db.purchases,row,org);
+    if(lungyaSupplyIsOlder(row,aliases))continue;
+    if(!aliases.length){const po={id:row.local_id||row.id,cloudId:row.id,organization_id:org,lines:[]};db.purchases.push(po);aliases.push(po);}
     const sup = row.supplier_id ? supplierByCloud.get(row.supplier_id) : null;
+    for(const po of aliases){
     Object.assign(po, {
-      cloudId: row.id,
+      cloudId: row.id,organization_id:org,
       supplier_id: sup?.id || po.supplier_id || null,
       purchase_number: row.purchase_number,
       submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,
@@ -21750,6 +21786,7 @@ function lungyaMergePurchaseSnapshot(snapshot){
           };
         });
       }
+    }
   }
 
 
@@ -23805,7 +23842,7 @@ function applyWeightedAverageCost(product, qtyReceived, unitCost, onHandBefore) 
 function getIncomingQty(productId, locationId) {
   ensurePosDb();
   let n = 0;
-  (db.purchases || []).forEach(po => {
+  lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId).forEach(po => {
     if (!po || ['cancelled','received','draft','pending_approval'].includes(po.status) || po.status === 'draft') return;
     // ordered, partial, pending_approval count as incoming when location matches (or no loc)
     if (po.location_id && locationId && po.location_id !== locationId) return;
@@ -23815,7 +23852,7 @@ function getIncomingQty(productId, locationId) {
       n += left;
     });
   });
-  (db.stockTransfers || []).forEach(tr => {
+  lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId).forEach(tr => {
     if (!tr || tr.status !== 'in_transit') return;
     if (locationId && tr.to_location_id !== locationId) return;
     (tr.lines || []).forEach(l => {
@@ -24496,7 +24533,7 @@ function supplyChainPipelineRows(filter) {
   if (!Array.isArray(db.purchases)) db.purchases = [];
   filter = filter || 'open';
   const open = supplyChainOpenStatuses();
-  let list = (db.purchases || []).slice();
+  let list = lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId).slice();
   list.sort((a, b) => String(b.updated_at || b.created_at || b.order_date || '').localeCompare(
     String(a.updated_at || a.created_at || a.order_date || '')));
   if (filter === 'open') list = list.filter(p => open.has(String(p.status || 'draft')));
@@ -40312,13 +40349,15 @@ async function pullStockTransfersForApproval(org,exactId=null) {
   if(!current()) return false;
   ensurePosDb(); let changed=false;
   for(const row of rows) {
-    const old=db.stockTransfers.find(t=>t.cloudId===row.id || t.id===(row.local_id||row.id));
-    if(lungyaSupplyOlderRow(row,{updated_at:old?._rc6VerifiedDecisionAt}))continue;
+    const aliases=lungyaSupplyAliases(db.stockTransfers,row,org);
+    if(lungyaSupplyIsOlder(row,aliases))continue;
     const from=db.locations.find(l=>l.cloudId===row.from_location_id || l.id===row.from_location_id);
     const to=db.locations.find(l=>l.cloudId===row.to_location_id || l.id===row.to_location_id);
     const mapped=(lines||[]).filter(l=>l.transfer_id===row.id).map(l=>({id:l.id,product_id:db.products.find(p=>p.cloudId===l.product_id || p.id===l.product_id)?.id || l.product_id,product_name:l.product_name,qty_sent:Number(l.qty_sent)||0,qty_received:Number(l.qty_received)||0}));
-    const next={...old,...row,id:row.local_id||row.id,cloudId:row.id,from_location_id:from?.id||row.from_location_id,to_location_id:to?.id||row.to_location_id,lines:mapped,_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
-    if(JSON.stringify(old)!==JSON.stringify(next)) { if(old) Object.assign(old,next); else db.stockTransfers.push(next); changed=true; }
+    for(const old of aliases.length?aliases:[null]){
+     const next={...old,...row,id:old?.id||row.local_id||row.id,cloudId:row.id,from_location_id:from?.id||row.from_location_id,to_location_id:to?.id||row.to_location_id,lines:mapped.map(l=>({...l})),_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
+     if(JSON.stringify(old)!==JSON.stringify(next)) { if(old) Object.assign(old,next); else db.stockTransfers.push(next); changed=true; }
+    }
   }
   return changed;
 }
@@ -40368,7 +40407,7 @@ async function pullApprovalsSliceInner(report){
   const lineMap=new Map();
   if(kind==='purchase'||kind==='transfer'){
    // Fetch evidence for changed requests in batches. Never create actionable records without their lines.
-   const needed=rows.filter(row=>{const old=localById.get(String(row.local_id||row.id));return !old||!Array.isArray(old.lines)||!old.lines.length||String(row.updated_at||'')>String(old.updated_at||'')||row.status!==old.status;});
+   const needed=rows.filter(row=>{let aliases;try{aliases=lungyaSupplyAliases(list,row,s.org);}catch(_){return false;}return !aliases.length||aliases.some(old=>!Array.isArray(old.lines)||!old.lines.length||lungyaSupplyOlderRow(old,row)||row.status!==old.status);});
    try{for(let i=0;i<needed.length;i+=50){ensure();const ids=needed.slice(i,i+50).map(r=>r.id), fk=kind==='purchase'?'purchase_id':'transfer_id';let q=s.client.from(kind==='purchase'?'purchase_lines':'stock_transfer_lines').select('*',{count:'exact'}).in(fk,ids);if(kind==='transfer')q=q.eq('organization_id',s.org);
      const {data,error,count}=await q;ensure();if(error||!data||!Number.isInteger(count)||count!==data.length)throw Error('Incomplete approval lines');
      for(const id of ids)lineMap.set(id,[]);
@@ -40377,16 +40416,22 @@ async function pullApprovalsSliceInner(report){
   }
   ensure();
   for(const row of rows){
-   const id=String(row.local_id||row.id);if(remoteIds.get(id)>1||localById.has(id)&&!localById.get(id)){failures++;continue;}
-   const old=localById.get(id),meta=row.approval_meta||{};
+   const id=String(row.local_id||row.id);if(remoteIds.get(id)>1){failures++;continue;}
+   const meta=row.approval_meta||{};
    if(kind==='bill'||kind==='cash'){
+    if(localById.has(id)&&!localById.get(id)){failures++;continue;}
+    const old=localById.get(id);
     if(kind==='cash'&&row.entry_type!=='out')continue;
     if(old){if(mergeExpenseApprovalFromCloud(old,row))changed=true;continue;}
     const common={id,organization_id:s.org,amount:Number(row.amount)||0,currency:row.currency,category:row.category,note:row.note,status:row.status,requested_by:row.requested_by||null,requested_by_email:row.requested_by_email||null,requested_by_name:meta.requested_by_name||null,requested_by_title:meta.requested_by_title||null,documents:row.documents||[],approval_chain:meta.approval_chain||null,approval_level_index:Number(meta.approval_level_index)||0,approval_level:meta.approval_level||null,approved_by:meta.approved_by||row.approved_by||null,approved_at:meta.approved_at||row.approved_at||null,updated_at:row.updated_at||null};
     const e=kind==='bill'?{...common,supplier:row.supplier,purchase_id:meta.purchase_id||null,supplier_id:meta.supplier_id||null,tax:Number(row.tax)||0,date:row.bill_date,due:row.due_date,paidAt:row.paid_at}:{...common,type:row.entry_type,date:row.entry_date,source:row.source,bankAccountId:row.bank_account_id,offsetAccountId:row.offset_account_id};
     list.push(e);changed=true;continue;
    }
-   if(old&&lungyaSupplyOlderRow(row,old))continue;
+   // The line query awaited IO; the inventory refresh may have inserted a mirror meanwhile.
+   // Re-read the current live list by cloud ID, never the pre-await localById map.
+   let aliases;try{aliases=lungyaSupplyAliases(list,row,s.org);}catch(_){failures++;continue;}
+   if(lungyaSupplyIsOlder(row,aliases))continue;
+   for(const old of aliases.length?aliases:[null]){
    // A complete receipt / inventory sync remains the responsibility of the original module.
    const sourceLines=lineMap.get(row.id), lines=sourceLines?sourceLines.map(l=>{
     const product=(db.products||[]).find(p=>p.cloudId===l.product_id||p.id===l.product_id);
@@ -40396,12 +40441,13 @@ async function pullApprovalsSliceInner(report){
    let next;
    if(kind==='purchase'){
     const supplier=(db.suppliers||[]).find(p=>p.cloudId===row.supplier_id||p.id===row.supplier_id);
-    next={...old,id,cloudId:row.id,organization_id:s.org,supplier_id:supplier?.id||old?.supplier_id||null,purchase_number:row.purchase_number,submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,status:row.status,order_date:row.order_date,expected_date:row.expected_date,currency:row.currency,total:Number(row.total)||0,note:row.note,updated_at:row.updated_at,lines};
+    next={...old,id:old?.id||id,cloudId:row.id,organization_id:s.org,supplier_id:supplier?.id||old?.supplier_id||null,location_id:(db.locations||[]).find(p=>p.cloudId===row.location_id||p.id===row.location_id)?.id||row.location_id||old?.location_id||null,purchase_number:row.purchase_number,submitted_by:row.submitted_by,assigned_approver_id:row.assigned_approver_id,submitted_at:row.submitted_at,approved_by:row.approved_by,approved_at:row.approved_at,approval_note:row.approval_note,status:row.status,order_date:row.order_date,expected_date:row.expected_date,currency:row.currency,total:Number(row.total)||0,note:row.note,updated_at:row.updated_at,lines};
    }else{
     const loc=id=>(db.locations||[]).find(l=>l.cloudId===id||l.id===id)?.id||id;
-    next={...old,...row,id,cloudId:row.id,from_location_id:loc(row.from_location_id),to_location_id:loc(row.to_location_id),lines,_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
+    next={...old,...row,id:old?.id||id,cloudId:row.id,from_location_id:loc(row.from_location_id),to_location_id:loc(row.to_location_id),lines,_stock_shipped:!!row.shipped_at,_stock_received:!!row.received_at};
    }
    if(JSON.stringify(old)!==JSON.stringify(next)){if(old)Object.assign(old,next);else list.push(next);changed=true;}
+   }
   }
  }
  ensure();
