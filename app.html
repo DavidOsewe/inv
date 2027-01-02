@@ -14203,7 +14203,7 @@ function appBadge(app) {
         if (n > 0) return String(n > 99 ? '99+' : n);
       }
       const mine = typeof listMyExpenseRequests === 'function' ? listMyExpenseRequests() : [];
-      const pendingMine = mine.filter(r => r.status === 'pending_approval' || r.status === 'pending_review').length;
+      const pendingMine = mine.filter(r => r.entity?approvalRegisterPending(r.entity):approvalRegisterPending(r)).length;
       return pendingMine > 0 ? String(pendingMine) : '';
     }
     if (app.id === 'chat') {
@@ -17212,6 +17212,7 @@ function canApproveExpense() {
 }
 /** Can current user act on this bill's current matrix level? */
 function canActOnExpenseLevel(bill) {
+  if (expenseSubmissionUnconfirmed(bill)) return false;
   if (!bill || !(can('expenses.approve') || can('expenses.review'))) return false;
   const levels = bill.approval_chain || expenseLevelsForAmount(bill.amount, bill.currency);
   const idx = Math.max(0, Number(bill.approval_level_index) || 0);
@@ -17352,7 +17353,7 @@ function purchaseBilledAmount(purchaseId) {
 
 /** Unbilled goods value still on GRNI for a PO (received − already billed). */
 function purchaseAvailableToBill(purchaseId) {
-  const reserved = (db.bills || []).filter(b=>purchaseSame(b.purchase_id,purchaseId) && ['pending_approval','pending_review'].includes(b.status)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
+  const reserved = (db.bills || []).filter(b=>purchaseSame(b.purchase_id,purchaseId) && approvalRegisterPending(b)).reduce((n,b)=>n+Math.max(0,Number(b.amount||0)-Number(b.tax||0)),0);
   return Math.max(0,purchaseOpenGrni(purchaseId)-reserved);
 }
 function purchaseOpenGrni(purchaseId) {
@@ -17926,10 +17927,13 @@ function mergeExpenseApprovalFromCloud(existing, row) {
   const localAt = String(existing.updated_at || existing.requested_at || '');
   const remoteAt = String(row.updated_at || '');
   // Prefer the side that is further along the matrix (or strictly newer timestamp)
-  const takeRemote = remoteScore > localScore ||
+  const unconfirmed=expenseSubmissionUnconfirmed(existing);
+  if(unconfirmed&&(String(existing.requested_by)!==String(row.requested_by)||Number(existing.amount)!==Number(row.amount)||existing.currency!==row.currency))return false;
+  const takeRemote = unconfirmed || remoteScore > localScore ||
     (remoteScore === localScore && remoteAt && localAt && remoteAt > localAt) ||
     (remoteScore === localScore && remoteAt && !localAt);
-  let changed = false;
+  let changed = unconfirmed;
+  if(unconfirmed){delete existing._expenseCloudState;}
   if (takeRemote) {
     if (remote.status && remote.status !== existing.status) { existing.status = remote.status; changed = true; }
     if (remote.approval_chain) { existing.approval_chain = remote.approval_chain; changed = true; }
@@ -18004,7 +18008,7 @@ function listPendingApprovalItems() {
   } catch (_) {}
   try {
     (db.bills || []).forEach(b => {
-      if (b.status === 'pending_review' || b.status === 'pending_approval') {
+      if (approvalRegisterPending(b)) {
         if (!b.approval_chain || !b.approval_chain.length) {
           try { attachExpenseApprovalChain(b, b.amount); } catch (_) {}
         }
@@ -18035,7 +18039,7 @@ function listPendingApprovalItems() {
   } catch (_) {}
   try {
     (db.cashEntries || []).forEach(c => {
-      if (c.type === 'out' && (c.status === 'pending_review' || c.status === 'pending_approval')) {
+      if (c.type === 'out' && approvalRegisterPending(c)) {
         if (!c.approval_chain || !c.approval_chain.length) {
           try { attachExpenseApprovalChain(c, c.amount); } catch (_) {}
         }
@@ -18075,7 +18079,7 @@ function listMyExpenseRequests() {
     mine.push({
       kind,
       id: e.id,
-      status: e.status,
+      status: expenseSubmissionUnconfirmed(e)?'not_confirmed':e.status,
       title,
       amount: e.amount,
       currency: e.currency,
@@ -18318,9 +18322,9 @@ function openApprovalDetail(kind, id) {
   const chain = entity.approval_chain || [];
   const idx = Number(entity.approval_level_index || 0);
   const terminal = ['open','posted','paid','approved'].includes(entity.status);
-  const steps = [{label:'Submitted',state:'done'}, ...chain.map((l,i)=>({label:l.label || `Level ${i+1}`,state:entity.status==='rejected' && i===idx?'stopped':l.status==='approved'||i<idx||terminal?'done':i===idx?'active':'waiting'}))];
+  const steps = [{label:expenseSubmissionUnconfirmed(entity)?'Not confirmed':'Submitted',state:expenseSubmissionUnconfirmed(entity)?'waiting':'done'}, ...chain.map((l,i)=>({label:l.label || `Level ${i+1}`,state:entity.status==='rejected' && i===idx?'stopped':l.status==='approved'||i<idx||terminal?'done':i===idx?'active':'waiting'}))];
   const timeline = steps.map((l,i)=>`<div class="tr-step ${l.state}"><span class="tr-step-marker">${l.state==='done'?'✓':l.state==='stopped'?'×':i+1}</span><span class="tr-step-name">${esc(l.label)}</span><small>${({done:'Complete',active:'In progress',waiting:'Pending',stopped:'Rejected'})[l.state]}</small></div>`).join('');
-  const html = `<div class="tr-route"><div><small>${kind==='bill'?'Supplier bill':'Cash expense'}</small><strong>${esc(label)}</strong><small>${esc(entity.date || 'Date not recorded')}</small></div><div style="text-align:right"><small>Request amount</small><strong>${esc(amt || 'Not recorded')}</strong>${apprStatusBadge(entity.status)}</div></div>${chain.length?`<div class="tr-steps">${timeline}</div>`:''}<div class="tr-tabs" role="tablist">${['Overview','Documents'].map((l,i)=>`<button type="button" class="button small" role="tab" aria-selected="${i===0}" data-ad-tab="${i}">${l}${i===1?' ('+docs.length+')':''}</button>`).join('')}</div><div data-ad-panel="0"><div class="tr-layout"><section class="tr-panel"><h3>Request details</h3><small>Business justification</small><p>${esc(entity.note || 'No justification recorded')}</p><small>Supporting documents</small><p>${docs.length} attached</p></section><aside class="tr-panel"><h3>Authorization</h3>${chainHtml}</aside></div></div><div data-ad-panel="1" hidden><section class="tr-panel"><h3>Supporting documents</h3>${docs.length?supportingDocsHtml(docs,true):'<p>No supporting documents attached.</p>'}</section></div>`;
+  const html = `<div class="tr-route"><div><small>${kind==='bill'?'Supplier bill':'Cash expense'}</small><strong>${esc(label)}</strong><small>${esc(entity.date || 'Date not recorded')}</small></div><div style="text-align:right"><small>Request amount</small><strong>${esc(amt || 'Not recorded')}</strong>${expenseSubmissionUnconfirmed(entity)?'<span class="ar-state neutral">Saved locally · not confirmed</span>':apprStatusBadge(entity.status)}</div></div>${chain.length&&!expenseSubmissionUnconfirmed(entity)?`<div class="tr-steps">${timeline}</div>`:''}<div class="tr-tabs" role="tablist">${['Overview','Documents'].map((l,i)=>`<button type="button" class="button small" role="tab" aria-selected="${i===0}" data-ad-tab="${i}">${l}${i===1?' ('+docs.length+')':''}</button>`).join('')}</div><div data-ad-panel="0"><div class="tr-layout"><section class="tr-panel"><h3>Request details</h3><small>Business justification</small><p>${esc(entity.note || 'No justification recorded')}</p><small>Supporting documents</small><p>${docs.length} attached</p></section><aside class="tr-panel"><h3>Authorization</h3>${chainHtml}</aside></div></div><div data-ad-panel="1" hidden><section class="tr-panel"><h3>Supporting documents</h3>${docs.length?supportingDocsHtml(docs,true):'<p>No supporting documents attached.</p>'}</section></div>`;
   if (body) {
     body.innerHTML=html;
     body.querySelectorAll('[data-ad-tab]').forEach(btn=>btn.onclick=()=>{body.querySelectorAll('[data-ad-tab]').forEach(b=>b.setAttribute('aria-selected',String(b===btn)));body.querySelectorAll('[data-ad-panel]').forEach(p=>p.hidden=p.dataset.adPanel!==btn.dataset.adTab);});
@@ -18343,6 +18347,10 @@ function openApprovalDetail(kind, id) {
   }
   if (actions) {
     actions.innerHTML = '';
+    if(expenseSubmissionUnconfirmed(entity)&&approvalRegisterOwn(kind,entity)){
+      const retry=document.createElement('button');retry.type='button';retry.className='button primary';retry.textContent='Verify and submit';
+      retry.onclick=()=>expenseRetryDraft(kind,entity,retry);actions.appendChild(retry);
+    }
     // Reuse inbox action buttons when current user can act
     try {
       const items = listPendingApprovalItems().filter(i => i.id === id && i.kind === kind && i.canAct);
@@ -18409,7 +18417,83 @@ const approvalRegisterPageSize=20;
 const approvalKindNames={bill:'Supplier bill',cash:'Cash expense',fleet:'Fleet expense',purchase:'Purchase order',transfer:'Stock transfer'};
 function approvalRegisterEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function approvalRegisterDate(v){if(!v)return 'Date not recorded';const d=new Date(v);return Number.isNaN(d.getTime())?String(v).slice(0,10):d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}
-function approvalRegisterPending(e){return ['pending_approval','pending_review'].includes(e?.status);}
+// Expense approval RC6: a pending local row is not evidence of a cloud submission.
+function expensePendingStatus(e){return ['pending_approval','pending_review'].includes(e?.status);}
+function expenseSubmissionUnconfirmed(e){return e?._expenseCloudState==='unconfirmed';}
+function expenseWithSubmitLock(handler){
+ return async event=>{
+  const button=event.currentTarget;if(button.disabled||button.dataset.expenseBusy==='1')return;
+  const c=approvalV2Context();if(!c)return toast('Verify your workspace before submitting.');
+  button.dataset.expenseBusy='1';button.disabled=true;
+  try{await handler(c);}catch(e){if(c.current())toast(e?.message||'Expense could not be confirmed. Refresh before retrying.');}
+  finally{delete button.dataset.expenseBusy;button.disabled=false;}
+ };
+}
+async function expenseFreshRouting(c){
+ const cfg=await approvalV2Load();
+ if(!c.current())throw Error('Workspace changed; reopen the expense.');
+ if(!cfg)throw Error('Could not verify approval settings. Reconnect and retry.');
+ return cfg.enabled===true&&cfg.release_allowed!==false;
+}
+function expenseRequestPayload(c,kind,e){
+ const common={organization_id:c.org,local_id:e.id,category:e.category||null,amount:Number(e.amount),currency:e.currency, note:e.note||null,status:e.status,documents:e.documents||[],requested_by:c.uid,requested_by_email:e.requested_by_email||null,updated_at:new Date().toISOString(),approval_meta:{requested_by_name:e.requested_by_name||null,requested_by_title:e.requested_by_title||null,approval_chain:e.approval_chain,approval_level_index:0,approval_level:e.approval_level||1}};
+ return kind==='bill'?{...common,supplier:e.supplier||null,tax:Number(e.tax)||0,bill_date:e.date||null,due_date:e.due||null,approval_meta:{...common.approval_meta,purchase_id:e.purchase_id||null,supplier_id:e.supplier_id||null}}:{...common,entry_type:'out',source:e.source||'manual',entry_date:e.date||null,bank_account_id:e.bankAccountId||null,offset_account_id:e.offsetAccountId||null};
+}
+async function expenseSubmitConfirmed(c,kind,e){
+ if(!c.current()||!workspaceRowBelongs(e,c.org)||String(e.requested_by)!==String(c.uid)||!expensePendingStatus(e))throw Error('Expense identity or workspace changed.');
+ const table=kind==='bill'?'books_bills':'books_cash_entries';
+ const lookup=async()=>{
+  const {data,error}=await c.client.from(table).select('*').eq('organization_id',c.org).eq('local_id',e.id).maybeSingle();
+  if(!c.current())throw Error('Workspace changed; refresh before retrying.');
+  if(error)throw Error('Could not verify request identity. Refresh before retrying.');
+  return data;
+ };
+ const confirmRow=row=>{
+  if(!row||row.organization_id!==c.org||String(row.local_id)!==String(e.id)||String(row.requested_by)!==String(c.uid)||Number(row.amount)!==Number(e.amount)||row.currency!==e.currency)throw Error('Cloud request identity or amount differs; review before retrying.');
+  mergeExpenseApprovalFromCloud(e,row);
+  e.organization_id=c.org;delete e._expenseCloudState;persistDb();return true;
+ };
+ // Check for an accepted earlier attempt before considering a write; never upsert or overwrite a request.
+ const existing=await lookup();
+ if(existing)return confirmRow(existing);
+ const {data:route,error:routeError}=await c.client.rpc('lungya_expense_request_route_v1',{p_org:c.org,p_kind:kind,p_amount:Number(e.amount),p_currency:e.currency});
+ if(!c.current())throw Error('Workspace changed; reopen the expense.');
+ if(routeError||!route||route.organization_id!==c.org||route.requester!==c.uid)throw Error(routeError?.message||'Could not verify server approval routing.');
+ if(route.enabled){
+  if(!Array.isArray(route.chain)||!route.chain.length||route.chain.some(x=>!Array.isArray(x.approver_user_ids)||!x.approver_user_ids.length||x.approver_user_ids.includes(c.uid)))throw Error('No valid independent approval route.');
+  e.approval_chain=route.chain;e.approval_level_index=0;e.approval_level=route.chain[0].level;
+ }else{
+  e.approval_level_index=0;attachExpenseApprovalChain(e,e.amount);
+ }
+ const payload=expenseRequestPayload(c,kind,e);e.updated_at=payload.updated_at;persistDb();
+ let response;
+ try{response=await c.client.from(table).insert(payload).select('*').single();}catch(_){}
+ if(!c.current())throw Error('Workspace changed; refresh before retrying.');
+ if(response?.data&&!response.error)return confirmRow(response.data);
+ // A lost response does not prove an insert failed. Read by the same ID without an automatic retry.
+ const recovered=await lookup();if(recovered)return confirmRow(recovered);
+ throw Error(response?.error?.message||'Cloud submission not confirmed. Refresh before retrying the same request.');
+}
+async function expenseSubmitOrKeepDraft(c,kind,e){
+ e.organization_id=c.org;e._expenseCloudState='unconfirmed';persistDb();
+ try{return await expenseSubmitConfirmed(c,kind,e);}
+ catch(err){if(c.current()){persistDb();toast('Request not confirmed: '+(err?.message||'Reconnect and refresh')+' — saved in My requests.');}return false;}
+}
+async function expenseRetryDraft(kind,e,button){
+ const c=approvalV2Context();if(!c||!expenseSubmissionUnconfirmed(e)||!approvalRegisterOwn(kind,e)||!workspaceRowBelongs(e,c.org)||button.disabled)return;
+ if(!confirm('Verify and submit this same expense request? No duplicate request will be created.'))return;
+ button.disabled=true;
+ try{
+  if(await expenseSubmitConfirmed(c,kind,e)){
+   if(!c.current())return;
+   toast('Request confirmed in cloud');refreshApprovalsUI();renderDashboardApprovals();openApprovalDetail(kind,e.id);
+   try{arAlertSchedule();}catch(_){}
+  }
+ }catch(err){if(c.current())toast('Request not confirmed: '+(err?.message||'Refresh before retrying'));}
+ finally{button.disabled=false;}
+}
+
+function approvalRegisterPending(e){return expensePendingStatus(e)&&!expenseSubmissionUnconfirmed(e);}
 function approvalRegisterRequest(e){return !!(e&&(e.requested_by||e.requested_by_email||e.requested_at||e.submitted_by||e.submitted_at||e.approved_at||e.rejected_at||e.status==='rejected'||approvalRegisterPending(e)||(Array.isArray(e.approval_chain)&&e.approval_chain.length)));}
 function approvalRegisterOwn(kind,e){if(!e)return false;const id=['transfer','purchase'].includes(kind)?e.submitted_by||e.requested_by||e.created_by:e.requested_by||e.requested_by_user_id;return id?String(id)===String(cloud?.user?.id||''):['transfer','purchase'].includes(kind)?isInventoryRequester(e):isSelfExpenseRequest(e);}
 function approvalRegisterLabel(r){return approvalKindNames[stage8dApprovalModule(r)]||approvalKindNames[r.kind]||'Request';}
@@ -18418,12 +18502,12 @@ function approvalRegisterAllOwn(){
  const rows=[];
  for(const [kind,list] of [['bill',db.bills],['cash',db.cashEntries],['purchase',lungyaSupplyUniqueDocuments(db.purchases,cloud?.organizationId)],['transfer',lungyaSupplyUniqueDocuments(db.stockTransfers,cloud?.organizationId)]]) for(const e of list||[]){
   if(kind==='cash'&&e.type!=='out'||!approvalRegisterOwn(kind,e)||!approvalRegisterRequest(e))continue;
-  rows.push({kind,id:e.id,entity:e,status:e.status,title:approvalRegisterTitle(kind,e),amount:kind==='purchase'?e.total:kind==='transfer'?null:e.amount,currency:e.currency,at:e.updated_at||e.requested_at||e.submitted_at||e.created_at||e.date||e.order_date||''});
+  rows.push({kind,id:e.id,entity:e,status:expenseSubmissionUnconfirmed(e)?'not_confirmed':e.status,title:approvalRegisterTitle(kind,e),amount:kind==='purchase'?e.total:kind==='transfer'?null:e.amount,currency:e.currency,at:e.updated_at||e.requested_at||e.submitted_at||e.created_at||e.date||e.order_date||''});
  }
  return rows.sort((a,b)=>String(b.at).localeCompare(String(a.at)));
 }
 function approvalRegisterStatusName(s,kind){
- return ({pending_review:'Awaiting review',pending_approval:'Awaiting approval',approved:'Approved',posted:'Posted',open:'Approved / open',paid:'Paid',rejected:'Rejected',ordered:'Ordered',received:'Received',in_transit:'In transit',cancelled:'Cancelled',draft:'Draft'})[s]||String(s||'Not recorded').replace(/_/g,' ');
+ return ({pending_review:'Awaiting review',pending_approval:'Awaiting approval',approved:'Approved',posted:'Posted',open:'Approved / open',paid:'Paid',rejected:'Rejected',ordered:'Ordered',received:'Received',in_transit:'In transit',cancelled:'Cancelled',draft:'Draft',not_confirmed:'Not confirmed · saved locally'})[s]||String(s||'Not recorded').replace(/_/g,' ');
 }
 function approvalRegisterCurrent(e,r){
  if(!approvalRegisterPending(e))return '';
@@ -40380,6 +40464,7 @@ async function pullApprovalsSliceFromCloud(force=false,report) {
 async function pullApprovalsSliceInner(report){
  const s=arAlertScope();if(!s||!arAlertAllowed('approvals'))return false;
  const ensure=()=>{if(!arAlertCurrent(s))throw Error('Workspace changed during approval refresh');};
+ const readStarted=Date.now();
  const cutoff=new Date(Date.now()-7*86400000).toISOString();
  const specs=arAlertTables.filter(([k])=>arAlertCanKind(k));
  let changed=false,failures=0;
@@ -40391,7 +40476,7 @@ async function pullApprovalsSliceInner(report){
   // Only actual request records; normal journal/cash traffic does not belong in approval history.
   await read(()=>base().not(kind==='bill'||kind==='cash'?'requested_by':'submitted_by','is',null).gte('updated_at',cutoff));
   const local={bill:db.bills,cash:db.cashEntries,purchase:db.purchases,transfer:db.stockTransfers}[kind]||[];
-  const known=local.filter(approvalRegisterPending).map(e=>e.id).filter(Boolean);
+  const known=local.filter(e=>expensePendingStatus(e)).map(e=>e.id).filter(Boolean);
   for(let i=0;i<known.length;i+=100)await read(()=>base().in('local_id',known.slice(i,i+100)));
   return [...all.values()];
  }
@@ -40404,6 +40489,12 @@ async function pullApprovalsSliceInner(report){
   if(!Array.isArray(list)){failures++;continue;}
   const localById=new Map();for(const e of list)if(e?.id){const id=String(e.id);if(localById.has(id))localById.set(id,null);else localById.set(id,e);}
   const remoteIds=new Map();for(const row of rows){const id=String(row.local_id||row.id);remoteIds.set(id,(remoteIds.get(id)||0)+1);}
+  // A complete successful scoped read, not a failed request, distinguishes a local-only mirror.
+  if((kind==='bill'||kind==='cash')&&can(kind==='bill'?'books.view':'treasury.view')){
+   for(const e of list)if(expensePendingStatus(e)&&approvalRegisterOwn(kind,e)&&workspaceRowBelongs(e,s.org)&&!remoteIds.has(String(e.id))&&!expenseSubmissionUnconfirmed(e)&&(!e.updated_at||Date.parse(e.updated_at)<readStarted)){
+    e._expenseCloudState='unconfirmed';changed=true;
+   }
+  }
   const lineMap=new Map();
   if(kind==='purchase'||kind==='transfer'){
    // Fetch evidence for changed requests in batches. Never create actionable records without their lines.
@@ -40564,6 +40655,7 @@ try {
 
 /** Immediate push of pending bills + cash so other approvers see level advances. */
 async function pushBillApprovalToCloud(bill) {
+  if(expenseSubmissionUnconfirmed(bill))return false;
   if(!bill||!workspaceCacheCurrent()||!workspaceRowBelongs(bill,cloud.organizationId)||!cloud?.client||!cloud?.user)return false;
   const originDb=db,originClient=cloud.client,originUser=cloud.user.id,originOrg=cloud.organizationId;
   const current=()=>db===originDb&&cloud.client===originClient&&cloud.user?.id===originUser&&cloud.organizationId===originOrg&&workspaceCacheCurrent();
@@ -40610,6 +40702,7 @@ async function pushBillApprovalToCloud(bill) {
       if (up.error) { console.warn('bill approval push', up.error.message); return false; }
       return true;
     }
+    if(expensePendingStatus(bill))return false;
     let ins = await cloud.client.from('books_bills').insert(payload);
     if (ins.error) { console.warn('bill approval insert', ins.error.message); return false; }
     return true;
@@ -40620,6 +40713,7 @@ async function pushBillApprovalToCloud(bill) {
 }
 
 async function pushCashApprovalToCloud(entry) {
+  if(expenseSubmissionUnconfirmed(entry))return false;
   if (!entry || !cloud?.client || !cloud?.user) return false;
   try {
     const organizationId = cloud.organizationId || await ensureCloudOrganization();
@@ -40659,6 +40753,7 @@ async function pushCashApprovalToCloud(entry) {
       if (up.error) { console.warn('cash approval update', up.error.message); return false; }
       return true;
     }
+    if(expensePendingStatus(entry))return false;
     const ins = await cloud.client.from('books_cash_entries').insert(payload);
     if (ins.error) {
       console.warn('cash approval insert', ins.error.message);
@@ -40956,6 +41051,7 @@ async function pushBooksToCloudInner() {
   }
   // Bills (include approval matrix so other members see the queue)
   for (const b of db.bills || []) {
+    if(expenseSubmissionUnconfirmed(b))continue;
     const payload = {
       organization_id: organizationId,
       local_id: b.id,
@@ -40995,12 +41091,14 @@ async function pushBooksToCloudInner() {
       const up = await cloud.client.from('books_bills').update(payload).eq('organization_id',organizationId).eq('id', existing.id);
       if(up.error)console.warn('Bill update not confirmed',up.error.message);
     } else {
+      if(expensePendingStatus(b))continue;
       const ins=await cloud.client.from('books_bills').insert(payload);
       if(ins.error)console.warn('Bill insert not confirmed; no fallback',ins.error.message);
     }
   }
   // Cash entries (pending approval + posted)
   for (const c of db.cashEntries || []) {
+    if(expenseSubmissionUnconfirmed(c))continue;
     if (c.source && c.source !== 'manual' && c.status === 'posted') continue; // skip auto-generated noise in bulk
     const payload = {
       organization_id: organizationId,
@@ -41030,10 +41128,13 @@ async function pushBooksToCloudInner() {
       updated_at: new Date().toISOString()
     };
     try {
-      const { data: existing } = await cloud.client.from('books_cash_entries')
+      const { data: existing,error:lookupError } = await cloud.client.from('books_cash_entries')
         .select('id').eq('organization_id', organizationId).eq('local_id', c.id).maybeSingle();
+      if(!current())return;
+      if(lookupError)continue;
       if (existing?.id) await cloud.client.from('books_cash_entries').update(payload).eq('id', existing.id);
       else {
+        if(expensePendingStatus(c))continue;
         const ins = await cloud.client.from('books_cash_entries').insert(payload);
         if (ins.error && !/does not exist|schema cache/i.test(ins.error.message || '')) {
           console.warn('books_cash_entries', ins.error.message);
@@ -45583,7 +45684,7 @@ document.getElementById('billPurchaseId')?.addEventListener('change', () => {
     updateBillModalInventoryMode();
   } catch (_) {}
 });
-document.getElementById('billSave')?.addEventListener('click', async () => {
+document.getElementById('billSave')?.addEventListener('click', expenseWithSubmitLock(async (submitScope) => {
   ensureBooksDb();
   if (typeof canRequestExpense === 'function' && !canRequestExpense()) {
     toast('Your role cannot submit expenses');
@@ -45593,6 +45694,8 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   if (!(amount > 0)) { toast('Enter bill amount'); return; }
   let docs = [];
   try { docs = await lungyaReadBookEvidence('billDocs'); } catch(e) { toast(e.message||'Unable to attach evidence. Retry.'); return; }
+  if(!submitScope.current())return;
+  const published=await expenseFreshRouting(submitScope);
   const supplier = (document.getElementById('billSupplier')?.value || '').trim() || 'Supplier';
   const purchaseId = (document.getElementById('billPurchaseId')?.value || '').trim();
   if (purchaseId) {
@@ -45607,6 +45710,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   const path = typeof evaluateExpenseSubmitPath === 'function'
     ? evaluateExpenseSubmitPath({ kind: document.getElementById('billModal')?.dataset.expenseKind || 'bill', amount, docs, supplier, purchaseId, currency: document.getElementById('billCurrency')?.value || db.profile.reporting })
     : { status: (typeof expenseSubmitStatus === 'function' ? expenseSubmitStatus(amount) : 'open'), autoPosted: false, match: { status: 'no_po' }, reasons: [] };
+  if(published&&currentOrgRole()!=='owner'){path.status='pending_approval';path.autoPosted=false;}
   const status = path.status || 'pending_approval';
   // Receipt required when this amount goes through approval queue (not fast-lane)
   if (status !== 'open' && typeof expenseRequireReceipt === 'function' && expenseRequireReceipt() && !(docs && docs.length)) {
@@ -45661,6 +45765,13 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   db.bills = db.bills || [];
   db.bills.push(bill);
   try { bill.updated_at = new Date().toISOString(); } catch (_) {}
+  if(expensePendingStatus(bill)){
+    if(!await expenseSubmitOrKeepDraft(submitScope,'bill',bill)){
+      if(submitScope.current()){closeBillModal();try{refreshApprovalsUI();renderDashboardApprovals();}catch(_){}}
+      return;
+    }
+    if(!submitScope.current())return;
+  }
 
   const afterBillQueuedOrPosted = () => {
     try { refreshApprovalsUI(); } catch (_) {}
@@ -45773,7 +45884,6 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   save();
   try {
     // Fast cloud write so the next approver sees this without waiting for full books sync
-    pushBillApprovalToCloud(bill).then(() => {}).catch(() => {});
     queueBooksCloudSync();
   } catch (_) {}
   closeBillModal();
@@ -45786,7 +45896,7 @@ document.getElementById('billSave')?.addEventListener('click', async () => {
   } catch (_) {}
   try { refreshApprovalsUI(); renderDashboardApprovals(); } catch (_) {}
   afterBillQueuedOrPosted();
-});
+}));
 
 document.getElementById('btnExportBooks')?.addEventListener('click', exportBooksCsv);
 document.getElementById('cashCancel')?.addEventListener('click', closeCashModal);
@@ -45854,7 +45964,7 @@ document.querySelectorAll('[data-ar-wo-close]').forEach(btn => {
   });
 });
 
-document.getElementById('cashSave')?.addEventListener('click', async () => {
+document.getElementById('cashSave')?.addEventListener('click', expenseWithSubmitLock(async (submitScope) => {
   ensureBooksDb();
   const amount = Number(document.getElementById('cashAmount')?.value || 0);
   if (!(amount > 0)) { toast('Enter an amount'); return; }
@@ -45871,10 +45981,12 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
   const offsetAccountId = document.getElementById('cashOffsetAccount')?.value || '';
   let docs = [];
   try { docs = await lungyaReadBookEvidence('cashDocs'); } catch(e) { toast(e.message||'Unable to attach evidence. Retry.'); return; }
+  if(!submitScope.current())return;
+  const published=type==='out'?await expenseFreshRouting(submitScope):false;
   const id = crypto.randomUUID();
   const actor = typeof expenseActorMeta === 'function' ? expenseActorMeta() : {};
   if (type === 'in' && !can('books.write')) { toast('Books posting permission required'); return; }
-  const needsAppr = type === 'out' && (!can('books.write') || approvalsEnabledExpenses());
+  const needsAppr = type === 'out' && (!can('books.write') || approvalsEnabledExpenses() || (published&&currentOrgRole()!=='owner'));
   if (needsAppr && typeof expenseRequireReceipt === 'function' && expenseRequireReceipt() && !(docs && docs.length)) {
     toast('Attach a receipt before submitting this expense to the accountant');
     return;
@@ -45898,6 +46010,18 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
     try { attachExpenseApprovalChain(cashEntry, amount); } catch (_) {}
   }
   db.cashEntries.push(cashEntry);
+  if(needsAppr){
+    const coa=(typeof getCoa==='function'?getCoa():[])||[];
+    cashEntry.bankAccountId=coa.some(a=>a.id===bankAccountId)?bankAccountId:'1000';
+    const defaultOffset=(typeof EXPENSE_ACCOUNT_BY_CATEGORY!=='undefined'&&EXPENSE_ACCOUNT_BY_CATEGORY[category])||'5700';
+    const candidate=offsetAccountId||defaultOffset;
+    cashEntry.offsetAccountId=coa.some(a=>a.id===candidate)?candidate:'5700';
+    if(!await expenseSubmitOrKeepDraft(submitScope,'cash',cashEntry)){
+      if(submitScope.current()){closeCashModal();try{refreshApprovalsUI();renderDashboardApprovals();}catch(_){}}
+      return;
+    }
+    if(!submitScope.current())return;
+  }
   try {
     appendBooksAudit(
       needsAppr ? 'cash.submitted' : 'cash.manual',
@@ -45980,7 +46104,7 @@ document.getElementById('cashSave')?.addEventListener('click', async () => {
     try { booksView(); } catch (_) {}
   }
   try { track('cash_entry_added', { type, category, cashAcct, offsetAcct, docs: docs.length, status }); } catch (_) {}
-});
+}));
 
 /* ---------- Scheduled reminder nudges (local) ---------- */
 function processDueReminders() {
